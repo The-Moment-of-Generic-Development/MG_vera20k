@@ -1,0 +1,184 @@
+//! Module catalog: builtin table + external entries that self-declare.
+//!
+//! - [`register_builtin`] owns the engine's dual-track probes.
+//! - Feature packs append only through their entry's
+//!   [`ExternalModuleEntry`] (see [`external_entries`]); this file must not
+//!   name those modules.
+
+use std::sync::LazyLock;
+
+use crate::sim::entity_layout::{ModuleBits, ModuleIndex, ModuleRegistry};
+
+use super::GameEntity;
+
+type AttachedFn = fn(&GameEntity) -> bool;
+
+/// Feature-pack entry: declare one or more external modules onto the builder.
+pub type ExternalModuleEntry = fn(&mut ModuleCatalogBuilder);
+
+/// One catalog row (builtin or external).
+#[derive(Clone, Copy)]
+pub struct CatalogModule {
+    pub name: &'static str,
+    pub index: ModuleIndex,
+    pub attached: AttachedFn,
+    pub kind: ModuleKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModuleKind {
+    Builtin,
+    External,
+}
+
+/// Named handles for builtin modules (stable registration order).
+pub struct BuiltinModules {
+    pub miner: ModuleIndex,
+    pub capture: ModuleIndex,
+    pub spawn: ModuleIndex,
+    pub cloak: ModuleIndex,
+    pub slave: ModuleIndex,
+    pub bomb: ModuleIndex,
+    pub voxel_recoil: ModuleIndex,
+    pub infantry: ModuleIndex,
+    pub building: ModuleIndex,
+    pub building_art: ModuleIndex,
+    pub damage_fires: ModuleIndex,
+    pub animation: ModuleIndex,
+    pub invulnerability: ModuleIndex,
+    pub rocking: ModuleIndex,
+    pub locomotor: ModuleIndex,
+    pub low_bridge_tube: ModuleIndex,
+    pub ares_super: ModuleIndex,
+    pub disguise: ModuleIndex,
+    pub ammo: ModuleIndex,
+    pub ares: ModuleIndex,
+    pub behind_anim: ModuleIndex,
+}
+
+/// Append-only builder used by builtin registration and external entries.
+pub struct ModuleCatalogBuilder {
+    registry: ModuleRegistry,
+    modules: Vec<CatalogModule>,
+}
+
+impl ModuleCatalogBuilder {
+    fn new() -> Self {
+        Self {
+            registry: ModuleRegistry::new(),
+            modules: Vec::new(),
+        }
+    }
+
+    /// Declare a module (builtin or external). Returns its bit index.
+    pub fn declare(
+        &mut self,
+        name: &'static str,
+        kind: ModuleKind,
+        attached: AttachedFn,
+    ) -> ModuleIndex {
+        let index = self.registry.register(name);
+        self.modules.push(CatalogModule {
+            name,
+            index,
+            attached,
+            kind,
+        });
+        index
+    }
+
+    /// Convenience for feature entries.
+    pub fn declare_external(&mut self, name: &'static str, attached: AttachedFn) -> ModuleIndex {
+        self.declare(name, ModuleKind::External, attached)
+    }
+}
+
+/// Finished catalog for this binary's feature set.
+pub struct ModuleCatalog {
+    registry: ModuleRegistry,
+    modules: Vec<CatalogModule>,
+    pub builtin: BuiltinModules,
+}
+
+impl ModuleCatalog {
+    pub fn registry(&self) -> &ModuleRegistry {
+        &self.registry
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &CatalogModule> {
+        self.modules.iter()
+    }
+
+    pub fn by_name(&self, name: &str) -> Option<&CatalogModule> {
+        self.modules.iter().find(|m| m.name == name)
+    }
+}
+
+/// Linked external-module entries. Add a feature's entry function here only —
+/// module names and probes stay in that entry.
+fn external_entries() -> &'static [ExternalModuleEntry] {
+    &[
+        #[cfg(feature = "phobos")]
+        crate::sim::shield::register_external_modules,
+    ]
+}
+
+fn build_catalog() -> ModuleCatalog {
+    let mut builder = ModuleCatalogBuilder::new();
+    let builtin = register_builtin(&mut builder);
+    for entry in external_entries() {
+        entry(&mut builder);
+    }
+    debug_assert_eq!(builder.registry.len(), builder.modules.len());
+    ModuleCatalog {
+        registry: builder.registry,
+        modules: builder.modules,
+        builtin,
+    }
+}
+
+fn register_builtin(b: &mut ModuleCatalogBuilder) -> BuiltinModules {
+    use ModuleKind::Builtin;
+    BuiltinModules {
+        miner: b.declare("miner", Builtin, |e| e.miner.is_some()),
+        capture: b.declare("capture", Builtin, |e| e.capture_manager.is_some()),
+        spawn: b.declare("spawn", Builtin, |e| e.spawn_manager.is_some()),
+        cloak: b.declare("cloak", Builtin, |e| e.cloak.is_some()),
+        slave: b.declare("slave", Builtin, |e| e.slave_manager.is_some()),
+        bomb: b.declare("bomb", Builtin, |e| e.bomb.is_some()),
+        voxel_recoil: b.declare("voxel_recoil", Builtin, |e| e.voxel_recoil.is_some()),
+        infantry: b.declare("infantry", Builtin, |e| e.infantry.is_some()),
+        building: b.declare("building", Builtin, |e| e.building.building_body.is_some()),
+        building_art: b.declare("building_art", Builtin, |e| e.building_art.is_stored()),
+        damage_fires: b.declare("damage_fires", Builtin, |e| e.damage_fires.is_stored()),
+        animation: b.declare("animation", Builtin, |e| e.animation.is_some()),
+        invulnerability: b.declare("invulnerability", Builtin, |e| e.invulnerability.is_some()),
+        rocking: b.declare("rocking", Builtin, |e| e.rocking.is_some()),
+        locomotor: b.declare("locomotor", Builtin, |e| e.locomotor.is_some()),
+        low_bridge_tube: b.declare("low_bridge_tube", Builtin, |e| {
+            e.low_bridge_tube_state.is_some()
+        }),
+        ares_super: b.declare("ares_super", Builtin, |e| e.ares_super_weapon.is_some()),
+        disguise: b.declare("disguise", Builtin, |e| e.seldom.disguise.is_some()),
+        ammo: b.declare("ammo", Builtin, |e| e.seldom.ammo.is_some()),
+        ares: b.declare("ares", Builtin, |e| e.seldom.ares.is_stored()),
+        behind_anim: b.declare("behind_anim", Builtin, |e| e.behind_anim.is_some()),
+    }
+}
+
+static CATALOG: LazyLock<ModuleCatalog> = LazyLock::new(build_catalog);
+
+/// Catalog for this binary (builtin + enabled external entries).
+pub fn table() -> &'static ModuleCatalog {
+    &CATALOG
+}
+
+/// Derive [`ModuleBits`] from embedded `Option`/`Sparse` occupancy.
+pub fn sync_bits(entity: &GameEntity) -> ModuleBits {
+    let catalog = table();
+    let mut bits = ModuleBits::empty();
+    for module in catalog.iter() {
+        bits.set(module.index, (module.attached)(entity));
+    }
+    bits
+}

@@ -15,13 +15,22 @@
 //! idle animations, transfer on type conversion and the warhead
 //! `Shield.Break`/`AttachTypes`/`RemoveTypes` effects are not part of this
 //! chain and remain residuals.
+//!
+//! External-module entry: [`register_external_modules`] declares `shield` onto
+//! the entity module catalog when the `phobos` feature is linked.
 
 use crate::rules::phobos_shields::ShieldType;
 use crate::rules::ruleset::RuleSet;
 use crate::sim::combat::EntityDamageEvent;
 use crate::sim::combat::damage::DefenceDivisors;
+use crate::sim::external_modules::ModuleCatalogBuilder;
 use crate::sim::timer::CdTimer;
 use crate::sim::world::Simulation;
+
+/// Phobos pack entry: declare this feature's modules onto the entity catalog.
+pub fn register_external_modules(catalog: &mut ModuleCatalogBuilder) {
+    catalog.declare_external("shield", |entity| entity.shield().is_some());
+}
 
 /// One `CDTimerClass` with the one bit [`CdTimer`] cannot carry: whether it was
 /// ever started. A never-started timer is neither `Completed` nor `InProgress`;

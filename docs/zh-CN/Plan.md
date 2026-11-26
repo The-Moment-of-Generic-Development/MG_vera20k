@@ -376,7 +376,92 @@ Tick：按系统表序更新；系统只扫拥有所需组件的 id
 **非目标（本阶段）：**
 
 - 一次性消灭所有原生地址注释与 oracle。  
-- 为 ECS 而 ECS（可用表驱动 / Manager，而不绑特定 ECS 框架）。
+- 为 ECS 而 ECS（可用表驱动 / Manager，而不绑特定 ECS 框架）。  
+- **时钟 / 墙钟 pacing / `SIM_TICK_MS`**（冻结，见讨论结论）。
+
+#### 2.1.1 Entity 抽象与布局（`refactor` 分支 · 待审计）
+
+> 代码现状：`entity_layout.rs` 仅落地 `ModuleBits`；`GameEntity.modules` 双轨派生。  
+> Presence / Capability / destroy 契约仍属本设计，未进代码。  
+> **请审计本小节后，再开 P1（Miner 外迁）。**
+
+##### A. 抽象分层
+
+```text
+EntityId
+EntityCore（目标：薄实例）
+  identity / transform / vitality / mission光标
+  presence: Presence
+  capabilities: CapabilityBits
+  modules: ModuleBits          ← 只表示「启用了谁」
+ModuleStores（目标：状态在表）
+  Miner[id], Capture[id], …
+World（名单 / PointerExpired / pending_delete）
+```
+
+| 概念 | 职责 | 今日对照 |
+|------|------|----------|
+| `Presence` | 参与模式：Staging / Active / Carried / Hidden / DeadQueued | `in_limbo` + `object_alive`（lossy 映射） |
+| `CapabilityBits` | Logic / Display / Mark / Targetable / Selectable | Logic 成员、Display、cell_marked 等门闩 |
+| `ModuleBits` | 功能模块启用 | `Option<Box<…>>` / 部分 Sparse 是否占用 |
+| `EntityCore` | 热路径小核 | 今日整坨 `GameEntity`（待削） |
+
+##### B. 布局（内存 / 所有权）
+
+**目标布局：**
+
+```text
+EntityStore: id → EntityCore          // 稠密优先；过渡期可仍 Box
+MinerStore:  id → MinerState          // 仅 modules 含 MINER 的 id
+CaptureStore / SpawnStore / …
+```
+
+**禁止（长期）：** 在 Core 上新增 `Option<Box<功能模块>>`。
+
+**过渡布局（已落地一步）：**
+
+```text
+GameEntity {
+  …既有字段…
+  lifecycle: ObjectLifecycle,     // 仍权威
+  modules: ModuleBits,            // 派生：sync_module_bits() 自 Option/Sparse
+  miner: Option<Box<Miner>>,       // 仍权威状态
+  …
+}
+```
+
+`install_techno_components` 末尾调用 `sync_module_bits()`。
+
+##### C. Core vs 模块冻结草案（审计改）
+
+| 留在 Core（草案） | 迁出为 Module（草案） |
+|-------------------|----------------------|
+| stable_id, owner, type_ref, category | Miner, Capture, Spawn, Cloak, Slave, Bomb |
+| position, body_facing, health, estimated_health | VoxelRecoil |
+| mission / mission_leaf / passive_scan（第二波可再迁） | BuildingPart / BuildingArt（可作 Building 模块） |
+| veterancy, flashing, stage, emp | InfantryRuntime（INFANTRY bit） |
+| presence/capabilities（新）取代 lifecycle 布尔 | passenger 关系可归 Passenger 模块 |
+
+##### D. 释放契约（对核心 B）
+
+```text
+World::destroy(id)
+  → for flag in entity.modules.iter_flags(): Module::on_uninit(id, flag)
+  → World::detach_graph (PointerExpired…)
+  → presence=DeadQueued; capabilities 清空
+  → pending_delete → remove Core + 各表行
+```
+
+今日尚未改 `uninit_with_context`；骨架里 `entity_layout::destroy_contract` 仅文档/trait 占位。
+
+##### E. 审计检查清单
+
+- [ ] Presence 五态是否够用（是否要 Deploying / DyingAnim 等）  
+- [ ] Capability 位是否够 / 是否过细  
+- [ ] ModuleBits 初始集合（MINER…BUILDING）是否要加减  
+- [ ] mission 是否第一波必须留 Core  
+- [ ] 派生 `modules` 双轨是否可接受，直到 Miner 试点外迁  
+- [ ] 是否同意时钟继续冻结
 
 ### 2.2 Constructor 重构
 
@@ -464,6 +549,8 @@ resolve type → 写启用表 → 对每个启用模块调用 Module::init(id, c
 | 生命周期事务 | `src/sim/world/lifecycle/`（`reveal` / `limbo` / `uninit` / `pointer_expiry`） |
 | 存在标志 | `ObjectLifecycle` / `TerminalDeath`（`lifecycle.rs`） |
 | 延迟销户 | `DeferredDeleteQueue`（`substrate`）→ `PendingDelete`（`master_frame`） |
+| Entity 模块启用位 | `src/sim/entity_layout.rs`（`ModuleBits`） |
+| 模块启用双轨 | `GameEntity::modules` + `sync_module_bits` |
 
 ---
 
@@ -478,3 +565,4 @@ resolve type → 写启用表 → 对每个启用模块调用 Module::init(id, c
 | 2026-11-26 | 增补 §0.1：本工程只要逻辑/语义等价，不要求原版实现等价；风险与借口同步 |
 | 2026-11-26 | 增补 L8：lifecycle 最大问题——释放职责全堆进 uninit；评估「entity 自我释放」成立边界 |
 | 2026-11-26 | §1.6 伴生问题归为割裂产物；§1.7 探明结构/三条管线（构造·Tick·生命周期）草图 |
+| 2026-11-26 | 分支 `refactor`：§2.1.1 Entity 抽象/布局待审计；落地 `entity_layout` + `GameEntity.modules` 双轨 |

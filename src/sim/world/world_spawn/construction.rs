@@ -451,6 +451,7 @@ impl Simulation {
         if veteran {
             ge.veterancy.set_veteran();
         }
+        ge.sync_module_bits();
     }
 }
 

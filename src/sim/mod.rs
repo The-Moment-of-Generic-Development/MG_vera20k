@@ -69,12 +69,15 @@ pub(crate) mod crew_survival; // building SpawnSurvivors and vehicle crew escape
 pub mod debug_event_log;
 pub mod dirty_cells;
 pub mod economy; // per-house wallet/storage/statistics value-type (production+economy substrate)
+pub mod entity_layout;
 pub mod entity_store;
 pub(crate) mod estimated_health;
 pub(crate) mod factory_owners;
 pub(crate) mod flashing;
 pub mod frame_profile;
 pub mod game_entity;
+/// Re-export: external module catalog lives under `game_entity` (private-field probes).
+pub use game_entity::external_modules;
 #[cfg(any(test, feature = "test-support"))]
 pub mod health_ratio_fixture;
 pub(crate) mod house_threat;
