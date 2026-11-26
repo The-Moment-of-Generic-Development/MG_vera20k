@@ -12,16 +12,18 @@ lang: zh-CN
 
 这是一份简短的代码导览。如果它与代码不一致，以代码为准。每个模块开头的 `//!` 注释写明了它的用途和可以依赖的模块。
 
-[模式底座重构约束](mode-core-plan.md) · [菜单清单](menu-reference.md) · [战役清单](campaign-manifest.md)
+[项目架构详解](architecture.md) · [Plan（Entity/Constructor 重构）](Plan.md) · [模式底座重构约束](mode-core-plan.md) · [菜单清单](menu-reference.md) · [战役清单](campaign-manifest.md)
 
 ## 代码结构
+
+Workspace 拆成 `vera20k-core`（无 GPU 引擎）与 `vera20k`（客户端）；另有 `gui/`、`services/relay*`、`android/`。分层、帧循环与渲染数据流见 [项目架构详解](architecture.md)。
 
 - `sim/` — 全部游戏状态和确定性的游戏逻辑。
 - `render/` — 基于 wgpu 的渲染器。
 - `app/` — 窗口、输入、加载和存档；把 sim、render、ui、audio 和 net 连接在一起。
 - `ui/` — 菜单、对话框、游戏内界面和侧边栏。
 - `audio/` — 音效和音乐。
-- `net/` — 确定性锁步同步。目前还没有网络传输层。
+- `net/` — 确定性锁步同步与传输（LAN / 在线中继；详见 [Networking.md](../Networking.md)）。
 - `rules/` — 原版 INI 文件及其分层。
 - `map/` — 地图、场景主题（theater）、地形、触发器和随机地图生成器。
 - `assets/` — 原版文件格式的解析器（`.mix`、`.shp`、`.vxl`、`.pal`、Bink 视频等）。
