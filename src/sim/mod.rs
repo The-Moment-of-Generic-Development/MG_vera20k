@@ -135,9 +135,6 @@ pub mod miner; // harvester state machine, dock sequences, ore delivery
 pub mod production; // build queue, placement, economy, tech tree, selling
 pub mod voxel_anim;
 pub mod world; // Simulation orchestrator, command dispatch, spawn, hash
-/// The construction-hook context shared by the phase driver and external
-/// module construct hooks (`sim::external_modules` and the packs name its type).
-pub(crate) use world::InstallCtx;
 
 // --- Mission scheduler substrate + radio contact RPC vocabulary ---
 pub mod mission; // MissionType, MissionTimer, MissionControl (INI table)

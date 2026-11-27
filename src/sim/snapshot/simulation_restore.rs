@@ -104,6 +104,11 @@ impl Simulation {
     /// order.
     pub(crate) fn restore_after_snapshot_load(&mut self) -> Result<(), SnapshotRestoreError> {
         let retain_continuation = self.retains_snapshot_continuation();
+        // P1 dual-track: the miner module table is not serialized; the entity
+        // field is, so rebuild the rows from the deserialized authority here.
+        self.substrate
+            .miner_store
+            .sync_miner_store(&self.substrate.entities);
         for (_, entity) in self.substrate.entities.iter_sorted() {
             if !entity.seldom.type_facts.foundation().valid() {
                 return Err(SnapshotRestoreError::InvalidFoundation {

@@ -13,8 +13,10 @@ mod harvest_mission;
 pub mod miner_dock;
 pub(crate) mod miner_system;
 pub(crate) mod ore_scan;
-mod refinery_dock;
+pub(crate) mod refinery_dock;
+pub(crate) mod store;
 pub(crate) use refinery_dock::UnloadImage;
+pub(crate) use store::MinerStore;
 
 #[cfg(all(test, tests_sim_h_o))]
 #[path = "outbound_drive_tests.rs"]
@@ -31,6 +33,10 @@ mod no_ore_park_tests;
 #[cfg(all(test, tests_sim_h_o))]
 #[path = "refinery_reach_tests.rs"]
 mod refinery_reach_tests;
+
+#[cfg(all(test, tests_sim_h_o))]
+#[path = "store_tests.rs"]
+mod store_tests;
 
 pub(crate) use self::harvest_mission::mission_harvest;
 pub(crate) use self::miner_system::extract_bale;

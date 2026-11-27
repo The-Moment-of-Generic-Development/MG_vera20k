@@ -135,6 +135,7 @@ impl Simulation {
             Some(obj),
             rules,
             ComponentOrigin::Runtime,
+            &mut self.substrate.miner_store,
         );
         // The Ares runtime tail (academy 10020750, InitialPayload marker
         // 1004A530). The module itself owns every rule gate; a non-Ares
@@ -157,6 +158,7 @@ impl Simulation {
         obj: Option<&ObjectType>,
         rules: &RuleSet,
         origin: ComponentOrigin,
+        miner_store: &mut crate::sim::miner::MinerStore,
     ) {
         let mut ctx = super::install_ctx::InstallCtx {
             interner,
@@ -166,6 +168,7 @@ impl Simulation {
             obj,
             rules,
             origin,
+            miner_store,
         };
         for phase in super::construction_phases::INSTALL_PHASES {
             phase(&mut ctx);

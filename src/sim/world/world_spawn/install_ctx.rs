@@ -11,6 +11,7 @@ use crate::rules::ruleset::RuleSet;
 use crate::sim::game_entity::GameEntity;
 use crate::sim::houses::Houses;
 use crate::sim::intern::StringInterner;
+use crate::sim::miner::MinerStore;
 use crate::sim::scenario_session::ScenarioSession;
 
 /// Everything one construction phase or external construct hook needs.
@@ -23,6 +24,10 @@ pub(crate) struct InstallCtx<'a> {
     pub(crate) obj: Option<&'a crate::rules::object_type::ObjectType>,
     pub(crate) rules: &'a RuleSet,
     pub(crate) origin: ComponentOrigin,
+    /// The miner module table (P1 dual-track): phases that write miner
+    /// state mirror into it; the entity field remains the readers'
+    /// authority until the store slice completes.
+    pub(crate) miner_store: &'a mut MinerStore,
 }
 
 impl InstallCtx<'_> {

@@ -185,15 +185,16 @@ pub(super) fn build_miner_snapshot(sim: &Simulation, id: u64) -> Option<MinerSna
 /// `0x0073E714..0x0073EE68`). The snapshot's working copy of the miner moves
 /// back; its dispatch ends here.
 pub(super) fn commit_miner_snapshot(substrate: &mut ObjectSubstrate, snap: MinerSnapshot) {
-    let Some(entity) = substrate.entities.get_mut(snap.entity_id) else {
-        return;
-    };
-    // The record's own box takes the working copy back; no allocation.
-    match entity.miner.as_deref_mut() {
-        Some(miner) => *miner = snap.miner,
-        None => entity.miner = Some(Box::new(snap.miner)),
+    if let Some(entity) = substrate.entities.get_mut(snap.entity_id) {
+        // The record's own box takes the working copy back; no allocation.
+        // The miner module table mirrors at the end-of-frame sync
+        // (`commit_frame_tail`), not per commit.
+        match entity.miner.as_deref_mut() {
+            Some(miner) => *miner = snap.miner,
+            None => entity.miner = Some(Box::new(snap.miner)),
+        }
+        entity.mission.set_handler_state(snap.state.cursor());
     }
-    entity.mission.set_handler_state(snap.state.cursor());
 }
 
 /// Whether the unit's mission is Harvest, as `UnitClass::AI` asks it at
@@ -644,6 +645,8 @@ pub(crate) fn harvest_ore_tick_for_test(
     let result = harvest_ore_tick(sim, rules, overlay_registry, &mut snap);
     if let Some(entity) = sim.substrate.entities.get_mut(id) {
         // The record's own box takes the working copy back; no allocation.
+        // The miner module table mirrors at the end-of-frame sync
+        // (`commit_frame_tail`), not per commit.
         match entity.miner.as_deref_mut() {
             Some(miner) => *miner = snap.miner,
             None => entity.miner = Some(Box::new(snap.miner)),

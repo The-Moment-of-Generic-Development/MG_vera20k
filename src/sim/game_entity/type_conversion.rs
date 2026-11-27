@@ -153,6 +153,8 @@ impl Simulation {
         // shoreline crossing. Effect: the object keeps the old type's values;
         // converting a transport is the visible case, keeping its old capacity.
         crate::sim::miner::Miner::change_type_binding(&mut actor.miner, destination);
+        // The miner module table mirrors at the end-of-frame sync
+        // (`commit_frame_tail`), not per conversion.
         health.apply(actor);
         HouseTracking::register_object(&mut self.substrate, &mut self.houses, id);
         if self

@@ -16,25 +16,25 @@ type AttachedFn = fn(&GameEntity) -> bool;
 
 /// Construction hook of an external module. The driver hands the same view
 /// the native phases receive; no hook sees another hook's locals.
-pub type ConstructHook = fn(&mut InstallCtx<'_>);
+pub(crate) type ConstructHook = fn(&mut InstallCtx<'_>);
 
 /// Feature-pack entry: declare one or more external modules onto the builder.
-pub type ExternalModuleEntry = fn(&mut ModuleCatalogBuilder);
+pub(crate) type ExternalModuleEntry = fn(&mut ModuleCatalogBuilder);
 
 /// One catalog row (builtin or external).
 #[derive(Clone, Copy)]
-pub struct CatalogModule {
-    pub name: &'static str,
-    pub index: ModuleIndex,
-    pub attached: AttachedFn,
-    pub kind: ModuleKind,
+pub(crate) struct CatalogModule {
+    pub(crate) name: &'static str,
+    pub(crate) index: ModuleIndex,
+    pub(crate) attached: AttachedFn,
+    pub(crate) kind: ModuleKind,
     /// Optional construct-time install. Native phases run first, then these
     /// hooks in registration order, then the module-bit sync.
-    pub on_construct: Option<ConstructHook>,
+    pub(crate) on_construct: Option<ConstructHook>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ModuleKind {
+pub(crate) enum ModuleKind {
     Builtin,
     External,
 }

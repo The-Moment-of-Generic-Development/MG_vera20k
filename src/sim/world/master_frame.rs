@@ -783,6 +783,15 @@ impl Simulation {
         self.enter_frame_step(FrameStep::PendingDelete);
         self.process_pending_delete_with(rules, effects, 1, self.session.started());
 
+        // P1 dual-track (miner): one authoritative end-of-frame mirror. The
+        // entity field is this slice's write authority, so every in-place
+        // mutation (dispatch commits, dock latch writes, pip-fill adds,
+        // unload clears) lands here without a per-write sync point. The
+        // store becomes the readers' authority in a later slice.
+        self.substrate
+            .miner_store
+            .sync_miner_store(&self.substrate.entities);
+
         // MainTick55DEA4 follows Frame++ and ProcessPendingDelete725C70.
         // Network waits and terminal transitions never enter this tail.
         self.prune_invalid_planning_nodes();

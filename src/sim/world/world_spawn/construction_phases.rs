@@ -231,7 +231,8 @@ pub(super) fn parasite(ctx: &mut InstallCtx<'_>) {
     }
 }
 
-/// The miner component install.
+/// The miner component install. Dual-track (P1): the entity field stays the
+/// readers' authority; the miner module table mirrors the same state.
 pub(super) fn miner(ctx: &mut InstallCtx<'_>) {
     let Some(obj) = ctx.obj else {
         return;
@@ -239,7 +240,9 @@ pub(super) fn miner(ctx: &mut InstallCtx<'_>) {
     if let Some(kind) = miner_kind_for_object(obj) {
         let mcfg = MinerConfig::default();
         let storage = obj.storage.max(0) as u16;
-        ctx.ge.miner = Some(Box::new(Miner::new(kind, &mcfg, storage)));
+        let state = Miner::new(kind, &mcfg, storage);
+        ctx.miner_store.install(ctx.ge.stable_id(), state.clone());
+        ctx.ge.miner = Some(Box::new(state));
     }
 }
 

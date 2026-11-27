@@ -512,6 +512,12 @@ pub struct ObjectSubstrate {
     /// without Ares.
     #[serde(default)]
     ares_temporal_factory_refresh: Vec<u64>,
+    /// P1 pilot module table: miner state by stable id. Dual-track with the
+    /// `GameEntity::miner` field (field = readers' authority this slice;
+    /// store written alongside). Not serialized: snapshot load rebuilds it
+    /// from the deserialized field (`sync_miner_store`).
+    #[serde(skip)]
+    pub(crate) miner_store: crate::sim::miner::MinerStore,
 }
 
 impl ObjectSubstrate {
@@ -555,6 +561,7 @@ impl ObjectSubstrate {
             particle_systems: ParticleSystemStore::default(),
             pending_delete: DeferredDeleteQueue::default(),
             ares_temporal_factory_refresh: Vec::new(),
+            miner_store: Default::default(),
         }
     }
 }

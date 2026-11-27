@@ -598,6 +598,7 @@ fn building_contact_constructor_matches_original_slots_before_hello() {
             rules.object("BASE"),
             &rules,
             construction::ComponentOrigin::Runtime,
+            &mut sim.substrate.miner_store,
         );
         check(&entity);
         let view = sim.scenario_rng.logical_view();

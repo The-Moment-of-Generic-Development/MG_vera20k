@@ -504,6 +504,16 @@ Harvest 路径: 系统扫 store（或经 entity bit 过滤）——不再 as_mut
 4. 快照/哈希：`MinerState` 序列化进 snapshot 的模块区；hash 门禁语义不变。
 5. 全部读取方切换后删字段与双轨。
 
+**落地（2026-11-27，切片 1「表落地 + 三点同步」）：**
+- `sim/miner/store.rs`：`MinerStore`（`BTreeMap<stable_id, Miner>`，不序列化——字段仍是存档权威）。
+- `ObjectSubstrate.miner_store` 挂载（serde skip）。
+- 同步点收敛为三个，写侧零分散镜像：
+  1. 构造 phase `miner`：写 field + `install` 行（覆盖「构造后未跑帧」窗口）；
+  2. `commit_frame_tail` 帧末一次全量 `sync_miner_store`（就地写入无需逐点同步）；
+  3. 快照 `restore_after_snapshot_load` 重建行。
+- 测试 `store_tests.rs`（4 个）：构造镜像 / 帧末同步 / 快照重建 / 权威对账。
+- 下一切片：读取方逐个迁到 store（`pip_fill`、`world_hash`、`runtime` 统计、`quiet_units`…），最后删 field。
+
 ---
 
 ## 3. 建议工作切片（实施顺序，可改）
@@ -591,3 +601,4 @@ Harvest 路径: 系统扫 store（或经 entity bit 过滤）——不再 as_mut
 | 2026-11-26 | 分支 `refactor`：§2.1.1 Entity 抽象/布局待审计；落地 `entity_layout` + `GameEntity.modules` 双轨 |
 | 2026-11-27 | §2.2 Constructor 落地：`install_techno_components` 拆 17 条原生 phase（`construction_phases.rs`）；扩展 SDK = `ModuleCatalog` 声明 + 可选 `on_construct` hook（驱动零点名，Ares/Phobos 自注册）；`InstallCtx` 统一视图 |
 | 2026-11-27 | P1 启动：选 **Miner** 试点外迁（§3 P1）；状态从 `GameEntity.miner: Option<Box<Miner>>` 迁至 `MinerStore`（id→状态表），实体仅留 bit |
+| 2026-11-27 | P1 切片 1 落地：`MinerStore` 上 `ObjectSubstrate`；同步收敛为构造 install + 帧末全量 sync + 快照重建三点；`store_tests` 4 项通过 |
