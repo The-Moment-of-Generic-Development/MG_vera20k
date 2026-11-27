@@ -481,18 +481,41 @@ resolve type → 写启用表 → 对每个启用模块调用 Module::init(id, c
 5. **Authored vs Runtime** 差异收成策略对象，而不是两套散落分支。  
 6. 构造路径可测：给定类型 → 启用哪些模块、分配几次、表里有哪些行，快照断言。
 
+**落地（2026-11-27）：** 原生瀑布拆成 17 条 phase（`construction_phases.rs`，序=原语句序）；扩展走 `ModuleCatalog` 的 `on_construct` hook（`external_modules.rs`，注册序后置批跑，驱动零点名）；Ares 六个覆盖写收进 `sim/ares_construction.rs`，Phobos AE/Shield 自注册。`InstallCtx`（`install_ctx.rs`）为 phase 与 hook 的统一视图。
+
+---
+
+## 2.3 P1 试点：Miner 外迁（进行中）
+
+**选择理由：** 边界清晰（`sim/miner` 已自成系统）、构造侧只有一个 phase、probe 已是 `miner.is_some()`。
+
+**目标形态：**
+
+```text
+MinerStore: stable_id → MinerState      // 仅 modules 含 miner bit 的 id
+GameEntity: 删 miner 字段，留 bit       // sync_module_bits 的 probe 改读 store
+Harvest 路径: 系统扫 store（或经 entity bit 过滤）——不再 as_mut() Option<Box>
+```
+
+**迁移边界（第一步）：**
+1. `Simulation` 挂 `MinerStore`（过渡期与字段双轨：写入双方，读优先 store）。
+2. 构造 phase `miner` 改写 store 行；字段保留同步写直到读取方全部切换。
+3. 释放：`uninit` 的 miner 拆卸改从 store 删行。
+4. 快照/哈希：`MinerState` 序列化进 snapshot 的模块区；hash 门禁语义不变。
+5. 全部读取方切换后删字段与双轨。
+
 ---
 
 ## 3. 建议工作切片（实施顺序，可改）
 
-| 阶段 | 内容 | 完成标准 |
-|------|------|----------|
-| P0 | 冻结「核心态 vs 模块」清单；标出所有 `Option<Box<…>>` / Sparse 模块所有者 | 清单进本文或附录，评审通过 |
-| P1 | 选 **一个** 模块做试点（建议 `Miner`：边界清晰、系统文件已在 `sim/miner`） | `Miner` 状态进表/Manager；实体只留句柄或 bit；Harvest 路径可走系统扫表（可双轨） |
-| P2 | Constructor：试点模块从 `install_techno_components` 迁到 `ModuleInit` 注册项 | 矿车创建不再依赖 if 瀑布里的 `Box::new(Miner)` |
-| P3 | 推广到 Spawn/Capture/Cloak 等；缩短 install 瀑布 | 瀑布行数显著下降；启用表可查询 |
-| P4 | EntityStore 存储形态 ADR（池化 / 稠密 / 仍 Box 的过渡） | 有书面取舍与基准 |
-| P5 | 全量 Logic 与系统表序的双轨/切换策略（parity 门禁） | sim-bench / frame-hash / 相关 oracle 策略明确 |
+| 阶段 | 内容 | 完成标准 | 状态 |
+|------|------|----------|------|
+| P0 | 冻结「核心态 vs 模块」清单；标出所有 `Option<Box<…>>` / Sparse 模块所有者 | 清单进本文或附录，评审通过 | **已建 catalog（§7 附录）** |
+| P1 | 选 **一个** 模块做试点（建议 `Miner`：边界清晰、系统文件已在 `sim/miner`） | `Miner` 状态进表/Manager；实体只留句柄或 bit；Harvest 路径可走系统扫表（可双轨） | **进行中（2026-11-27）** |
+| P2 | Constructor：试点模块从 `install_techno_components` 迁到 `ModuleInit` 注册项 | 矿车创建不再依赖 if 瀑布里的 `Box::new(Miner)` | 骨架就绪（catalog hook 模板） |
+| P3 | 推广到 Spawn/Capture/Cloak 等；缩短 install 瀑布 | 瀑布行数显著下降；启用表可查询 | 待 P1 |
+| P4 | EntityStore 存储形态 ADR（池化 / 稠密 / 仍 Box 的过渡） | 有书面取舍与基准 | 未开始 |
+| P5 | 全量 Logic 与系统表序的双轨/切换策略（parity 门禁） | sim-bench / frame-hash / 相关 oracle 策略明确 | 未开始 |
 
 ---
 
@@ -566,3 +589,5 @@ resolve type → 写启用表 → 对每个启用模块调用 Module::init(id, c
 | 2026-11-26 | 增补 L8：lifecycle 最大问题——释放职责全堆进 uninit；评估「entity 自我释放」成立边界 |
 | 2026-11-26 | §1.6 伴生问题归为割裂产物；§1.7 探明结构/三条管线（构造·Tick·生命周期）草图 |
 | 2026-11-26 | 分支 `refactor`：§2.1.1 Entity 抽象/布局待审计；落地 `entity_layout` + `GameEntity.modules` 双轨 |
+| 2026-11-27 | §2.2 Constructor 落地：`install_techno_components` 拆 17 条原生 phase（`construction_phases.rs`）；扩展 SDK = `ModuleCatalog` 声明 + 可选 `on_construct` hook（驱动零点名，Ares/Phobos 自注册）；`InstallCtx` 统一视图 |
+| 2026-11-27 | P1 启动：选 **Miner** 试点外迁（§3 P1）；状态从 `GameEntity.miner: Option<Box<Miner>>` 迁至 `MinerStore`（id→状态表），实体仅留 bit |

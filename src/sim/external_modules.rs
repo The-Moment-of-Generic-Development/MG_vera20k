@@ -8,10 +8,15 @@
 use std::sync::LazyLock;
 
 use crate::sim::entity_layout::{ModuleBits, ModuleIndex, ModuleRegistry};
+use crate::sim::world::InstallCtx;
 
 use super::GameEntity;
 
 type AttachedFn = fn(&GameEntity) -> bool;
+
+/// Construction hook of an external module. The driver hands the same view
+/// the native phases receive; no hook sees another hook's locals.
+pub type ConstructHook = fn(&mut InstallCtx<'_>);
 
 /// Feature-pack entry: declare one or more external modules onto the builder.
 pub type ExternalModuleEntry = fn(&mut ModuleCatalogBuilder);
@@ -23,6 +28,9 @@ pub struct CatalogModule {
     pub index: ModuleIndex,
     pub attached: AttachedFn,
     pub kind: ModuleKind,
+    /// Optional construct-time install. Native phases run first, then these
+    /// hooks in registration order, then the module-bit sync.
+    pub on_construct: Option<ConstructHook>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,7 +60,6 @@ pub struct BuiltinModules {
     pub ares_super: ModuleIndex,
     pub disguise: ModuleIndex,
     pub ammo: ModuleIndex,
-    pub ares: ModuleIndex,
     pub behind_anim: ModuleIndex,
 }
 
@@ -83,6 +90,7 @@ impl ModuleCatalogBuilder {
             index,
             attached,
             kind,
+            on_construct: None,
         });
         index
     }
@@ -90,6 +98,25 @@ impl ModuleCatalogBuilder {
     /// Convenience for feature entries.
     pub fn declare_external(&mut self, name: &'static str, attached: AttachedFn) -> ModuleIndex {
         self.declare(name, ModuleKind::External, attached)
+    }
+
+    /// Declare an external module with its construct-time install hook.
+    /// The hook runs after every native phase, in registration order.
+    pub fn declare_external_with_construct(
+        &mut self,
+        name: &'static str,
+        attached: AttachedFn,
+        on_construct: ConstructHook,
+    ) -> ModuleIndex {
+        let index = self.registry.register(name);
+        self.modules.push(CatalogModule {
+            name,
+            index,
+            attached,
+            kind: ModuleKind::External,
+            on_construct: Some(on_construct),
+        });
+        index
     }
 }
 
@@ -112,12 +139,23 @@ impl ModuleCatalog {
     pub fn by_name(&self, name: &str) -> Option<&CatalogModule> {
         self.modules.iter().find(|m| m.name == name)
     }
+
+    /// External construct hooks, in registration order. The driver runs them
+    /// after the native phases; this file never names the modules.
+    pub fn construct_hooks(&self) -> impl Iterator<Item = ConstructHook> + '_ {
+        self.modules
+            .iter()
+            .filter_map(|module| module.on_construct)
+    }
 }
 
 /// Linked external-module entries. Add a feature's entry function here only —
 /// module names and probes stay in that entry.
 fn external_entries() -> &'static [ExternalModuleEntry] {
     &[
+        crate::sim::ares_construction::register_external_modules,
+        #[cfg(feature = "phobos")]
+        crate::sim::attach_effect::register_external_modules,
         #[cfg(feature = "phobos")]
         crate::sim::shield::register_external_modules,
     ]
@@ -161,7 +199,6 @@ fn register_builtin(b: &mut ModuleCatalogBuilder) -> BuiltinModules {
         ares_super: b.declare("ares_super", Builtin, |e| e.ares_super_weapon.is_some()),
         disguise: b.declare("disguise", Builtin, |e| e.seldom.disguise.is_some()),
         ammo: b.declare("ammo", Builtin, |e| e.seldom.ammo.is_some()),
-        ares: b.declare("ares", Builtin, |e| e.seldom.ares.is_stored()),
         behind_anim: b.declare("behind_anim", Builtin, |e| e.behind_anim.is_some()),
     }
 }

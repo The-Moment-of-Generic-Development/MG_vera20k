@@ -203,6 +203,9 @@ mod world_hash;
 mod custom_foundation_tests;
 mod world_orders;
 mod world_spawn;
+/// The construction-hook context shared by the phase driver and external
+/// module construct hooks.
+pub(crate) use world_spawn::InstallCtx;
 
 #[cfg(all(test, tests_sim_world_a_b))]
 mod aegis_distributed_fire_tests;

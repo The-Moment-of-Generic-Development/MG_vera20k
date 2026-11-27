@@ -7,9 +7,13 @@
 
 mod authored_health;
 mod construction;
+mod construction_phases;
+pub(crate) mod install_ctx;
+mod type_facts;
 mod wall_unlimbo;
 pub(in crate::sim) use construction::TypeProjectionWrite;
-pub(crate) use construction::{CrushableFacts, MoverFacts, TypeFacts};
+pub(crate) use install_ctx::InstallCtx;
+pub(crate) use type_facts::{CrushableFacts, MoverFacts, TypeFacts};
 
 use crate::sim::house_tracking::HouseTracking;
 use crate::sim::world::FrameEffects;

@@ -26,10 +26,29 @@ use crate::sim::combat::damage::DefenceDivisors;
 use crate::sim::external_modules::ModuleCatalogBuilder;
 use crate::sim::timer::CdTimer;
 use crate::sim::world::Simulation;
+use crate::sim::world::InstallCtx;
 
-/// Phobos pack entry: declare this feature's modules onto the entity catalog.
+/// Phobos pack entry: declare this feature's modules onto the entity catalog,
+/// with the ShieldClass construction install as the module's construct hook.
 pub fn register_external_modules(catalog: &mut ModuleCatalogBuilder) {
-    catalog.declare_external("shield", |entity| entity.shield().is_some());
+    catalog.declare_external_with_construct("shield", |entity| entity.shield().is_some(), on_construct);
+}
+
+/// Phobos `TechnoClass_Init` (`Hooks.cpp:297..301`): allocate the ShieldClass
+/// only when the bound type resolves and its `Strength` is above zero;
+/// `SetHP(InitialStrength.Get(Strength))` clamps at creation.
+fn on_construct(ctx: &mut InstallCtx<'_>) {
+    if let Some(object) = ctx.obj
+        && let Some(name) = object.shield_type()
+        && let Some(ty) = ctx.rules.shield_type(name)
+        && ty.strength() > 0
+    {
+        ctx.ge.seldom.shield = Some(crate::sim::shield::ShieldState::new(
+            name.to_owned(),
+            ty.initial_strength(),
+            ty.strength(),
+        ));
+    }
 }
 
 /// One `CDTimerClass` with the one bit [`CdTimer`] cannot carry: whether it was

@@ -714,6 +714,38 @@ pub fn can_attach_effect(
         .any(|name| name.eq_ignore_ascii_case(&object.id))
 }
 
+/// Phobos pack entry: declare the AttachEffect module onto the entity catalog,
+/// with the type's initial attachment as the module's construct hook.
+#[cfg(feature = "phobos")]
+pub fn register_external_modules(catalog: &mut crate::sim::game_entity::external_modules::ModuleCatalogBuilder) {
+    catalog.declare_external_with_construct(
+        "phobos_attach_effect",
+        |entity| !entity.phobos_attach_effects().is_empty(),
+        on_construct,
+    );
+}
+
+/// Phobos attaches the type's `AttachEffect.AttachTypes` at creation, before
+/// the object can be observed or act. The list mutably borrows the entity,
+/// so the gate's target facts (category, invulnerability snapshot) are read
+/// first.
+#[cfg(feature = "phobos")]
+fn on_construct(ctx: &mut crate::sim::world::InstallCtx<'_>) {
+    if let Some(obj) = ctx.obj {
+        let category = ctx.ge.category();
+        let invulnerability = ctx.ge.invulnerability.clone();
+        attach_initial_effects(
+            ctx.ge.phobos_attach_effects_mut(),
+            category.into(),
+            invulnerability.as_ref(),
+            obj,
+            ctx.rules,
+            ctx.session.binary_frame(),
+            None,
+        );
+    }
+}
+
 /// Phobos attaches a techno type's `AttachEffect.AttachTypes` once when the
 /// entity is created, pairing `DurationOverrides`, `Delays`, `InitialDelays`
 /// and `RecreationDelays` by index. `source` is the invoking pair when the
