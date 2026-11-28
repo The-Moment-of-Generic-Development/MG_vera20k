@@ -32,6 +32,11 @@ impl GameEntity {
     /// Miner's hold, or, without one, the SlaveLink's. Native keeps one
     /// Storage per Techno, which both the Harvest missions fill (Unit and
     /// Infantry `Mission_Harvest`) and the pips read.
+    ///
+    /// P1 slice 2: production readers call the substrate face
+    /// (`ObjectSubstrate::storage_bales`), which reads the miner module
+    /// table; this entity-side reader stays for tests and save-side use
+    /// while the dual-track runs.
     pub fn storage_bales(&self) -> &[crate::sim::miner::CargoBale] {
         self.miner
             .as_ref()
@@ -58,11 +63,17 @@ impl GameEntity {
     /// 0x00708C88): [`crate::sim::world::Simulation::capture_effective_count`],
     /// which Phobos makes the sum of `MindControlSize=` when
     /// `MindControl.IgnoreSize=` is false. `None` reads the node count.
+    ///
+    /// `tiberium_bales` supplies the PipScale=Tiberium amount from the
+    /// caller's storage authority (P1 slice 2: the substrate face
+    /// `ObjectSubstrate::storage_bales`); `None` falls back to this
+    /// entity's own fields.
     pub fn techno_pip_fill_level(
         &self,
         object: &ObjectType,
         rules: &RuleSet,
         controlled_count: Option<i32>,
+        tiberium_bales: Option<&[crate::sim::miner::CargoBale]>,
     ) -> i32 {
         let maximum = object.pip_max(rules);
         let (amount, denominator) = match object.pip_scale {
@@ -94,7 +105,10 @@ impl GameEntity {
                 // reads and fills the SlaveLink one. Its pips show full and it
                 // still digs up to Storage more levels, where native sees the
                 // load at 1.0 and goes to Guard. Retail has no such infantry.
-                (self.storage_bales().len() as i32, object.storage)
+                (
+                    tiberium_bales.unwrap_or_else(|| self.storage_bales()).len() as i32,
+                    object.storage,
+                )
             }
             PipScale::None | PipScale::Power => return 0,
         };

@@ -1240,11 +1240,22 @@ impl Simulation {
                 .collect();
         }
         let entities: Vec<(&GameEntity, u32)> = entities.iter().copied().zip(owed).collect();
+        // The miner module rows, looked up once per entity from the module
+        // table (P1 slice 2: the hash reads the store, not the field).
+        let miner_rows: Vec<Option<&crate::sim::miner::Miner>> = entities
+            .iter()
+            .map(|&(entity, _)| self.substrate.miner_store.get(entity.stable_id()))
+            .collect();
+        let rows: Vec<(&GameEntity, u32, Option<&crate::sim::miner::Miner>)> = entities
+            .into_iter()
+            .zip(miner_rows)
+            .map(|((entity, owed), miner)| (entity, owed, miner))
+            .collect();
         digests(
-            &entities,
-            entities.len() >= 4096,
-            |&(entity, owed), hasher| {
-                hash_entity_owed(entity, frame, owed, hasher);
+            &rows,
+            rows.len() >= 4096,
+            |&(entity, owed, miner_row), hasher| {
+                hash_entity_owed(entity, frame, owed, miner_row, hasher);
                 if network {
                     entity.seldom.discovery.hash_network(hasher);
                 }

@@ -611,25 +611,22 @@ fn capture_selected(
         (0, false, None, Vec::new())
     };
 
-    let miner = entity.miner.as_ref().map(|miner| MinerDebug {
-        kind: format!("{:?}", miner.kind()),
-        state: format!(
-            "{:?}",
-            entity
-                .miner_state()
-                .unwrap_or(crate::sim::miner::MinerState::SearchOre)
-        ),
-        cargo: miner.cargo().len() as u32,
-        capacity: u32::from(miner.capacity_bales()),
-        stage: entity.native_stage().value(),
-        rate: entity.native_stage().rate(),
-        harvesting: miner.harvesting(),
-        archived_ore: match entity.archive_target() {
-            Some(crate::sim::combat::TargetKind::Cell(x, y)) => Some((x, y)),
-            _ => None,
-        },
-        teleport_active: entity.teleport_state().is_some(),
-    });
+    let miner = sim
+        .miner_status(entity.stable_id())
+        .map(|status| MinerDebug {
+            kind: format!("{:?}", status.kind),
+            state: format!("{:?}", status.state),
+            cargo: status.cargo,
+            capacity: u32::from(status.capacity),
+            stage: entity.native_stage().value(),
+            rate: entity.native_stage().rate(),
+            harvesting: status.harvesting,
+            archived_ore: match entity.archive_target() {
+                Some(crate::sim::combat::TargetKind::Cell(x, y)) => Some((x, y)),
+                _ => None,
+            },
+            teleport_active: entity.teleport_state().is_some(),
+        });
 
     SelectedDebug {
         stable_id: entity.stable_id(),

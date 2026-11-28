@@ -68,7 +68,9 @@ fn snapshot_load_rebuilds_the_store_from_the_entity_fields() {
     let entity = sim.substrate.entities.get_mut(id).unwrap();
     entity.miner = Some(Box::new(miner));
     let bytes = crate::sim::snapshot::GameSnapshot::save(&sim, 0, 0, "miner store", 0);
-    let mut restored = crate::sim::snapshot::GameSnapshot::load(&bytes).unwrap().sim;
+    let mut restored = crate::sim::snapshot::GameSnapshot::load(&bytes)
+        .unwrap()
+        .sim;
     restored
         .restore_after_snapshot_load()
         .expect("valid miner fixture");
@@ -84,11 +86,7 @@ fn the_end_of_frame_sync_mirrors_in_place_field_writes() {
     let id = spawn_harvester(&mut sim, &rules);
     // An in-place mutation the dispatch path performs (no per-write sync).
     let entity = sim.substrate.entities.get_mut(id).unwrap();
-    entity
-        .miner
-        .as_mut()
-        .unwrap()
-        .set_harvesting_for_test(true);
+    entity.miner.as_mut().unwrap().set_harvesting_for_test(true);
     // Still mirrored at this point (construction's install).
     assert!(
         !sim.substrate.miner_store.get(id).unwrap().harvesting(),
@@ -100,7 +98,14 @@ fn the_end_of_frame_sync_mirrors_in_place_field_writes() {
         "the end-of-frame sync mirrors the in-place write"
     );
     // The field and the row agree.
-    let field = sim.substrate.entities.get(id).unwrap().miner.clone().unwrap();
+    let field = sim
+        .substrate
+        .entities
+        .get(id)
+        .unwrap()
+        .miner
+        .clone()
+        .unwrap();
     let row = sim.substrate.miner_store.get(id).unwrap();
     assert_eq!(field.harvesting(), row.harvesting());
     assert_eq!(field.cargo(), row.cargo());
@@ -114,7 +119,14 @@ fn sync_miner_store_rebuilds_rows_from_the_entity_field_authority() {
     let mut store = MinerStore::default();
     // A fresh (or stale) store reconciles to the field authority.
     store.sync_miner_store(&sim.substrate.entities);
-    let field = sim.substrate.entities.get(id).unwrap().miner.clone().unwrap();
+    let field = sim
+        .substrate
+        .entities
+        .get(id)
+        .unwrap()
+        .miner
+        .clone()
+        .unwrap();
     assert_eq!(
         store.get(id).map(|m| m.capacity_bales()),
         Some(field.capacity_bales())

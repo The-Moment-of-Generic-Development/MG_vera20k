@@ -133,9 +133,11 @@ pub(crate) fn mission_unload(
         return 5;
     }
     // C 0x0073DFBD: the first pass arms the stage and the latch.
-    let unloading = entity
-        .miner
-        .as_ref()
+    // The latch reads the module table's row (P1 slice 2).
+    let unloading = sim
+        .substrate
+        .miner_store
+        .get(id)
         .is_some_and(|miner| miner.unload_active);
     if !unloading {
         if let Some(entity) = sim.substrate.entities.get_mut(id) {
@@ -185,12 +187,21 @@ fn unload_dumping(
     // integer stage crosses at ceil(rate × 900) (`GeneralRules`).
     if stage >= i32::from(rules.general.harvester_dump_frames) {
         crate::sim::world::building_anim::begin_refinery_unload_gate(sim, rules, building);
-        let drained = sim
-            .substrate
-            .entities
-            .get_mut(id)
-            .and_then(|entity| entity.miner.as_mut())
-            .and_then(|miner| drain_first_slot(&mut miner.cargo));
+        // Dual-track drain: the module table row is the readers' authority,
+        // so drain it first, then mirror the drained row back into the
+        // entity field (P1 slice 2).
+        let drained = sim.substrate.miner_store.get_mut(id).and_then(|miner| {
+            let drained = drain_first_slot(miner.cargo_mut());
+            drained
+        });
+        if let Some(entity) = sim.substrate.entities.get_mut(id) {
+            if let (Some(row), Some(field)) = (
+                sim.substrate.miner_store.get(id),
+                entity.miner.as_deref_mut(),
+            ) {
+                *field = row.clone();
+            }
+        }
         if let Some((slot, bales)) = drained {
             pay_refinery_owner(sim, rules, building, slot, bales);
             if let Some(entity) = sim.substrate.entities.get_mut(id) {
@@ -356,6 +367,11 @@ fn set_unload_latch(
     let Some(entity) = substrate.entities.get_mut(id) else {
         return;
     };
+    // Dual-track write: the latch lands in the module table row and the
+    // entity field together (P1 slice 2).
+    if let Some(miner) = substrate.miner_store.get_mut(id) {
+        miner.unload_active = true;
+    }
     if let Some(miner) = entity.miner.as_mut() {
         miner.unload_active = true;
     }
@@ -366,14 +382,21 @@ fn set_unload_latch(
 /// ticking at its rate until Mission_Harvest re-arms it. Returns whether the
 /// latch was set.
 pub(crate) fn clear_unload_latch(substrate: &mut ObjectSubstrate, id: u64) -> bool {
+    // The latch's read authority is the module table row (P1 slice 2).
+    let was_set = substrate
+        .miner_store
+        .get(id)
+        .is_some_and(|miner| miner.unload_active);
+    if let Some(miner) = substrate.miner_store.get_mut(id) {
+        miner.unload_active = false;
+    }
     let Some(entity) = substrate.entities.get_mut(id) else {
-        return false;
+        return was_set;
     };
-    let Some(miner) = entity.miner.as_mut() else {
-        return false;
-    };
-    let was_set = miner.unload_active;
-    miner.unload_active = false;
+    // Dual-track write: keep the field in step.
+    if let Some(miner) = entity.miner.as_mut() {
+        miner.unload_active = false;
+    }
     entity.seldom.display_type_override.image = None;
     was_set
 }

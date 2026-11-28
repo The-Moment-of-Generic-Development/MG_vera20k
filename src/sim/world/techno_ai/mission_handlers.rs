@@ -102,11 +102,7 @@ pub(crate) fn dispatch_foot_mission(
                 mission,
                 Some(MissionType::Enter) | Some(MissionType::Unload)
             )
-            && sim
-                .substrate
-                .entities
-                .get(id)
-                .is_some_and(crate::sim::game_entity::GameEntity::is_harvester);
+            && sim.substrate.is_harvester(id);
         // `FootClass::Mission_Move @ 0x004D4200` keeps its cadence while the
         // NavCom is set (`0x004D4203`) or the locomotor's `Is_Moving` holds
         // (`0x004D422A`); the order itself is not an input.
@@ -1789,7 +1785,7 @@ fn area_guard_post_off_building(sim: &mut Simulation, id: u64) {
         owner,
         building_owner,
     ) || sim.owner_is_human(owner)
-        || (entity.category() == EntityCategory::Unit && entity.is_harvester())
+        || (entity.category() == EntityCategory::Unit && sim.substrate.is_harvester(id))
     {
         return;
     }
@@ -2056,7 +2052,7 @@ pub(super) fn foot_area_guard_scan_ahead(
     if entity.mission.current().known() != Some(MissionType::AreaGuard)
         || entity.attack_target.target().is_some()
         || entity.infantry_deploy_doing()
-        || entity.is_harvester()
+        || sim.substrate.is_harvester(id)
         || !foot_mission_handler_due(sim, id, sim.session.binary_frame())
     {
         return None;
@@ -2125,7 +2121,8 @@ pub(super) fn evaluate_foot_area_guard(
         .substrate
         .entities
         .get(id)
-        .is_some_and(|entity| entity.category() == EntityCategory::Unit && entity.is_harvester())
+        .is_some_and(|entity| entity.category() == EntityCategory::Unit)
+        && sim.substrate.is_harvester(id)
     {
         // Foot4D6D34..4D6D68: Queue(Harvest,0), unconditional Commence,
         // then Scenario RandomRanged(1,10)+1. Commence is deliberately not

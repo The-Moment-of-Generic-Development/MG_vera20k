@@ -764,6 +764,9 @@ impl Simulation {
         let removed = match kind {
             Some(ObjectKind::Entity) => {
                 let entity = self.substrate.entities.remove(stable_id);
+                // The miner module table row dies with its entity
+                // (the store is the readers' authority, P1 slice 2).
+                self.substrate.miner_store.remove(stable_id);
                 if entity
                     .as_ref()
                     .is_some_and(|entity| entity.category() == EntityCategory::Structure)

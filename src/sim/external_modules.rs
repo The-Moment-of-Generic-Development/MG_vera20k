@@ -4,19 +4,25 @@
 //! - Feature packs append only through their entry's
 //!   [`ExternalModuleEntry`] (see [`external_entries`]); this file must not
 //!   name those modules.
+//! - Lifecycle claims (construction / update) go through the SDK registrar
+//!   (`sim::sdk`, ModuleTrail-proposal v2): a module's `sdk_register`
+//!   announces hooks, named capabilities and its Manager; the engine drives
+//!   them from the merged SDK tables. The catalog row keeps only the
+//!   probe + the fixed registration entry.
 
 use std::sync::LazyLock;
 
 use crate::sim::entity_layout::{ModuleBits, ModuleIndex, ModuleRegistry};
-use crate::sim::world::InstallCtx;
+use crate::sim::sdk::ModuleRegistrar;
 
 use super::GameEntity;
 
 type AttachedFn = fn(&GameEntity) -> bool;
 
-/// Construction hook of an external module. The driver hands the same view
-/// the native phases receive; no hook sees another hook's locals.
-pub(crate) type ConstructHook = fn(&mut InstallCtx<'_>);
+/// The one SDK registration entry per module (proposal §2): modules call
+/// `reg.lifecycle / reg.provide` inside it. Builtin modules
+/// (like miner) and feature packs both pass through this door.
+pub(crate) type SdkRegisterFn = fn(&mut ModuleRegistrar<'_>);
 
 /// Feature-pack entry: declare one or more external modules onto the builder.
 pub(crate) type ExternalModuleEntry = fn(&mut ModuleCatalogBuilder);
@@ -27,10 +33,14 @@ pub(crate) struct CatalogModule {
     pub(crate) name: &'static str,
     pub(crate) index: ModuleIndex,
     pub(crate) attached: AttachedFn,
+    /// Builtin/external split; parity checks and diagnostics read it, the
+    /// SDK tables key by index (M5's artifact loader names the externals).
+    #[allow(dead_code)]
     pub(crate) kind: ModuleKind,
-    /// Optional construct-time install. Native phases run first, then these
-    /// hooks in registration order, then the module-bit sync.
-    pub(crate) on_construct: Option<ConstructHook>,
+    /// The fixed SDK registration entry (ModuleTrail v2): the module's
+    /// lifecycle / provide / manager claims. `None` until the module's
+    /// owner migrates it off the direct `on_construct` field.
+    pub(crate) sdk_register: Option<SdkRegisterFn>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,7 +100,7 @@ impl ModuleCatalogBuilder {
             index,
             attached,
             kind,
-            on_construct: None,
+            sdk_register: None,
         });
         index
     }
@@ -100,13 +110,16 @@ impl ModuleCatalogBuilder {
         self.declare(name, ModuleKind::External, attached)
     }
 
-    /// Declare an external module with its construct-time install hook.
-    /// The hook runs after every native phase, in registration order.
-    pub fn declare_external_with_construct(
+    /// Declare an external module whose SDK registration announces a
+    /// construction hook (ModuleTrail v2 M0: the former
+    /// `declare_external_with_construct` migrated onto the registrar). The
+    /// hook runs after every native phase, in registration order, driven by
+    /// the merged SDK lifecycle table — not by this catalog row.
+    pub fn declare_external_sdk(
         &mut self,
         name: &'static str,
         attached: AttachedFn,
-        on_construct: ConstructHook,
+        sdk_register: SdkRegisterFn,
     ) -> ModuleIndex {
         let index = self.registry.register(name);
         self.modules.push(CatalogModule {
@@ -114,7 +127,28 @@ impl ModuleCatalogBuilder {
             index,
             attached,
             kind: ModuleKind::External,
-            on_construct: Some(on_construct),
+            sdk_register: Some(sdk_register),
+        });
+        index
+    }
+
+    /// Declare a builtin module whose SDK registration announces a named
+    /// capability (ModuleTrail v2 M2): the module's cold-path claim enters the
+    /// merged CallTable. Builtin lifecycle claims (construction phases) stay
+    /// native phase entries — only the registrar-visible surface goes here.
+    pub fn declare_builtin_sdk(
+        &mut self,
+        name: &'static str,
+        attached: AttachedFn,
+        sdk_register: SdkRegisterFn,
+    ) -> ModuleIndex {
+        let index = self.registry.register(name);
+        self.modules.push(CatalogModule {
+            name,
+            index,
+            attached,
+            kind: ModuleKind::Builtin,
+            sdk_register: Some(sdk_register),
         });
         index
     }
@@ -138,14 +172,6 @@ impl ModuleCatalog {
 
     pub fn by_name(&self, name: &str) -> Option<&CatalogModule> {
         self.modules.iter().find(|m| m.name == name)
-    }
-
-    /// External construct hooks, in registration order. The driver runs them
-    /// after the native phases; this file never names the modules.
-    pub fn construct_hooks(&self) -> impl Iterator<Item = ConstructHook> + '_ {
-        self.modules
-            .iter()
-            .filter_map(|module| module.on_construct)
     }
 }
 
@@ -178,7 +204,13 @@ fn build_catalog() -> ModuleCatalog {
 fn register_builtin(b: &mut ModuleCatalogBuilder) -> BuiltinModules {
     use ModuleKind::Builtin;
     BuiltinModules {
-        miner: b.declare("miner", Builtin, |e| e.miner.is_some()),
+        // The miner module's capability claim (ModuleTrail v2 §3 / M2): the
+        // `MinerStore` answers `miner.status` through the SDK CallTable.
+        miner: b.declare_builtin_sdk(
+            "miner",
+            |e| e.miner.is_some(),
+            crate::sim::miner::store::register_miner_sdk,
+        ),
         capture: b.declare("capture", Builtin, |e| e.capture_manager.is_some()),
         spawn: b.declare("spawn", Builtin, |e| e.spawn_manager.is_some()),
         cloak: b.declare("cloak", Builtin, |e| e.cloak.is_some()),

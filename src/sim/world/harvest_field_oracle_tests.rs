@@ -263,6 +263,12 @@ pub(super) fn row_scene_with(input: &Value, edit: impl FnOnce(&mut String, &mut 
             miner.set_harvesting_for_test(input["harvesting"] == true);
         }
     }
+    // Dual-track (P1): the fixture armed the entity field; mirror it into
+    // the store the migrated readers query.
+    s.sim
+        .substrate
+        .miner_store
+        .sync_miner_store(&s.sim.substrate.entities);
     s.sim.scenario_rng = SimRng::new(input["seed"].as_u64().unwrap_or(1));
     if let Some(owned) = input["owned_by_current_house"].as_bool() {
         s.sim.session.set_game_mode(

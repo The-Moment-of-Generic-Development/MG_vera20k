@@ -20,15 +20,25 @@ use crate::sim::game_entity::GameEntity;
 use crate::sim::world::InstallCtx;
 use crate::sim::world::Simulation;
 
-/// Ares pack entry: declare the `ares` module and its construct hook.
+/// Ares pack entry: declare the `ares` module and its SDK claims
+/// (ModuleTrail v2 M0: the construction hook moved from the catalog's
+/// `on_construct` field onto the registrar's `lifecycle.construction`).
 pub fn register_external_modules(
     catalog: &mut crate::sim::game_entity::external_modules::ModuleCatalogBuilder,
 ) {
-    catalog.declare_external_with_construct(
+    catalog.declare_external_sdk(
         "ares",
         |entity| entity.seldom.ares.is_stored(),
-        on_construct,
+        sdk_register,
     );
+}
+
+/// The `ares` module's fixed SDK registration entry: the construction hook
+/// (its only engine-driven lifecycle claim; the runtime tail
+/// `ares_after_runtime_construct` stays a construction-driver call, after
+/// `sync_module_bits`, where retail's Init tail runs).
+fn sdk_register(reg: &mut crate::sim::sdk::ModuleRegistrar<'_>) {
+    reg.lifecycle(crate::sim::sdk::LifecycleCaps::construction(on_construct));
 }
 
 /// The Ares halves of construction, in the order their native hooks run in

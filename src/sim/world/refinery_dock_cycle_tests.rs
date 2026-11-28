@@ -118,6 +118,12 @@ fn spawn_returning_miner(s: &mut Scene, cell: (u16, u16)) -> u64 {
         };
         40
     ]);
+    // Dual-track (P1): the fixture armed the entity field; mirror it into
+    // the store the migrated readers query.
+    s.sim
+        .substrate
+        .miner_store
+        .sync_miner_store(&s.sim.substrate.entities);
     id
 }
 

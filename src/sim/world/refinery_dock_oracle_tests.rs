@@ -129,20 +129,23 @@ fn income_scene(row: &Value) -> Scene {
     wallet.set_spent_for_test(7);
     // Cached pickup values deliberately disagree. Native payment must read
     // the live signed32 Tiberium type, including negative/large Values.
-    let miner = scene
+    {
+        let entity = scene.sim.substrate.entities.get_mut(scene.miner).unwrap();
+        let Some(miner) = entity.miner.as_mut() else {
+            panic!("the income fixture miner carries its module state");
+        };
+        let mut cargo = miner.cargo().to_vec();
+        for bale in &mut cargo {
+            bale.value = 1;
+        }
+        miner.set_cargo_for_test(cargo);
+    }
+    // The production readers consult the miner module table; mirror.
+    scene
         .sim
         .substrate
-        .entities
-        .get_mut(scene.miner)
-        .unwrap()
-        .miner
-        .as_mut()
-        .unwrap();
-    let mut cargo = miner.cargo().to_vec();
-    for bale in &mut cargo {
-        bale.value = 1;
-    }
-    miner.set_cargo_for_test(cargo);
+        .miner_store
+        .sync_miner_store(&scene.sim.substrate.entities);
     scene
 }
 
@@ -726,6 +729,12 @@ fn dress(mut s: Scene, input: &Value) -> Scene {
             crate::sim::movement::track_stop_moving(entity);
         }
     }
+    // The production readers consult the miner module table (P1 slice 2);
+    // mirror the dressed entity fields into it, as the frame tail would.
+    s.sim
+        .substrate
+        .miner_store
+        .sync_miner_store(&s.sim.substrate.entities);
     s
 }
 

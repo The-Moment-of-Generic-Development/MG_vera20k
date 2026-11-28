@@ -787,7 +787,11 @@ pub(crate) fn unit_visitor<'a>(
                 // not a dock phase: the War Miner docks through its Enter and Unload
                 // missions. VERA-internal draw-order heuristic, not a port of the
                 // native display sort.
-                let dock_depth_y_offset: f32 = if entity.miner.is_some()
+                let dock_depth_y_offset: f32 = if sim
+                    .substrate()
+                    .miner_store()
+                    .get(entity.stable_id())
+                    .is_some()
                     && sim
                         .occupancy()
                         .first_building_on_layer(

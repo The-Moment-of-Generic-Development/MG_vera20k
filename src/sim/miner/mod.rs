@@ -16,7 +16,7 @@ pub(crate) mod ore_scan;
 pub(crate) mod refinery_dock;
 pub(crate) mod store;
 pub(crate) use refinery_dock::UnloadImage;
-pub(crate) use store::MinerStore;
+pub use store::{MinerStatusView, MinerStore, STATUS_CAPABILITY};
 
 #[cfg(all(test, tests_sim_h_o))]
 #[path = "outbound_drive_tests.rs"]
@@ -324,6 +324,11 @@ impl Miner {
         &self.cargo
     }
 
+    /// The bales in the hold, mutably (the dock drain's dual-track write).
+    pub(crate) fn cargo_mut(&mut self) -> &mut Vec<CargoBale> {
+        &mut self.cargo
+    }
+
     /// [`add_amount`] on this Miner's hold.
     pub(crate) fn add_bales(&mut self, bale: CargoBale, amount: u16) {
         add_amount(&mut self.cargo, bale, amount);
@@ -342,6 +347,12 @@ impl Miner {
     /// Unit+0x6D2, the harvest latch.
     pub fn harvesting(&self) -> bool {
         self.harvesting
+    }
+
+    /// `UnitClass::AI`'s every-frame clear of Unit+0x6D2 for a non-Harvest
+    /// mission (`0x007365BB..0x007365D8`).
+    pub(crate) fn clear_harvesting(&mut self) {
+        self.harvesting = false;
     }
 
     /// Install a fixture's hold.

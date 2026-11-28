@@ -18,9 +18,9 @@ lang: zh-CN
 
 把「原生 Techno 上帝对象 + 对象 Logic 大 switch + 模块 `Option<Box>` 挂实例上」的模型，逐步改成：
 
-**实体只持身份与少量核心态；功能模块由 Manager / 组件表拥有；Init 按启用表装配；Tick 按系统表序更新。**
+**实体只持身份与少量核心态；功能模块由 Manager / 组件表拥有；Init 按启用表装配；Tick 按系统表序由 Manager 触发更新；释放由薄世界入口 + 引擎死亡 phase 表——统一主语（见 §2.4）。扩展经 INI 发现与 Entry 宣称，热路径 Any 薄路由。**
 
-「堆很大能吃下」不是合理化现状的理由。
+「堆很大能吃下」不是合理化现状的理由。相对远端 `main`「瀑布 + 仅 Wasm 旁路」，本 Plan 优先内核可维护与 Manager 主体（§2.4.3）。
 
 ### 0.1 本工程等价性标准（改造约束）
 
@@ -36,7 +36,7 @@ lang: zh-CN
 **推论（已讨论过的例子）：**
 
 - 索敌：可用确定性空间索引，只要「威胁规则 / 范围 / 敌我门闩」语义保留；不要求复现方环 + 每格只取 list 首个的实现细节。  
-- 生命周期：可用 state + capability bitmap + `Module::on_uninit`；不要求保留 `InLimbo` 总闸与上帝 `uninit` 长函数形态。  
+- 生命周期：可用 state + capability bitmap + **引擎死亡 phase 表**；不要求保留 `InLimbo` 总闸与上帝 `uninit` 长函数形态，也**不引入**模块级 `on_uninit` 钩子。  
 - 若某路径仍要对齐零售（联机旧回放、外部 parity CI），必须**显式标成 parity 子系统**，不得用它否决全局语义等价改造。
 
 本条约束的是 **本 Plan 覆盖的改造工程**；上游 VERA 仓库若仍以零售 hash 为门禁，与本条冲突时以「本工程是否 fork/分轨」为准，改造前写明。
@@ -93,7 +93,7 @@ lang: zh-CN
 ```text
 成立（本工程目标）：
   destroy(id)                         // 世界薄入口：唯一合法逻辑死
-    → Entity::release / 按 bitmap 调 Module::on_uninit(id)   // 自我卸模块 + 业务级联
+    → 引擎死亡 phase 表：逐 store 逆操作（构造表的镜像）   // 卸状态 + 业务级联
     → 世界固定阶段：PointerExpired / Participation / queue     // 仍归世界
 
 不成立（勿误解）：
@@ -165,8 +165,8 @@ state enum + capability bitmap（update 最高优先级闸）
 
 ```text
 World::destroy(id)                    // 薄入口：唯一合法「逻辑死」API
-  → for bit in enabled_modules(id):
-        Module::on_uninit(id, ctx)    // Capture/Passenger/Lift/Miner/…
+  → 引擎死亡 phase 表（destroy_phases，与construction_phases 对称）:
+        phase per store: Capture/Passenger/Lift/Miner/… 的逆操作
   → 世界固定阶段：
         PointerExpired（全局听者）
         Participation 退场（Logic/Display/Mark…）
@@ -179,7 +179,7 @@ World::destroy(id)                    // 薄入口：唯一合法「逻辑死」
 - 扫**他人**引用的 PointerExpired  
 - 名单 / 占格 / 延迟销户  
 
-**记录结论：** 「Techno 不能自己 Drop」≠「所有级联必须写在一个 UnInit 长函数里」。bitmap 下由启用表遍历 `on_uninit` 做业务级联；Sim 只保留薄 destroy 管线 + 世界图阶段。现行全量摊入 `uninit_with_context` 是保真摊平，**改造时应拆，而不是继续加长。**
+**记录结论：** 「Techno 不能自己 Drop」≠「所有级联必须写在一个 UnInit 长函数里」。但「按启用表遍历模块钩子」仍等于把寿命交给模块；定案改成**引擎侧死亡 phase 表**（store 的逆操作，与构造表同构），Sim 只保留薄 destroy 管线 + 世界图阶段。现行全量摊入 `uninit_with_context` 是保真摊平，**改造时应拆，而不是继续加长。**
 
 ### 1.3 更新 / Tick 模型
 
@@ -368,9 +368,9 @@ Tick：按系统表序更新；系统只扫拥有所需组件的 id
    - 核心：身份、位置、生命、任务光标等（清单需评审冻结）  
    - 模块：Miner / Spawn / Capture / Cloak / Slave / … 迁出实体字段  
 2. **引入模块启用表示**（bitmap 或等价物），查询「有没有 X」不靠「字段是不是 Some 且读整包」。  
-3. **Module 状态由 Manager/表拥有**；实体不持 `Box<整模块>`（或仅过渡期持 id/句柄）。  
+3. **Module 状态由 store 拥有**；实体不持 `Box<整模块>`，也不需要 id/句柄——位即声明。  
 4. **存储改为可池化 / 可连续扫的方向**（至少：同质组件连续；实体可 slab/arena 或稠密数组——方案另开 ADR）。  
-5. **删除路径：薄 `destroy` + 模块级联**：`Module::on_uninit(id)`（或等价表驱动钩子）按启用 bitmap 遍历；世界阶段只留 PointerExpired / Participation / pending_delete。**禁止**继续把新业务拆卸堆进 `uninit_with_context` 长函数。  
+5. **删除路径：薄 `destroy` + 引擎死亡 phase 表**：每个 store 一个逆操作 phase，按固定序执行（与 `construction_phases` 对称）；世界阶段只留 PointerExpired / Participation / pending_delete。**禁止**继续把新业务拆卸堆进 `uninit_with_context` 长函数。  
 6. **禁止用「少一次 O(1)」为反挂模型辩护**；性能验收看：全量 Logic 热路径 cache、模块系统 O(k)、分配次数与工作集。
 
 **非目标（本阶段）：**
@@ -393,7 +393,7 @@ EntityCore（目标：薄实例）
   identity / transform / vitality / mission光标
   presence: Presence
   capabilities: CapabilityBits
-  modules: ModuleBits          ← 只表示「启用了谁」
+  modules: ModuleBits          ← 只表示「声明了谁」（静态）
 ModuleStores（目标：状态在表）
   Miner[id], Capture[id], …
 World（名单 / PointerExpired / pending_delete）
@@ -403,7 +403,7 @@ World（名单 / PointerExpired / pending_delete）
 |------|------|----------|
 | `Presence` | 参与模式：Staging / Active / Carried / Hidden / DeadQueued | `in_limbo` + `object_alive`（lossy 映射） |
 | `CapabilityBits` | Logic / Display / Mark / Targetable / Selectable | Logic 成员、Display、cell_marked 等门闩 |
-| `ModuleBits` | 功能模块启用 | `Option<Box<…>>` / 部分 Sparse 是否占用 |
+| `ModuleBits` | 功能模块**声明**（静态；位=声明，行=按需） | 今日由 `Option/Box` 是否存在派生，语义待改 |
 | `EntityCore` | 热路径小核 | 今日整坨 `GameEntity`（待削） |
 
 ##### B. 布局（内存 / 所有权）
@@ -424,13 +424,20 @@ CaptureStore / SpawnStore / …
 GameEntity {
   …既有字段…
   lifecycle: ObjectLifecycle,     // 仍权威
-  modules: ModuleBits,            // 派生：sync_module_bits() 自 Option/Sparse
-  miner: Option<Box<Miner>>,       // 仍权威状态
+  modules: ModuleBits,            // 过渡：本期仍派生，语义改为「声明位」
+  miner: Option<Box<Miner>>,       // 仍权威状态（P1 收尾删除）
   …
 }
 ```
 
-`install_techno_components` 末尾调用 `sync_module_bits()`。
+**位的来源必须收敛到声明，而不是 `Option::is_some`。** 今天 `install_techno_components` 末尾调 `sync_module_bits()`，而矿车在运行期还会 `entity.miner = Some(...)`（`miner_system`），于是位随运行期变、且存档重载不重算——位与声明脱钩。按定案：
+
+- **位 = 声明**：该类型（builtin 表）或该 INI（`[external_module]`）是否声明此模块，构造期一次算定；
+- **行 = 状态**：该实体当前是否需要此模块的状态（`MinerStore` 有行才代表有状态）；
+- 位为 1 而 store 无行必须合法（例如被引用的建筑尚未生成子对象）；
+- `sync_module_bits()` 的输入改为声明表，`Option<Box<…>>` 不再参与；P1 删掉 `miner` 字段后该函数只剩这一步。
+
+P1 现状记录：字段仍是权威（`miner_system` 仍写 `entity.miner`，`miner/store` 每帧从字段重建行），所以此刻「状态已搬完」不成立；写方按 mission 迁完再删字段。
 
 ##### C. Core vs 模块冻结草案（审计改）
 
@@ -446,13 +453,16 @@ GameEntity {
 
 ```text
 World::destroy(id)
-  → for flag in entity.modules.iter_flags(): Module::on_uninit(id, flag)
+  → 引擎死亡 phase 表（与 construction_phases 对称）
+     每个 phase = 一个 store 的逆操作，固定序执行
   → World::detach_graph (PointerExpired…)
   → presence=DeadQueued; capabilities 清空
   → pending_delete → remove Core + 各表行
 ```
 
-今日尚未改 `uninit_with_context`；骨架里 `entity_layout::destroy_contract` 仅文档/trait 占位。
+**不设模块级 `on_uninit` 钩子。** 保留它等于让模块接管寿命，与定案（模块是函数式系统，销毁 entity 即可，系统不接管生命周期）矛盾。死亡 = 引擎侧第二张 phase 表：今天 `uninit_with_context` 手写的 `free_all_captures → release_locomotor → leave_team → kill_passengers → bomb_defuse → notify_pointer_expired → ObjectKind 分支 → pending_delete` 逐条落成 phase，与构造表同构、可审计、可加 golden trace。
+
+今日尚未拆 `uninit_with_context`；`entity_layout` 里也只有 `ModuleIndex`/`ModuleRegistry`/`ModuleBits`，没有 `destroy_contract`/`Presence`/`CapabilityBits`（Plan 早前称「骨架占位」不实）。这张表必须等各 store 就位后才写。
 
 ##### E. 审计检查清单
 
@@ -516,16 +526,88 @@ Harvest 路径: 系统扫 store（或经 entity bit 过滤）——不再 as_mut
 
 ---
 
+## 2.4 可扩展 SDK + Manager 主体（共识目标态）
+
+细则见 **[ModuleTrail-proposal.md](ModuleTrail-proposal.md)**（v2）。此处写入 Plan 主线，与 §1.2 生命周期问题、§2.1 实体外迁、§2.2 构造解耦对齐。
+
+### 2.4.1 两段式扩展（冷 / 热）
+
+```text
+冷路径（开局一次，可烦）：
+  INI [external_module] → Name / Wasm|Native / Entry
+  → 加载已编译工件（不 JIT 源码）
+  → call Entry → 模块通告 lifecycle + provide（名字 + 函数指针）
+  → CallTable / LifecycleTable（`ManagerTable` 待 M4 用 `reflection` 重建）
+
+热路径（每帧 / 互调）：
+  update 批 + Manager 公开查询 API
+  → 按名查表得到纯函数指针（`fn(QueryCtx<'_>) -> CallResult`；`QueryCtx` 内是只读 `StoreSet` + `CallArgs`）
+  → 不做每调用 Any / TypeId / downcast（值级反射只出现在返回值的只读封装，见 §2.4.1a）
+  → 解耦 external 与底层功能包的强调用绑定；支撑闭源包
+```
+
+周期硬钩子对外只认 **construction** 与 **update**；**死亡不是钩子**——由引擎死亡 phase 表执行（§2.1.1 D），模块不接管寿命。其余能力靠宣称进表，不钉死结构体字段。开发者引用 SDK 模板 `.rs`，实现入口与声明后自由发挥，经公开 Manager/引擎 API 互操作。
+
+### 2.4.1a M2 已落地：provide + list 试点（2026-11-28）
+
+`sdk` 从单文件拆成目录 `src/sim/sdk/{mod,reflection,store_set}.rs`：
+
+- `mod.rs`：`ModuleRegistrar`（`lifecycle(caps)` / `provide(name, callee)`）、`LifecycleTable`、`CallTable`（`BTreeMap<&'static str, CallEntry>` + `names()/list()`）、`SdkTables::query(name, CallArgs, StoreSet)`；`CallEntry { name, source: ModuleIndex, callee }`；`CallArgs { entity: u64 }`（三元组 ABI 已搁置，去掉 a/b）。
+- `store_set.rs`：`StoreSet<'a>` 是 `&ObjectSubstrate` 的只读门面（`is_harvester` / `miner_state` / `miner_row` / `storage_bales` 全部转发），不复制第二份逻辑；模块看见的就是这一层。
+- `reflection.rs`：`Reflected` + `ReflectValue`（`of::<T>` / `reflect::<T>` / `take::<T>`）**只读**，Any 只活在这个文件里；跨模块返回结构化值走它，注册路径与热路径都不做 per-call downcast。
+
+试点 = 矿车：`miner.status`（`STATUS_CAPABILITY`）由 `register_miner_sdk` 以 `reg.provide(..., Callee::Query(miner_status))` 宣称，答 `MinerStatusView { state, kind, cargo, capacity, harvesting }`；无行答 `Declined`，未知名答 `UnknownName`。调用方是新增的 `Simulation::miner_status(stable_id)`，`src/app/telemetry_capture.rs` 改走它，app 不再直连 `miner_store()`。
+
+注册失败不再 `assert!` 掉进 OnceLock 初始化：`RegisterError { DuplicateName, EmptyName, DuplicateLifecycle }` 逐条收集，`merge_claims` 全量拒绝并一次列出。`ManagerTable` / `ManagerPayload` / `CallAbi` / `MinerManagerHandle` 已删除——M4 用 `reflection` 重建管理表，而不是恢复 `dyn Any` 句柄。
+
+### 2.4.2 Manager 接替「更新与寿命主语」（统一主体）
+
+**目标：** 各功能模块有自己的状态 store（id→状态）与登记进 `ManagerTable` 的查询/命令面；没有「管理器对象」。`Simulation` 退化为编排壳：开局合并宣称、按系统表序 **触发** Manager.update、协调存档与命令——**不再**是 Logic 大 switch 里顺带 `as_mut` 模块、也不再是 `uninit` 上帝函数里手写级联的唯一主语。
+
+| 今日（断裂，见 L2/L8） | 目标 |
+|--|--|
+| 更新主语：Logic 扫对象 → AI/mission 分支 | Manager / 系统表序触发 update |
+| 寿命/释放主语：`uninit_with_context` 堆万责 | 薄 `World::destroy` + 引擎死亡 phase 表逐 store 卸行（无模块钩子） |
+| 模块态：挂在 `GameEntity` 上 | Manager 拥有；实体留身份 + bit |
+
+这直接对准 §1.2：**统一更新主语与模块寿命主语**——Plan 里的生命周期问题在架构上靠 Manager 体系收口，而不是继续加长 `uninit`。
+
+**分层（定案）：** 生命周期（全局帧推进、卸行）由 **entity 根管理器** 负责；物理等可设 **子管理器**，子管理器只从根管理器领调度，不自行启动帧。管理器 **无状态**：状态在 `id → State` 的 store 里，管理器是「连续池化 entity 池上方的管理模块」，负责按 entity 调度与寿命，提供查询与命令。于是 `ManagerTable` 只登记「名字 + store 访问 + 查询/命令函数指针」，既不存 `Box<dyn Any>`，也不需要 downcast。
+
+**调度主权（定案：module-major）：** 根管理器按系统表序批跑各模块 update，而不是沿对象逐个走完所有模块。代价写明：与 gamemd 的 entity-major 逐对象顺序不再等价，「逐帧等价」作废为验收手段，改用**同 tick 效果 + 状态哈希**与 golden 场景；任何顺序差异在 PR 里记录以便对照 playtest。
+
+**模块身份是对局契约：** builtin 是固定编号的闭集（Ares 特殊，暂留 builtin）；external 是可追加表，编号由 INI 清单定序（启动时一次定死）。因此模块清单必须进 `multiplayer_rules_digest` 与 rules parts（缺模块拒开局并点名）、存档带 manifest（重载缺模块时明确报错），不得让同一条 INI 在两台机器上给出不同编号。
+
+**跨模块请求：** 不做同帧重入调用（`&mut` 会撞同一 store）。模块声明依赖边，根管理器按拓扑序批跑；v1 的 CallTable 只登记名字与函数指针，不实现路由调用方。
+
+P1 `MinerStore` = 该方向的第一个 store 雏形；后续模块外迁都补上「管理器描述 + 可选 provide」。
+
+### 2.4.3 相对远端 `main` 的取舍（记录在案）
+
+远端 `main`：构造仍是 `install_techno_components` **大瀑布**（Ares/Phobos 写死其中）；扩展主推 **Wasm guest 能力总线**（RFC 0001），**不拆** Entity/三管线抽象。
+
+本分支目标态：
+
+- 内核：**零售 phase + 模块外迁 + Manager 主语**（解决上帝对象与 L8）；
+- 扩展：**INI 发现 + Entry 宣称 + CallTable（名字 + 函数指针）**（加包不改引擎源码；可闭源）；
+- 与上游 Wasm **可对接、不互相替代**——guest 可挂在同一调用/查询面之上。
+
+**判断（共识）：** 对本工程「可扩展且可维护内核」而言，本抽象优于远端 `main`「瀑布不变 + 仅加 Wasm 旁路」——后者产品面强，但宿主接线与上帝对象双线债仍在。
+
+---
+
 ## 3. 建议工作切片（实施顺序，可改）
 
 | 阶段 | 内容 | 完成标准 | 状态 |
 |------|------|----------|------|
 | P0 | 冻结「核心态 vs 模块」清单；标出所有 `Option<Box<…>>` / Sparse 模块所有者 | 清单进本文或附录，评审通过 | **已建 catalog（§7 附录）** |
-| P1 | 选 **一个** 模块做试点（建议 `Miner`：边界清晰、系统文件已在 `sim/miner`） | `Miner` 状态进表/Manager；实体只留句柄或 bit；Harvest 路径可走系统扫表（可双轨） | **进行中（2026-11-27）** |
-| P2 | Constructor：试点模块从 `install_techno_components` 迁到 `ModuleInit` 注册项 | 矿车创建不再依赖 if 瀑布里的 `Box::new(Miner)` | 骨架就绪（catalog hook 模板） |
-| P3 | 推广到 Spawn/Capture/Cloak 等；缩短 install 瀑布 | 瀑布行数显著下降；启用表可查询 | 待 P1 |
+| P1 | 选 **一个** 模块做试点（建议 `Miner`：边界清晰、系统文件已在 `sim/miner`） | `Miner` 状态进 store；实体只留 bit（不再留字段）；Harvest 路径可走系统扫表（可双轨） | **进行中（切片 1 已落地）** |
+| P2 | Constructor：试点模块安装迁到宣称/lifecycle.construction（不再靠 phase 内硬装为唯一扩展） | 矿车创建走注册面；驱动仍零点名 | 骨架就绪（catalog hook） |
+| P3 | 推广到 Spawn/Capture/Cloak 等；缩短 install 瀑布；各模块升格 Manager | 瀑布行数显著下降；启用表可查询 | 待 P1 |
 | P4 | EntityStore 存储形态 ADR（池化 / 稠密 / 仍 Box 的过渡） | 有书面取舍与基准 | 未开始 |
 | P5 | 全量 Logic 与系统表序的双轨/切换策略（parity 门禁） | sim-bench / frame-hash / 相关 oracle 策略明确 | 未开始 |
+| P6 | 可扩展 SDK：INI `[external_module]` + Entry 宣称 + CallTable；去 `external_entries` 手列 | 加包不改引擎业务源码；list/重名可测 | 提案已定（§2.4） |
+| P7 | Manager 主语：update 批进帧；薄 destroy + 死亡 phase 表卸装；收口 L8 | Simulation 只编排；级联不堆单入口 | 与 §2.4.2 对齐，未开工 |
 
 ---
 
@@ -536,7 +618,8 @@ Harvest 路径: 系统扫 store（或经 entity bit 过滤）——不再 as_mut
 3. **模块化后的副作用序**：系统表序下，跨模块副作用要显式排队或文档化；目标是语义稳定，不是复刻「同一对象栈帧内」的原生交织。  
 4. **Oracle / 地址注释**：默认不阻塞语义等价改造；若保留，必须标为可选 parity 门禁。  
 5. **表现层 `ObjectRecord`**：捕获路径依赖 `GameEntity` 字段名；模块外迁后要改 capture 边界。  
-6. **生命周期主语**：优先收成 state+bitmap + 模块 `on_uninit`；若过渡期仍留 Limbo，须显式处理半死窗口，避免逻辑 UAF。
+6. **生命周期主语**：优先收成 state+bitmap + **Manager 卸装 / 模块级联**（§2.4.2）；若过渡期仍留 Limbo，须显式处理半死窗口，避免逻辑 UAF。  
+7. **扩展发现**：冷路径只加载已编译工件 + Entry；禁止运行时 JIT 源码（§2.4.1 / ModuleTrail-proposal）。
 
 ---
 
@@ -546,7 +629,10 @@ Harvest 路径: 系统扫 store（或经 entity bit 过滤）——不再 as_mut
 - [ ] 至少 1 个原 `Option<Box>` 模块完成表驱动拥有 + 系统更新（或双轨可关旧路径）。  
 - [ ] Constructor 有单一入口文档化；`install_techno_components` 不再是唯一扩展点。  
 - [ ] 文档与代码头注释不再谎称 ECS（或真做成表驱动后更新表述）。  
-- [ ] 有基准：同场景下实体分配次数、模块工作集、Harvest 热路径是否从「全对象 match」变为「矿车集合」。
+- [ ] 有基准：同场景下实体分配次数、模块工作集、Harvest 热路径是否从「全对象 match」变为「矿车集合」。  
+- [ ] 加外部包无需改引擎 `external_entries` / 驱动业务源码（P6）。  
+- [ ] 更新与释放主语落在 entity 根管理器 / 系统表序，而非单上帝 `uninit`（P7 / L8）；死亡由 phase 表表达，不引入模块级钩子。
+- [ ] 模块清单进 digest / 存档 manifest；缺模块时拒绝开局或明确报错。
 
 ---
 
@@ -559,7 +645,7 @@ Harvest 路径: 系统扫 store（或经 entity bit 过滤）——不再 as_mut
 5. 「有 InLimbo/lifecycle 事务所以单位存在态就有主了」（更新主语与寿命/参与态主语分裂，见 L2–L5）  
 6. 「Rust 没炸说明生命周期没问题」（挡的是内存，不是半死逻辑窗口）  
 7. 「改 health=0 / 死亡态就算死了」（不过约定 destroy/UnInit 入口 = 释放错位，见 L6）  
-8. 「级联只能写在上帝 UnInit 里」（bitmap + `Module::on_uninit` 可拆；见 L7）  
+8. 「级联只能写在上帝 UnInit 里」（按 store 拆成死亡 phase 表；见 L7）  
 9. 「必须和原版实现/遍历序/frame-hash 一模一样才能改」（本工程只要逻辑/语义等价，见 §0.1）  
 10. 「换四叉树/表驱动就会丢确定性」（双端同实现 + 确定算术即可；丢的是零售逐步等价，不是锁步）  
 11. 「释放只能一个巨大 uninit switch 搞定」（类型释放与模块级联应下沉 entity/module 自我释放；见 L8）
@@ -573,9 +659,12 @@ Harvest 路径: 系统扫 store（或经 entity bit 过滤）——不再 as_mut
 | 胖实体 | `src/sim/game_entity.rs` |
 | 存储 | `src/sim/entity_store.rs` |
 | 壳构造 | `GameEntity::new_at_frame_from_constructor_word` |
-| 组件安装瀑布 | `src/sim/world/world_spawn/construction.rs` → `install_techno_components` |
+| 组件安装驱动 | `world_spawn/construction.rs` → phases + catalog hooks |
+| 原生 phase 表 | `world_spawn/construction_phases.rs` |
+| 模块目录 / 启用位 | `sim/external_modules.rs` · `sim/entity_layout.rs` |
+| 扩展 SDK 提案 | `docs/zh-CN/ModuleTrail-proposal.md` |
 | Init_Managers | `world_spawn.rs` → `commit_constructor_owned_techno_children` |
-| 矿车状态 | `src/sim/miner/mod.rs` → `struct Miner` |
+| 矿车状态 / 表试点 | `sim/miner/mod.rs` · `sim/miner/store.rs`（Manager 雏形） |
 | 矿车逻辑 | `src/sim/miner/miner_system.rs` 等 |
 | 任务分发入口 | `src/sim/world/techno_ai/mission_handlers.rs` |
 | 帧相位 | `src/sim/world/master_frame.rs` |
@@ -602,3 +691,9 @@ Harvest 路径: 系统扫 store（或经 entity bit 过滤）——不再 as_mut
 | 2026-11-27 | §2.2 Constructor 落地：`install_techno_components` 拆 17 条原生 phase（`construction_phases.rs`）；扩展 SDK = `ModuleCatalog` 声明 + 可选 `on_construct` hook（驱动零点名，Ares/Phobos 自注册）；`InstallCtx` 统一视图 |
 | 2026-11-27 | P1 启动：选 **Miner** 试点外迁（§3 P1）；状态从 `GameEntity.miner: Option<Box<Miner>>` 迁至 `MinerStore`（id→状态表），实体仅留 bit |
 | 2026-11-27 | P1 切片 1 落地：`MinerStore` 上 `ObjectSubstrate`；同步收敛为构造 install + 帧末全量 sync + 快照重建三点；`store_tests` 4 项通过 |
+| 2026-11-28 | §2.4 / ModuleTrail-proposal v2：MCP 式宣称；硬钩子仅 construction+update；CallTable+Manager；受控注册非任意反射 |
+| 2026-11-28 | §2.4 扩写为共识目标态：INI 冷路径+Entry；Any 热路由；**Manager 接替更新/寿命主语**（收口 L8）；相对远端 main 取舍；切片 P6/P7 |
+| 2026-11-28 | SDK 冷注册/热路由核心落地（`sim/sdk.rs`）：`ModuleRegistrar` + `LifecycleTable`/`CallTable`/`ManagerTable`（M0）；Ares/Phobos 构造钩子迁 `lifecycle.construction`；master_frame update 批占位（M3）；Miner Manager 入 ManagerTable（M4 起步） |
+| 2026-11-28 | P1 切片 2 落地：读取方全量迁 `MinerStore`（miner_system/ore 交付、refinery dock、pip/damage、world_hash、presentation/telemetry、mission/commands）；测试 fixture 补 store 镜像；core 9385/9386、client 4449/4451 通过（余 2 失败均为基线预存：GameEntity 尺寸上限、csf panic pin / ui→render 依赖边） |
+| 2026-11-28 | 定案更正：callee=名字+函数指针（不涉 Any/downcast）；管理器无状态、状态在 store；死亡改为引擎死亡 phase 表，取消 `Module::on_uninit`；Ares 暂留 builtin；builtin 固定编号 + external 由 INI 定序并进 digest/存档；调度主权定为 module-major（逐帧等价不再作验收） |
+| 2026-11-28 | **M2 落地**：`sim/sdk/` 目录化（`mod` + 只读 `reflection` + `store_set`）；`CallEntry = 名字 + 函数指针`，`CallArgs { entity }`；注册错误全走 `Result`；试点 `miner.status`（`Simulation::miner_status` 供 app 取数）；删 `ManagerTable`/`ManagerPayload`/`CallAbi`/`MinerManagerHandle`；`sim::sdk_tests` 6 项通过 |

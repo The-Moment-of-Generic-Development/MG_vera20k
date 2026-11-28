@@ -640,7 +640,7 @@ fn engine_per_client_reads_have_pinned_callers() {
                 ("sim/world/world_commands/selection.rs", 1),
                 ("sim/world/world_orders.rs", 1),
                 ("sim/world/world_spawn.rs", 1),
-                ("sim/world/world_spawn/construction.rs", 1),
+                ("sim/world/world_spawn/construction_phases.rs", 1),
                 ("sim/world/world_spawn/wall_unlimbo.rs", 1),
             ],
         ),
@@ -716,6 +716,7 @@ fn engine_per_client_reads_have_pinned_callers() {
                 ("sim/combat/greatest_threat.rs", 1),
                 ("sim/game_entity.rs", 3),
                 ("sim/miner/ore_scan.rs", 1),
+                ("sim/world/alpha_shape.rs", 1),
                 ("sim/world/camera_home.rs", 1),
                 ("sim/world/lifecycle.rs", 7),
                 ("sim/world/lifecycle/discovery.rs", 2),
@@ -2129,6 +2130,12 @@ fn mutable_handouts_and_setters_are_owner_operations() {
             "base_topology_mut",
             "zone repair rewrites base topology records in place, after the handout \
              invalidates navigation history",
+        ),
+        (
+            "sim/miner/mod.rs",
+            "cargo_mut",
+            "the miner module's own dual-track writers: the refinery dock drain and pip-fill \
+             add move bales through the store row and the entity field in one pass",
         ),
         (
             "sim/runtime.rs",

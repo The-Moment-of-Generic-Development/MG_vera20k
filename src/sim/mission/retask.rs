@@ -218,7 +218,7 @@ impl Simulation {
     /// a Unit (`0x004C7655..0x004C765F`).
     pub fn commit_stop_miner_guard(&mut self, id: u64, rules: &crate::rules::ruleset::RuleSet) {
         let is_stoppable_miner = self.substrate.entities.get(id).is_some_and(|entity| {
-            entity.is_harvester()
+            self.substrate.is_harvester(id)
                 && matches!(
                     entity.mission.current().known(),
                     Some(MissionType::Harvest) | Some(MissionType::Return)

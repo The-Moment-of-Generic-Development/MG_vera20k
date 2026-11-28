@@ -525,7 +525,6 @@ impl ObjectSubstrate {
     pub(crate) fn ares_temporal_factory_refresh(&self) -> &[u64] {
         &self.ares_temporal_factory_refresh
     }
-
     /// A building's Temporal online latch changed: queue it for the next
     /// factory sweep.
     pub(crate) fn queue_ares_temporal_factory_refresh(&mut self, id: u64) {
@@ -535,6 +534,62 @@ impl ObjectSubstrate {
     /// The factory sweep takes the queued buildings and leaves none.
     pub(crate) fn take_ares_temporal_factory_refresh(&mut self) -> Vec<u64> {
         std::mem::take(&mut self.ares_temporal_factory_refresh)
+    }
+}
+
+/// The miner module's read face over the substrate (P1 slice 2: production
+/// readers migrated onto the module table; the entity field stays the save
+/// authority until the dual-track retires). These mirrors of the former
+/// `GameEntity` reads answer from the store row, so a reader no longer
+/// touches the entity's `Option<Box<Miner>>` at all.
+impl ObjectSubstrate {
+    /// The type's `Harvester=` (`+0xE0E`): a War or Chrono Miner, which runs
+    /// the harvest and refinery dock missions. Reads the module table's row
+    /// kind (the store is the readers' authority).
+    pub fn is_harvester(&self, id: u64) -> bool {
+        self.miner_store.get(id).is_some_and(|miner| {
+            matches!(
+                miner.kind(),
+                crate::sim::miner::MinerKind::War | crate::sim::miner::MinerKind::Chrono
+            )
+        })
+    }
+
+    /// The Harvest FSM cursor of record, decoded from
+    /// `MissionCom::handler_state` for the entity's miner row.
+    pub fn miner_state(&self, id: u64) -> Option<crate::sim::miner::MinerState> {
+        self.miner_store.get(id).map(|_| {
+            let cursor = self
+                .entities
+                .get(id)
+                .map(|entity| entity.mission.handler_state())
+                .unwrap_or(0);
+            crate::sim::miner::MinerState::from_cursor(cursor)
+                .unwrap_or(crate::sim::miner::MinerState::SearchOre)
+        })
+    }
+
+    /// The whole bales in this object's Storage (Techno `+0x33C`): the
+    /// Miner's hold, or, without one, the SlaveLink's.
+    pub fn storage_bales(&self, id: u64) -> &[crate::sim::miner::CargoBale] {
+        self.miner_store
+            .get(id)
+            .map_or_else(
+                || self.entities.get(id).map_or(&[] as &[_], |entity| entity.seldom.slave.cargo()),
+                |miner| miner.cargo(),
+            )
+    }
+
+    /// The miner module's table (typed manager face, ModuleTrail v2 §3).
+    pub fn miner_store(&self) -> &crate::sim::miner::MinerStore {
+        &self.miner_store
+    }
+
+    /// Mutable miner table access, for the module's own writers (the SDK
+    /// update batch in the master frame is the first caller, M3).
+    #[allow(dead_code)] // driven by the module update batch from M3 on
+    pub(crate) fn miner_store_mut(&mut self) -> &mut crate::sim::miner::MinerStore {
+        &mut self.miner_store
     }
 }
 

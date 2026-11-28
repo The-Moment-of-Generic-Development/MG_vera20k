@@ -663,9 +663,14 @@ impl ObjectRecord {
             // the frame reaches the screen. Only a Structure holds art.
             building_art: entity.building_art.clone(),
             animation: entity.animation,
-            miner: entity.miner.as_deref().map(|miner| Miner {
-                harvesting: miner.harvesting(),
-            }),
+            miner: at
+                .sim
+                .substrate()
+                .miner_store()
+                .get(entity.stable_id())
+                .map(|miner| Miner {
+                    harvesting: miner.harvesting(),
+                }),
             cloak: entity.cloak.as_deref().map(|cloak| Cloak {
                 state: cloak.state(),
                 depth: cloak.depth(),

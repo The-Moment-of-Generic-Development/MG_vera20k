@@ -343,6 +343,29 @@ impl Simulation {
         &self.substrate.occupancy
     }
 
+    /// The simulation substrate (module stores included): the miner module
+    /// table's read face (`is_harvester` / `miner_state` / `storage_bales`)
+    /// lives here (P1 slice 2).
+    pub fn substrate(&self) -> &ObjectSubstrate {
+        &self.substrate
+    }
+
+    /// One entity's `miner.status` capability answer — the SDK read path as a
+    /// client uses it: name → registered callee → typed answer. `None` when
+    /// the entity is not a harvester (the callee declined) or the capability is
+    /// not registered in this build.
+    pub fn miner_status(&self, stable_id: u64) -> Option<crate::sim::miner::MinerStatusView> {
+        let result = crate::sim::sdk::sdk_tables().query(
+            crate::sim::miner::STATUS_CAPABILITY,
+            crate::sim::sdk::CallArgs { entity: stable_id },
+            self.substrate.store_set(),
+        );
+        result
+            .into_value()?
+            .take::<crate::sim::miner::MinerStatusView>()
+            .ok()
+    }
+
     /// Mutable occupancy access for the few above-sim callers that unmark cells.
     #[cfg(any(test, feature = "test-support"))]
     pub fn occupancy_mut(&mut self) -> &mut OccupancyGrid {

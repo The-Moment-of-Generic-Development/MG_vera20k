@@ -52,7 +52,7 @@ pub(crate) fn mission_harvest(
             crate::sim::mission::MissionType::Harvest,
         )));
     }
-    if !entity.is_harvester() {
+    if !sim.substrate.is_harvester(id) {
         return Ok(Some(450));
     }
     let Some(mut snap) = build_miner_snapshot(sim, id) else {

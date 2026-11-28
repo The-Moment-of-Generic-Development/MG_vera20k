@@ -156,10 +156,12 @@ pub(super) fn build_miner_snapshot(sim: &Simulation, id: u64) -> Option<MinerSna
     }
     // A Slave Miner's own Mission_Harvest is HandleReturnedSlaves
     // (`0x0073E5E9`, chain 6); its slaves harvest through `slave_manager`.
-    if !entity.is_harvester() {
+    if !sim.substrate.is_harvester(id) {
         return None;
     }
-    let miner = entity.miner.as_ref()?;
+    // The miner state reads from the module table (P1 slice 2: readers
+    // migrated onto the store).
+    let miner = sim.substrate.miner_store.get(id)?;
     let cursor = MinerState::from_cursor(entity.mission.handler_state());
     debug_assert!(
         cursor.is_some(),
@@ -183,12 +185,17 @@ pub(super) fn build_miner_snapshot(sim: &Simulation, id: u64) -> Option<MinerSna
 /// FSM cursor of record (`MissionCom::handler_state`, which
 /// `UnitClass::Mission_Harvest @ 0x0073E5E0` stores at
 /// `0x0073E714..0x0073EE68`). The snapshot's working copy of the miner moves
-/// back; its dispatch ends here.
+/// back; its dispatch ends here. The dual-track write lands in both the
+/// entity field (save authority) and the store row (readers' authority).
 pub(super) fn commit_miner_snapshot(substrate: &mut ObjectSubstrate, snap: MinerSnapshot) {
+    // The store row takes the working copy back; readers see it at once.
+    substrate
+        .miner_store
+        .install(snap.entity_id, snap.miner.clone());
     if let Some(entity) = substrate.entities.get_mut(snap.entity_id) {
         // The record's own box takes the working copy back; no allocation.
-        // The miner module table mirrors at the end-of-frame sync
-        // (`commit_frame_tail`), not per commit.
+        // The end-of-frame sync keeps the mirror honest for any writer
+        // that still went through the field alone.
         match entity.miner.as_deref_mut() {
             Some(miner) => *miner = snap.miner,
             None => entity.miner = Some(Box::new(snap.miner)),
@@ -211,18 +218,27 @@ pub(crate) fn native_mission_is_harvest(entity: &crate::sim::game_entity::GameEn
 /// and nothing reads the byte in between, so this clear covers them.
 pub(crate) fn unit_ai_clear_harvesting(substrate: &mut ObjectSubstrate, id: u64) {
     // A quiet unit is not harvesting (`world::quiet_units`).
+    let harvesting = substrate
+        .miner_store
+        .get(id)
+        .is_some_and(|miner| miner.harvesting);
     if !substrate.entities.is_quiet(id)
-        && let Some(miner) = substrate
-            .entities
-            .get_mut_if(id, |entity| {
-                !entity.death.is_dying()
-                    && entity.category() == EntityCategory::Unit
-                    && !native_mission_is_harvest(entity)
-                    && entity.miner.as_ref().is_some_and(|miner| miner.harvesting)
-            })
-            .and_then(|entity| entity.miner.as_mut())
+        && harvesting
+        && substrate.entities.get(id).is_some_and(|entity| {
+            !entity.death.is_dying()
+                && entity.category() == EntityCategory::Unit
+                && !native_mission_is_harvest(entity)
+        })
     {
-        miner.harvesting = false;
+        // Dual-track write: the store row and the field move together.
+        if let Some(miner) = substrate.miner_store.get_mut(id) {
+            miner.clear_harvesting();
+        }
+        if let Some(entity) = substrate.entities.get_mut(id) {
+            if let Some(miner) = entity.miner.as_deref_mut() {
+                miner.clear_harvesting();
+            }
+        }
     }
 }
 
@@ -643,10 +659,12 @@ pub(crate) fn harvest_ore_tick_for_test(
 ) -> bool {
     let mut snap = build_miner_snapshot(sim, id).expect("a dispatchable miner");
     let result = harvest_ore_tick(sim, rules, overlay_registry, &mut snap);
+    // The dual-track write lands in both the store row and the field.
+    sim.substrate.miner_store.install(id, snap.miner.clone());
     if let Some(entity) = sim.substrate.entities.get_mut(id) {
         // The record's own box takes the working copy back; no allocation.
-        // The miner module table mirrors at the end-of-frame sync
-        // (`commit_frame_tail`), not per commit.
+        // The end-of-frame sync keeps the mirror honest for any writer
+        // that still went through the field alone.
         match entity.miner.as_deref_mut() {
             Some(miner) => *miner = snap.miner,
             None => entity.miner = Some(Box::new(snap.miner)),

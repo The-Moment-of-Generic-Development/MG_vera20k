@@ -96,7 +96,7 @@ pub fn values_for_display(
             object.passengers,
         ),
         DigitalInfoType::Tiberium => {
-            let bales = entity.storage_bales();
+            let bales = sim.substrate().storage_bales(entity.stable_id());
             let amount = if info_index > 0 && info_index as usize <= rules.tiberium_types.len() {
                 let wanted = info_index - 1;
                 bales

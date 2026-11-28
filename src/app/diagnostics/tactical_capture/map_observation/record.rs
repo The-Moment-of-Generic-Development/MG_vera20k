@@ -183,7 +183,11 @@ impl TacticalCaptureSession {
                 } else {
                     None
                 };
-                let miner = entity.miner.as_ref().map(|miner| {
+                let miner = sim
+                    .substrate()
+                    .miner_store()
+                    .get(entity.stable_id())
+                    .map(|miner| {
                     json!({"cargo_bales": miner.cargo().len(),
                         "capacity_bales": miner.capacity_bales(),
                         "unload_active": miner.unload_active(),

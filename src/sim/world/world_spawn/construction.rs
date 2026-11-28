@@ -173,9 +173,10 @@ impl Simulation {
         for phase in super::construction_phases::INSTALL_PHASES {
             phase(&mut ctx);
         }
-        for hook in crate::sim::game_entity::external_modules::table().construct_hooks() {
-            hook(&mut ctx);
-        }
+        // External modules' construct hooks, merged in the SDK lifecycle
+        // table (registration order = catalog order). M0: this replaces the
+        // catalog's own hook iteration; the driver never names a module.
+        crate::sim::sdk::sdk_tables().run_construction(&mut ctx);
         ctx.ge.sync_module_bits();
     }
 }

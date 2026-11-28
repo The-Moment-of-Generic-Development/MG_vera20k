@@ -29,9 +29,15 @@ use crate::sim::world::Simulation;
 use crate::sim::world::InstallCtx;
 
 /// Phobos pack entry: declare this feature's modules onto the entity catalog,
-/// with the ShieldClass construction install as the module's construct hook.
+/// with the ShieldClass construction install claimed through the SDK
+/// registrar (ModuleTrail v2 M0).
 pub fn register_external_modules(catalog: &mut ModuleCatalogBuilder) {
-    catalog.declare_external_with_construct("shield", |entity| entity.shield().is_some(), on_construct);
+    catalog.declare_external_sdk("shield", |entity| entity.shield().is_some(), sdk_register);
+}
+
+/// The `shield` module's fixed SDK registration entry.
+fn sdk_register(reg: &mut crate::sim::sdk::ModuleRegistrar<'_>) {
+    reg.lifecycle(crate::sim::sdk::LifecycleCaps::construction(on_construct));
 }
 
 /// Phobos `TechnoClass_Init` (`Hooks.cpp:297..301`): allocate the ShieldClass

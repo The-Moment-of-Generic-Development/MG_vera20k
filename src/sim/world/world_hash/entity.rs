@@ -94,10 +94,14 @@ fn hash_mission_leaf(leaf: &crate::sim::mission::MissionLeafState, hasher: &mut 
 /// One entity's components, in the order the state hash folds them.
 /// `frame` is the binary frame the pending timers measure against.
 /// `owed_visits` are the visits its sleep still owes it (`world::idle_sleep`).
+/// `miner_row` is the entity's miner module row from the substrate's module
+/// table (P1 slice 2: the store is the hash's read authority); `None` when
+/// the entity carries no miner bit.
 pub(super) fn hash_entity_owed(
     entity: &GameEntity,
     frame: u32,
     owed_visits: u32,
+    miner_row: Option<&crate::sim::miner::Miner>,
     hasher: &mut StateHasher,
 ) {
     entity.stable_id().hash(hasher);
@@ -846,7 +850,7 @@ pub(super) fn hash_entity_owed(
         0u8.hash(hasher);
     }
 
-    if let Some(ref miner) = entity.miner {
+    if let Some(miner) = miner_row {
         1u8.hash(hasher);
         // The FSM cursor retired from this block at the substate-
         // authority flip: it is MissionCom.handler_state, folded by

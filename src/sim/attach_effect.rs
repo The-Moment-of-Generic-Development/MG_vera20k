@@ -715,14 +715,21 @@ pub fn can_attach_effect(
 }
 
 /// Phobos pack entry: declare the AttachEffect module onto the entity catalog,
-/// with the type's initial attachment as the module's construct hook.
+/// with the type's initial attachment claimed through the SDK registrar
+/// (ModuleTrail v2 M0).
 #[cfg(feature = "phobos")]
 pub fn register_external_modules(catalog: &mut crate::sim::game_entity::external_modules::ModuleCatalogBuilder) {
-    catalog.declare_external_with_construct(
+    catalog.declare_external_sdk(
         "phobos_attach_effect",
         |entity| !entity.phobos_attach_effects().is_empty(),
-        on_construct,
+        sdk_register,
     );
+}
+
+/// The `phobos_attach_effect` module's fixed SDK registration entry.
+#[cfg(feature = "phobos")]
+fn sdk_register(reg: &mut crate::sim::sdk::ModuleRegistrar<'_>) {
+    reg.lifecycle(crate::sim::sdk::LifecycleCaps::construction(on_construct));
 }
 
 /// Phobos attaches the type's `AttachEffect.AttachTypes` at creation, before

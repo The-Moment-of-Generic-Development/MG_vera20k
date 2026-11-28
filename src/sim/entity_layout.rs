@@ -5,7 +5,9 @@
 //! [`ModuleBits`] only speaks in [`ModuleIndex`] — no raw `1 << n` at call sites.
 
 /// Bit index of one external module in [`ModuleBits`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub struct ModuleIndex(u8);
 
 impl ModuleIndex {

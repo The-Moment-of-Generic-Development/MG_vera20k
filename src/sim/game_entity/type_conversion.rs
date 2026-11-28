@@ -153,8 +153,6 @@ impl Simulation {
         // shoreline crossing. Effect: the object keeps the old type's values;
         // converting a transport is the visible case, keeping its old capacity.
         crate::sim::miner::Miner::change_type_binding(&mut actor.miner, destination);
-        // The miner module table mirrors at the end-of-frame sync
-        // (`commit_frame_tail`), not per conversion.
         health.apply(actor);
         HouseTracking::register_object(&mut self.substrate, &mut self.houses, id);
         if self
@@ -223,6 +221,20 @@ impl Simulation {
                 },
                 rules,
             );
+        }
+        // Dual-track write: the conversion's miner binding change (Ares
+        // 10043740) lands in the module table row too (P1; the field stays
+        // the save authority). Mirrored here, after the last actor borrow.
+        let miner_binding = self
+            .substrate
+            .entities
+            .get(id)
+            .and_then(|actor| actor.miner.as_deref().cloned());
+        match miner_binding {
+            Some(miner) => self.substrate.miner_store.install(id, miner),
+            None => {
+                self.substrate.miner_store.remove(id);
+            }
         }
         true
     }

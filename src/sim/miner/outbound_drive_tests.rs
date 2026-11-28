@@ -364,6 +364,11 @@ fn arm_full_ore_return(sim: &mut Simulation, entity_id: u64, rules: &RuleSet) {
     entity
         .mission
         .set_handler_state(MinerState::ReturnToRefinery.cursor());
+    // Dual-track (P1): fixtures that arm the entity field are this slice's
+    // write authority; mirror into the store the migrated readers query.
+    sim.substrate
+        .miner_store
+        .sync_miner_store(&sim.substrate.entities);
 }
 
 fn arm_search(sim: &mut Simulation, entity_id: u64) {

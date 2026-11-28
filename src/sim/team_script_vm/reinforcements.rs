@@ -840,11 +840,15 @@ impl Simulation {
                 // after the concrete ctor zeroes storage, before veterancy.
                 // Positive u16 capacities are exact in the native f32 slot.
                 if full_storage > 0 {
-                    entity.add_storage_bales(
-                        full_cargo.expect("Full storage preflight resolved slot0"),
-                        u16::try_from(full_storage)
-                            .expect("Full storage preflight bounded capacity"),
-                    );
+                    let bale = full_cargo.expect("Full storage preflight resolved slot0");
+                    let amount = u16::try_from(full_storage)
+                        .expect("Full storage preflight bounded capacity");
+                    // Dual-track write: the field (save authority) and the
+                    // store row move together.
+                    entity.add_storage_bales(bale, amount);
+                    if let Some(miner) = self.substrate.miner_store.get_mut(member) {
+                        miner.add_bales(bale, amount);
+                    }
                 }
                 match metadata.veteran_level {
                     0 => entity.veterancy.set_rookie(),

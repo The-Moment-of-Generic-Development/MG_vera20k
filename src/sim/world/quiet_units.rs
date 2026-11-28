@@ -53,7 +53,16 @@ impl Simulation {
         let quiet = self.substrate.entities.get(id).is_some_and(|entity| {
             self.interner
                 .object_type(entity.type_ref(), rules)
-                .is_some_and(|object| rests(entity, object, speed, frame, rules.ares()))
+                .is_some_and(|object| {
+                    // P1 slice 2: the harvesting latch reads the module
+                    // table's row.
+                    let miner_harvesting = self
+                        .substrate
+                        .miner_store
+                        .get(id)
+                        .is_some_and(|miner| miner.harvesting());
+                    rests(entity, object, speed, frame, rules.ares(), miner_harvesting)
+                })
         });
         if quiet {
             self.substrate.entities.set_quiet(id);
@@ -77,8 +86,13 @@ impl Simulation {
             .object_type(entity.type_ref(), rules)
             .expect("a quiet unit has its type");
         let speed = SpeedRules::new(rules, &self.interner, &self.houses);
+        let miner_harvesting = self
+            .substrate
+            .miner_store
+            .get(id)
+            .is_some_and(|miner| miner.harvesting());
         assert!(
-            rests(entity, object, speed, frame, rules.ares()),
+            rests(entity, object, speed, frame, rules.ares(), miner_harvesting),
             "quiet unit {id} ({}) no longer rests on frame {frame}",
             self.interner.resolve(entity.type_ref())
         );
@@ -98,6 +112,7 @@ pub(crate) fn rests(
     speed: SpeedRules<'_>,
     frame: u32,
     ares: bool,
+    miner_harvesting: bool,
 ) -> bool {
     entity.category() == EntityCategory::Unit
         // The fire visit (`UnitClass::AI @ 0x007365E1`, `0x007365E8`): no
@@ -163,7 +178,7 @@ pub(crate) fn rests(
         && entity.pending_entry().is_none()
         && entity.parasite.eater().is_none()
         // UnitClass::AI's harvesting clear.
-        && entity.miner.as_ref().is_none_or(|miner| !miner.harvesting())
+        && !miner_harvesting
         // The fire visit's Facing slot has nothing to do.
         && super::unit_post::facing_rests(entity, object.turret_rot, frame)
 }

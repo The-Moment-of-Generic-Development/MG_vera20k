@@ -783,14 +783,31 @@ impl Simulation {
         self.enter_frame_step(FrameStep::PendingDelete);
         self.process_pending_delete_with(rules, effects, 1, self.session.started());
 
+        // Module update batch (ModuleTrail v2, M3 placeholder): every module
+        // that claimed an update hook runs here, in system-table order
+        // (registration order until P5 re-orders it). Runs after the
+        // pending-delete drain and before the miner mirror, so update hooks
+        // observe the same post-drain world the frame tail does; a binary
+        // with no update claims pays one `is_empty` check.
+        {
+            let frame = self.session.binary_frame();
+            let tables = crate::sim::sdk::sdk_tables();
+            if !tables.lifecycle.update.is_empty() {
+                let mut ctx = crate::sim::sdk::UpdateCtx {
+                    substrate: &mut self.substrate,
+                    frame,
+                };
+                tables.run_update(&mut ctx);
+            }
+        }
+
         // P1 dual-track (miner): one authoritative end-of-frame mirror. The
         // entity field is this slice's write authority, so every in-place
         // mutation (dispatch commits, dock latch writes, pip-fill adds,
         // unload clears) lands here without a per-write sync point. The
         // store becomes the readers' authority in a later slice.
-        self.substrate
-            .miner_store
-            .sync_miner_store(&self.substrate.entities);
+        let substrate = &mut self.substrate;
+        substrate.miner_store.sync_miner_store(&substrate.entities);
 
         // MainTick55DEA4 follows Frame++ and ProcessPendingDelete725C70.
         // Network waits and terminal transitions never enter this tail.
