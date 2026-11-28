@@ -1,0 +1,211 @@
+
+import os, math
+from PIL import Image, ImageDraw, ImageFont
+
+OUT = os.path.join(os.getcwd(), "scratch"); os.makedirs(OUT, exist_ok=True)
+def F(b=False, s=20):
+    return ImageFont.truetype("C:/Windows/Fonts/msyhbd.ttc" if b else "C:/Windows/Fonts/msyh.ttc", s)
+C = {
+ "done": ("#dff3e3", "#3f9a58"), "plan": ("#fff3d6", "#c99a2e"),
+ "gap": ("#fde2e1", "#c0483f"), "neutral": ("#eef2f7", "#5b6b82"),
+ "store": ("#e6ecfb", "#4a63a8"), "sdk": ("#efe6fb", "#7350ad"), "bg": "#ffffff",
+ "ink": "#1c2430", "sub": "#33404f", "muted": "#6b7789", "red": "#c0483f",
+}
+def wrap(d, text, f, w):
+    lines, cur = [], ""
+    for ch in text:
+        if d.textlength(cur+ch, font=f) > w: lines.append(cur); cur = ch
+        else: cur += ch
+    if cur: lines.append(cur)
+    return lines
+
+def box(d, x, y, w, h, title, body="", kind="neutral", tf=21, bf=16, pad=12):
+    fill, stroke = C[kind]
+    d.rounded_rectangle([x,y,x+w,y+h], 10, fill=fill, outline=stroke, width=2)
+    ft, fb = F(True, tf), F(False, bf)
+    ty = y + pad
+    for ln in wrap(d, title, ft, w-2*pad):
+        d.text((x+pad, ty), ln, font=ft, fill=C["ink"]); ty += tf+4
+    ty += 4
+    for para in body.split("\n") if body else []:
+        for ln in wrap(d, para, fb, w-2*pad):
+            d.text((x+pad, ty), ln, font=fb, fill=C["sub"]); ty += bf+4
+    return (x, y, w, h)
+
+def arrow(d, p1, p2, label="", lf=15, color="#4a5568"):
+    d.line([p1,p2], fill=color, width=3)
+    ang = math.atan2(p2[1]-p1[1], p2[0]-p1[0]); L, sp = 13, 0.42
+    d.polygon([p2, (p2[0]-L*math.cos(ang-sp), p2[1]-L*math.sin(ang-sp)),
+               (p2[0]-L*math.cos(ang+sp), p2[1]-L*math.sin(ang+sp))], fill=color)
+    if label:
+        f = F(False, lf); tw = d.textlength(label, font=f)
+        mx, my = (p1[0]+p2[0])//2, (p1[1]+p2[1])//2
+        d.rectangle([mx-tw/2-4, my-12, mx+tw/2+4, my+12], fill=C["bg"])
+        d.text((mx-tw/2, my-10), label, font=f, fill=color)
+
+def panel(d, x, y, w, h, title, sub=""):
+    d.rounded_rectangle([x,y,x+w,y+h], 14, outline="#c9d2de", width=2)
+    d.text((x+16, y+10), title, font=F(True, 26), fill=C["ink"])
+    if sub: d.text((x+16, y+46), sub, font=F(False, 16), fill=C["muted"])
+
+# ---------- Figure 1: layered overview ----------
+W, H = 1900, 1320
+im = Image.new("RGB", (W,H), C["bg"]); d = ImageDraw.Draw(im)
+d.text((40, 26), "VERA20k 架构总览（refactor 分支 · HEAD 20a0debb0）", font=F(True,38), fill="#141a22")
+d.text((40, 78), "绿 = 已接通；橙 = 目标形态已定、代码未落地；红 = 已知缺口", font=F(False,19), fill=C["muted"])
+
+panel(d, 30, 120, 430, 700, "表现层 vera20k", "app / render / ui / audio / asset_tools")
+box(d, 52, 210, 386, 120, "app 编排", "SimRuntime 是唯一生产帧入口\n命令 → sim → 只读快照 → 画面")
+box(d, 52, 350, 386, 120, "render / ui / audio", "只读实体与 store 视图\n不回写模拟")
+box(d, 52, 490, 386, 120, "telemetry / diagnostics", "经 Simulation::miner_status\n不再直连 miner_store", "done")
+box(d, 52, 630, 386, 90, "边界", "sim 不依赖上面任何一层（architecture_guards）", "neutral", 20, 15)
+
+panel(d, 500, 120, 1030, 700, "引擎 vera20k-core", "util / assets / rules / map / sim / net")
+box(d, 522, 205, 986, 90, "rules：零售 INI 分层读取（RULESMD → LANGRULE → 模式 INI → 地图）",
+    "Ares 由 rules.ares() 数据开关；Phobos 是编译特性，能力编译进来才可被数据启用", "neutral", 21, 16)
+box(d, 522, 325, 300, 165, "构造管线", "InstallCtx\n→ INSTALL_PHASES（17）\n→ sdk.run_construction\n→ sync_module_bits", "done", 21, 16)
+box(d, 836, 325, 300, 165, "帧推进", "20 步 LOGIC_STEPS\n→ late region\n→ pending-delete\n→ run_update（0 hook）\n（更新链待命名阶段）", "plan", 21, 16)
+box(d, 1150, 325, 358, 165, "生命周期（未重构）", "uninit_with_context（928 行）\n仍手写串完所有释放\n死亡表 + 释放协议：已定、未做", "gap", 21, 16)
+box(d, 522, 520, 986, 110, "net：逐帧 sync checksum / relay / 大厅；诊断 state_hash 与之分离",
+    "确定性：SimFixed 优先 + 三条 RNG 流（Scenario / Main / MapGen）", "neutral", 21, 16)
+box(d, 522, 650, 320, 112, "PackDirectory（编译期）", "每个已编译 pack 一行\nentry / 规范名 / probe / register", "plan", 18, 14)
+box(d, 862, 650, 320, 112, "ModuleTable（每局）", "builtin 固定前缀 + external 按 INI 序\n索引只在本进程内有效", "plan", 18, 14)
+box(d, 1202, 650, 306, 112, "ApiSnapshot（冻结）", "capabilities / update 链 / hash\n进 digest 与存档 manifest", "plan", 18, 14)
+
+panel(d, 500, 860, 1030, 400, "实体与存储（双轨）", "GameEntity 仍是胖实体；只有矿车迁出，且字段仍是权威")
+box(d, 522, 950, 480, 140, "GameEntity（serde 存档）", "身份 + 类型 + 位置 + 生命\n+ 既有 Option<Box<模块>>（多数仍在）\n+ modules: ModuleBits（派生，唯一写点在构造末尾）", "gap", 21, 16)
+box(d, 1022, 950, 486, 140, "ModuleRegistry / ModuleBits", "ModuleIndex(u8) = 注册位置\n无 repr(u8) 固定编号\n位语义：声明 vs 运行期状态未分离", "gap", 21, 16)
+box(d, 522, 1110, 480, 130, "ObjectSubstrate.entities: EntityStore", "id → GameEntity，稠密优先\n（存储形态 ADR 未做）", "store", 21, 16)
+box(d, 1022, 1110, 486, 130, "ObjectSubstrate.miner_store: MinerStore", "BTreeMap<id, Miner>，不序列化\n每帧 clear + 从字段 clone 重建", "store", 21, 16)
+
+panel(d, 1560, 120, 310, 700, "扩展 SDK", "v2 · M0-M2 已落地；表+快照 = 计划")
+box(d, 1580, 205, 270, 92, "catalog", "builtin 20 + pack 3\nregister_builtin / register_packs", "done", 19, 15)
+box(d, 1580, 312, 270, 92, "ModuleRegistrar", "lifecycle(caps)\nprovide(name, callee)", "done", 19, 15)
+box(d, 1580, 419, 270, 92, "merge_claims", "→ Result<SdkTables>\n重名/空名/重复全部拒绝", "done", 19, 15)
+box(d, 1580, 526, 270, 132, "SdkTables", "LifecycleTable：构造 2|3、更新 0\nCallTable：miner.status\n管理器表：已删，待重建\n快照：未做（计划）", "plan", 19, 15)
+box(d, 1580, 673, 270, 118, "调用面", "query → QueryCtx（只读 StoreSet）\n→ ReflectValue（Any 只读）\nSimulation::miner_status", "done", 19, 15)
+
+arrow(d, (430, 300), (520, 250), "命令 / 帧")
+arrow(d, (1700, 791), (1230, 1110), "取数（冷路径）", 14)
+arrow(d, (760, 774), (760, 900), "构造 / 帧 写这两个池", 14)
+d.text((40, 1250), "缺口：①run_update 空转 ②modules 位只在构造写入 ③MinerStore 每帧重建 ④模块编号=注册位置 ⑤uninit 仍是唯一释放出口",
+       font=F(False,17), fill=C["red"])
+d.text((40, 1280), "⑥释放协议已定（§2.5.3），表未落地 ⑦无 ApiSnapshot：依赖校验只能等调用期 UnknownName ⑧sdk 仍 pub(crate)",
+       font=F(False,17), fill=C["red"])
+im.save(os.path.join(OUT, "arch-overview.png"))
+
+# ---------- Figure 2: four pipelines ----------
+W2, H2 = 1900, 1640
+im2 = Image.new("RGB", (W2,H2), C["bg"]); d2 = ImageDraw.Draw(im2)
+d2.text((40, 26), "四条管线现状（同一份代码，四种时态）", font=F(True,38), fill="#141a22")
+d2.text((40, 78), "实线 = 已实现并验证；橙色 = 占位/设计已定未落地；红色 = 已知缺口", font=F(False,19), fill=C["muted"])
+
+# A construction
+panel(d2, 30, 120, 1840, 330, "A. 构造：17 条原生 phase + 扩展注册钩子",
+      "src/sim/world/world_spawn/construction.rs:153 · INSTALL_PHASES 在 construction_phases.rs:383")
+box(d2, 52, 215, 210, 120, "InstallCtx", "interner / session /\nhouses / ge / obj /\nrules / origin", "neutral", 19, 15)
+box(d2, 282, 215, 240, 120, "INSTALL_PHASES", "17 条，序 = 原生语句序\n每条注明原生函数地址", "done", 19, 15)
+box(d2, 542, 215, 360, 120, "run_construction", "按注册序批跑 pack 钩子\nAres → attach_effect → shield", "done", 19, 15)
+box(d2, 922, 215, 230, 120, "sync_module_bits", "派生位唯一写点\n（构造末尾）", "gap", 19, 15)
+box(d2, 1172, 215, 300, 120, "ares_after_runtime_construct", "Ares Init 尾段\n在 sync 之后、零售序内", "neutral", 19, 15)
+box(d2, 1492, 215, 356, 120, "产物", "GameEntity 字段 + MinerStore 行\n+ 位图（只在此刻一致）", "gap", 19, 15)
+for a,b in [((262,275),(282,275)),((522,275),(542,275)),((902,275),(922,275)),((1152,275),(1172,275)),((1472,275),(1492,275))]:
+    arrow(d2, a, b)
+d2.text((52, 400), "缺口：运行期挂载（miner_system.rs:199/:668）不刷新位；位全仓无读者；老存档位全 0", font=F(False,16), fill=C["red"])
+
+# B frame
+panel(d2, 30, 470, 1840, 330, "B. 帧推进：20 步逻辑 + late region",
+      "src/sim/world/master_frame.rs")
+box(d2, 52, 565, 330, 130, "20 步 LOGIC_STEPS", "SessionCommands → AdmitCommands →\nTriggers → … → CrateRegen → Factories", "neutral", 19, 15)
+box(d2, 402, 565, 330, 130, "late region", "House 更新 → 网络 Queue_AI\n交换/校验和 → commit_native_frame", "neutral", 19, 15)
+box(d2, 752, 565, 300, 130, "pending-delete", "统一延迟销户\n本帧已死实体在此移除", "neutral", 19, 15)
+box(d2, 1072, 565, 300, 130, "run_update", "lifecycle.update 恒 0 条\n→ 空转；批在 commit 之前\n将来按命名链插入", "gap", 19, 15)
+box(d2, 1392, 565, 456, 130, "sync_miner_store", "clear() + 逐实体 clone 重建 BTreeMap\n每帧每矿车一次 Vec 分配", "store", 19, 15)
+for a,b in [((382,630),(402,630)),((732,630),(752,630)),((1052,630),(1072,630)),((1372,630),(1392,630))]:
+    arrow(d2, a, b)
+d2.text((52, 750), "缺口：将来挂钩子会碰到本帧已死实体；UpdateCtx 把整个 &mut ObjectSubstrate 交给钩子（边界为零）", font=F(False,16), fill=C["red"])
+
+# C sdk
+panel(d2, 30, 820, 1840, 335, "C. 扩展 SDK：编译期注册 -> 每局装配 -> 热查询",
+      "src/sim/external_modules.rs · src/sim/sdk/{mod,reflection,store_set}.rs")
+box(d2, 52, 900, 250, 110, "catalog", "builtin 20 + pack 3\n模块名/探针/注册入口", "done", 18, 14)
+box(d2, 322, 900, 250, 110, "ModuleRegistrar", "lifecycle(caps)\nprovide(name, callee)", "done", 18, 14)
+box(d2, 592, 900, 250, 110, "ModuleClaims", "lifecycle / provides / errors\n逐模块收集", "done", 18, 14)
+box(d2, 862, 900, 250, 110, "merge_claims", "Result<SdkTables, SdkErrors>\n全量拒绝，不是 assert", "done", 18, 14)
+box(d2, 1132, 900, 300, 110, "SdkTables", "LC：构造 2|3、更新 0\nCT：BTreeMap，miner.status", "done", 18, 14)
+box(d2, 1452, 900, 396, 110, "query(name, CallArgs{entity}, StoreSet)", "Callee::Query(fn(QueryCtx))\n-> CallResult::Value(ReflectValue)", "done", 18, 14)
+for a,b in [((302,955),(322,955)),((572,955),(592,955)),((842,955),(862,955)),((1112,955),(1132,955)),((1432,955),(1452,955))]:
+    arrow(d2, a, b)
+d2.text((52, 1022), "每局装配（计划）：INI 定序 -> 模块表 -> 冻结 ApiSnapshot -> digest / 存档 manifest", font=F(True,17), fill=C["plan"][1])
+box(d2, 52, 1042, 270, 90, "PackDirectory（编译期）", "entry / 规范名 / probe / register\nregister_packs 唯一汇聚", "plan", 17, 14)
+box(d2, 342, 1042, 270, 90, "ModuleTable（每局）", "[ExternalModules] 定序\n索引 = builtin 前缀 + 序", "plan", 17, 14)
+box(d2, 632, 1042, 240, 90, "merge_claims", "错误全量收集\n-> Result<SdkTables>", "plan", 17, 14)
+box(d2, 892, 1042, 280, 90, "SdkTables（指针）", "construction / update 链 / CallTable", "plan", 17, 14)
+box(d2, 1192, 1042, 300, 90, "ApiSnapshot（冻结）", "capabilities / 链序 / hash\n只读投影，同源", "plan", 17, 14)
+box(d2, 1512, 1042, 336, 90, "digest / 存档 manifest", "名单 + 能力名 + 链序\n缺模块拒开局", "plan", 17, 14)
+for a,b in [((322,1087),(342,1087)),((612,1087),(632,1087)),((872,1087),(892,1087)),((1172,1087),(1192,1087)),((1492,1087),(1512,1087))]:
+    arrow(d2, a, b)
+d2.text((52, 1136), "缺口：表与快照都未实现（今天 catalog 是编译期 LazyLock）；sdk 仍 pub(crate)；ManagerTable 已删待重建", font=F(False,14), fill=C["red"])
+
+# D lifecycle
+panel(d2, 30, 1170, 1840, 430, "D. 生命周期：一个上帝函数串到底（计划改成死亡 phase 表）",
+      "src/sim/world/lifecycle/uninit.rs:28 · uninit_with_context（928 行）")
+chain = ["free_all_captures", "release_locomotor", "leave_team", "kill_passengers", "bomb_defuse",
+         "notify_pointer_expired", "ObjectKind 分支", "pending_delete.queue_object"]
+x = 52
+for i, name in enumerate(chain):
+    w = 205
+    box(d2, x, 1270, w, 80, name, "", "gap", 17, 14)
+    if i: arrow(d2, (x-18, 1310), (x, 1310))
+    x += w + 18
+box(d2, 52, 1390, 700, 90, "今日：释放职责全在这个函数里", "手写级联 + 分支；顺序即语义，缺 golden trace", "gap", 20, 16)
+box(d2, 782, 1390, 700, 100, "目标（Plan §2.5.3）：死亡 phase 表 + 释放协议", "逐 store 逆操作，与 construction_phases 对称；先删 Core，再删行\n释放不允许失败：状态机 + 消费式句柄，drop 只回收内存", "plan", 20, 16)
+box(d2, 1512, 1390, 336, 90, "释放主语", "World::destroy → 薄入口\n不是单一大 uninit", "plan", 20, 16)
+d2.text((52, 1520), "缺口：未实现；移植时需要按 store 逆序、且要能证明级联顺序与原生等价（golden 场景）", font=F(False,16), fill=C["red"])
+im2.save(os.path.join(OUT, "arch-pipelines.png"))
+# ---------- Figure 3: design decisions (2026-11-28) ----------
+W3, H3 = 1900, 1240
+im3 = Image.new("RGB", (W3,H3), C["bg"]); d3 = ImageDraw.Draw(im3)
+d3.text((40, 26), "设计定案（2026-11-28）：池 / 从属实体 / 释放 / 调度", font=F(True,38), fill="#141a22")
+d3.text((40, 78), "出自 Plan §2.5 与 ModuleTrail §3.1-§3.3；红色 = 尚未落地的部分", font=F(False,19), fill=C["muted"])
+
+panel(d3, 30, 110, 880, 330, "A. 一个模块一个池", "否决「一个实体一簇、所有字段挤在一起」")
+box(d3, 52, 205, 400, 100, "EntityStore: id -> EntityCore", "身份 / 类型 / 位置 / 朝向 / 生命\n阵营 / 参与态 / 位集（小核心）", "store", 19, 15)
+box(d3, 472, 205, 416, 100, "MinerStore: id -> MinerState", "只装声明了 MINER 的 id\n其余模块同理：ShieldStore ...", "store", 19, 15)
+box(d3, 52, 320, 400, 100, "ParentIndex: child -> (parent, slot)", "父子关系归实体图；模块只读", "store", 19, 15)
+box(d3, 472, 320, 416, 100, "位图 + 稠密侧表", "装了的编号连续排一份\n比链表少一次指针追逐", "store", 19, 15)
+
+panel(d3, 30, 460, 880, 350, "B. 从属实体是关系，不是新种类", "附着效果 / 子机 / 奴隶 / 乘客 / 炮塔统一成同一套实体 + 一条关系")
+box(d3, 52, 550, 836, 70, "不新增 EntityKind::Child", "只多一条「父 + 槽位」关系；所有系统只判断有没有父，不判断是什么种类", "done", 19, 15)
+box(d3, 52, 635, 404, 95, "附庸（留内联数组）", "无独立编号 / 不能选中 / 不能单存\n就是父模块里的一个小数组", "neutral", 19, 15)
+box(d3, 484, 635, 404, 95, "从属实体（进模块池）", "独立编号 / 由父驱动更新与释放\n行按父连续追加", "plan", 19, 15)
+d3.text((52, 748), "升级门槛（四条全满足才升）：能单独选中 / 打死 / 存读 / 被别的系统按编号查到", font=F(False,16), fill=C["sub"])
+d3.text((52, 775), "子编号必须可推导（父编号 + 槽位）或按确定的创建序分配，否则联机错位、存档读不回", font=F(False,16), fill=C["red"])
+
+panel(d3, 950, 110, 920, 700, "C. 释放协议：自实现、不允许失败", "drop 只是内部 API；世界语义交显式 release()")
+box(d3, 972, 200, 180, 60, "Vacant", "", "neutral", 20, 14)
+box(d3, 1192, 200, 180, 60, "Alive", "", "done", 20, 14)
+box(d3, 1412, 200, 180, 60, "Releasing", "", "plan", 20, 14)
+box(d3, 1632, 200, 180, 60, "Released", "", "store", 20, 14)
+arrow(d3, (1152,230), (1192,230)); arrow(d3, (1372,230), (1412,230)); arrow(d3, (1592,230), (1632,230))
+d3.text((972, 270), "Released 之后归还槽位，代数 +1，旧句柄全部失效", font=F(False,15), fill=C["muted"])
+
+box(d3, 972, 305, 430, 150, "取实体返回消费式句柄", "唯一出路是 release()\n漏调则再拿不到；下一次访问撞状态机报错\n漏释放由状态机抓，不靠 drop 兜底", "done", 19, 15)
+box(d3, 1422, 305, 420, 150, "drop 只做两件事", "回收内存\n+ debug 断言「这个槽位确实已 release」\n生产构建最多记一条日志", "neutral", 19, 15)
+box(d3, 972, 475, 430, 150, "释放不允许失败（定案）", "模块内部只记错误、不 panic\n外部插件 release 走隔离层，炸了继续下一个\n整条链必然跑完 -> 槽位落到 Released", "done", 19, 15)
+box(d3, 1422, 475, 420, 150, "不做分步收尾", "RA2 的释放都是同步的\n「部分完成、下一帧收尾」只会拉长半死窗口", "done", 19, 15)
+box(d3, 972, 645, 870, 145, "级联三条硬规则 / 与 phase 表的分工", "后序：先解链 -> 释放子 -> 释放父（子解挂要读父的数据）\n迭代：队列一层层来，不递归，防子生孙爆栈\n幂等：父子同帧进待删队列是常态，第二次什么都不做\nphase 表 = 顺序；本协议 = 机制；两者都要 golden trace 才能改顺序", "plan", 19, 15)
+
+panel(d3, 30, 850, 1840, 300, "D. 调度顺序：builtin 按原版阶段显式化，external 按名插入", "启动时构造一条命名回调链；帧内只走这条链，不再在驱动里点名任何模块")
+box(d3, 52, 945, 420, 100, "builtin：原版顺序显式化", "构造 = INSTALL_PHASES 17 条（带原生地址）\n更新 = LOGIC_STEPS 20 个阶段（待起稳定名字）", "done", 19, 15)
+box(d3, 492, 945, 420, 100, "external：INI 声明插入点", "Update.After=BombList\nUpdate.Priority=100（小的先，同值按注册序）", "plan", 19, 15)
+box(d3, 932, 945, 420, 100, "启动时构造命名回调链", "{阶段名, 模块, 函数指针, 实体池}\n每项只遍历装了自己的实体", "done", 19, 15)
+box(d3, 1372, 945, 476, 100, "进 multiplayer_rules_digest", "顺序不同 = 结果不同\n存档只存模块清单，链按同一份 INI 重建", "done", 19, 15)
+arrow(d3, (472,995), (492,995)); arrow(d3, (912,995), (932,995)); arrow(d3, (1352,995), (1372,995))
+d3.text((52, 1070), "没有 Update.After 的外部模块排在所有 builtin 之后；跨模块依赖仍走声明边 + 根管理器拓扑序，不重入对方 update。", font=F(False,16), fill=C["sub"])
+
+d3.text((40, 1175), "未完成（§2.5.5）：①20 个更新阶段名未冻结 ②从属实体上限与池满策略未定 ③释放顺序等价需 golden trace（构造/释放各一条）", font=F(False,17), fill=C["red"])
+im3.save(os.path.join(OUT, "arch-decisions.png"))
+
+print("saved", im.size, im2.size, im3.size)
+

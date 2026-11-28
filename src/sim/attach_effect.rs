@@ -716,18 +716,27 @@ pub fn can_attach_effect(
 
 /// Phobos pack entry: declare the AttachEffect module onto the entity catalog,
 /// with the type's initial attachment claimed through the SDK registrar
-/// (ModuleTrail v2 M0).
-#[cfg(feature = "phobos")]
-pub fn register_external_modules(catalog: &mut crate::sim::game_entity::external_modules::ModuleCatalogBuilder) {
-    catalog.declare_external_sdk(
-        "phobos_attach_effect",
-        |entity| !entity.phobos_attach_effects().is_empty(),
-        sdk_register,
-    );
+/// (ModuleTrail v2 M0). Declared in every build: without the `phobos` feature the
+/// row exists but no entity ever probes live, so the catalog keeps one shape and
+/// a game's data decides whether the module does anything.
+pub fn register_external_modules(
+    catalog: &mut crate::sim::game_entity::external_modules::ModuleCatalogBuilder,
+) {
+    catalog.declare_external_sdk("phobos_attach_effect", attached, sdk_register);
+}
+
+/// Whether the entity carries a live attach-effect list; always false in a build
+/// without the `phobos` feature, which has no list to read.
+fn attached(entity: &crate::sim::game_entity::GameEntity) -> bool {
+    #[cfg(feature = "phobos")]
+    if !entity.phobos_attach_effects().is_empty() {
+        return true;
+    }
+    let _ = entity;
+    false
 }
 
 /// The `phobos_attach_effect` module's fixed SDK registration entry.
-#[cfg(feature = "phobos")]
 fn sdk_register(reg: &mut crate::sim::sdk::ModuleRegistrar<'_>) {
     reg.lifecycle(crate::sim::sdk::LifecycleCaps::construction(on_construct));
 }
@@ -736,20 +745,26 @@ fn sdk_register(reg: &mut crate::sim::sdk::ModuleRegistrar<'_>) {
 /// the object can be observed or act. The list mutably borrows the entity,
 /// so the gate's target facts (category, invulnerability snapshot) are read
 /// first.
-#[cfg(feature = "phobos")]
 fn on_construct(ctx: &mut crate::sim::world::InstallCtx<'_>) {
-    if let Some(obj) = ctx.obj {
-        let category = ctx.ge.category();
-        let invulnerability = ctx.ge.invulnerability.clone();
-        attach_initial_effects(
-            ctx.ge.phobos_attach_effects_mut(),
-            category.into(),
-            invulnerability.as_ref(),
-            obj,
-            ctx.rules,
-            ctx.session.binary_frame(),
-            None,
-        );
+    #[cfg(feature = "phobos")]
+    {
+        if let Some(obj) = ctx.obj {
+            let category = ctx.ge.category();
+            let invulnerability = ctx.ge.invulnerability.clone();
+            attach_initial_effects(
+                ctx.ge.phobos_attach_effects_mut(),
+                category.into(),
+                invulnerability.as_ref(),
+                obj,
+                ctx.rules,
+                ctx.session.binary_frame(),
+                None,
+            );
+        }
+    }
+    #[cfg(not(feature = "phobos"))]
+    {
+        let _ = ctx;
     }
 }
 

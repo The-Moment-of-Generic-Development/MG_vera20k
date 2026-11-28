@@ -11,9 +11,10 @@ use crate::sim::entity_layout::ModuleIndex;
 use crate::sim::miner::{
     Miner, MinerConfig, MinerKind, MinerState, MinerStatusView, STATUS_CAPABILITY,
 };
+use crate::sim::sdk::reflection::ReflectError;
 use crate::sim::sdk::{
     CallArgs, CallEntry, CallResult, Callee, LifecycleCaps, ModuleClaims, ModuleRegistrar,
-    QueryCtx, ReflectError, ReflectValue, Reflected, RegisterError, merge_claims, sdk_tables,
+    QueryCtx, ReflectValue, Reflected, RegisterError, UpdateCtx, merge_claims, sdk_tables,
 };
 use crate::sim::world::{InstallCtx, ObjectSubstrate};
 
@@ -40,6 +41,7 @@ fn module(index: u8) -> ModuleIndex {
 fn claim(index: u8, name: &'static str) -> ModuleClaims {
     ModuleClaims {
         module: module(index),
+        name: "test.module",
         lifecycle: LifecycleCaps::default(),
         provides: vec![CallEntry {
             name,
@@ -128,7 +130,7 @@ fn merge_claims_refuses_duplicate_names() {
 /// silently keeping one.
 #[test]
 fn registrar_refuses_empty_name_and_double_lifecycle() {
-    let mut registrar = ModuleRegistrar::for_module(module(3));
+    let mut registrar = ModuleRegistrar::for_module(module(3), "test.three");
     registrar.provide("", Callee::Query(answer_one));
     registrar.lifecycle(LifecycleCaps::construction(noop_construct));
     registrar.lifecycle(LifecycleCaps::construction(noop_construct));
@@ -168,5 +170,87 @@ fn wrong_answer_type_is_reported() {
             expected: OtherAnswer::TYPE_NAME,
             found: MinerStatusView::TYPE_NAME,
         }
+    );
+}
+
+/// M1: every linked pack declares its module in every build, and each pack's
+/// construction claim reaches the merged table. The registry has no
+/// `cfg(feature = "phobos")` case, so a save records the same module indices for
+/// the same game data; a pack with no game data still contributes no live module.
+#[test]
+fn every_linked_pack_is_declared_in_every_build() {
+    let catalog = crate::sim::external_modules::table();
+    let ares = catalog.by_name("ares").expect("ares pack row");
+    let attach = catalog
+        .by_name("phobos_attach_effect")
+        .expect("attach-effect pack row");
+    let shield = catalog.by_name("shield").expect("shield pack row");
+    assert!(ares.index < attach.index, "packs keep declaration order");
+    assert!(attach.index < shield.index, "packs keep declaration order");
+    assert!(
+        catalog.registry().by_name("phobos_attach_effect").is_some(),
+        "the registry names the module the save bits refer to"
+    );
+    // `shield` declares no claims in a build without `phobos`: its state is
+    // compiled out, but the row — and the index a save records — stays.
+    let expected_construction = if cfg!(feature = "phobos") { 3 } else { 2 };
+    assert_eq!(
+        sdk_tables().lifecycle.construction.len(),
+        expected_construction,
+        "ares and phobos_attach_effect always claim construction"
+    );
+}
+
+/// M3: every catalog module owns an update slot, in registration order, and a
+/// module that has not claimed its hook leaves an inert placeholder.
+#[test]
+fn every_catalog_module_owns_an_update_slot() {
+    let catalog = crate::sim::external_modules::table();
+    let slots = &sdk_tables().lifecycle.update;
+    let catalog_rows: Vec<_> = catalog.iter().map(|m| (m.index, m.name)).collect();
+    let slot_rows: Vec<_> = slots.iter().map(|s| (s.module, s.name)).collect();
+    assert_eq!(
+        slot_rows, catalog_rows,
+        "one reserved slot per catalog module, same order"
+    );
+    assert!(
+        slots.iter().all(|slot| !slot.is_claimed()),
+        "no module claims an update hook yet"
+    );
+    assert_eq!(sdk_tables().lifecycle.claimed_updates(), 0);
+}
+
+static UPDATE_ORDER: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+
+fn record_first(_ctx: &mut UpdateCtx<'_>) {
+    UPDATE_ORDER.lock().expect("order lock").push(1);
+}
+
+fn record_second(_ctx: &mut UpdateCtx<'_>) {
+    UPDATE_ORDER.lock().expect("order lock").push(2);
+}
+
+/// The batch runs claimed slots in registration order and skips placeholders:
+/// one module between the two claimed ones leaves no gap and no call.
+#[test]
+fn run_update_runs_claimed_slots_and_skips_placeholders() {
+    UPDATE_ORDER.lock().expect("order lock").clear();
+    let mut first = claim(4, "first.op");
+    first.lifecycle = LifecycleCaps::update(record_first);
+    let middle = claim(5, "middle.op");
+    let mut last = claim(6, "last.op");
+    last.lifecycle = LifecycleCaps::update(record_second);
+    let tables = merge_claims([first, middle, last]).expect("distinct names");
+
+    let mut substrate = ObjectSubstrate::new();
+    let mut ctx = UpdateCtx {
+        substrate: &mut substrate,
+        frame: 1,
+    };
+    assert_eq!(tables.run_update(&mut ctx), 2);
+    assert_eq!(
+        *UPDATE_ORDER.lock().expect("order lock"),
+        vec![1, 2],
+        "registration order, placeholder skipped"
     );
 }

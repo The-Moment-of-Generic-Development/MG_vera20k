@@ -1,9 +1,12 @@
-//! Module catalog: builtin table + external entries that self-declare.
+//! Module catalog: builtin table + the packs that self-declare.
 //!
 //! - [`register_builtin`] owns the engine's dual-track probes.
-//! - Feature packs append only through their entry's
-//!   [`ExternalModuleEntry`] (see [`external_entries`]); this file must not
-//!   name those modules.
+//! - [`register_packs`] is the one place that names the linked packs, in
+//!   declaration order; each pack declares its own module names, probes and SDK
+//!   claims. Every pack registers in every build: a pack contributes a *live*
+//!   module only when the game's data installs one, never because a build
+//!   feature exists. The catalog therefore has the same shape everywhere, and a
+//!   save records the same module indices for the same game data.
 //! - Lifecycle claims (construction / update) go through the SDK registrar
 //!   (`sim::sdk`, ModuleTrail-proposal v2): a module's `sdk_register`
 //!   announces hooks, named capabilities and its Manager; the engine drives
@@ -23,9 +26,6 @@ type AttachedFn = fn(&GameEntity) -> bool;
 /// `reg.lifecycle / reg.provide` inside it. Builtin modules
 /// (like miner) and feature packs both pass through this door.
 pub(crate) type SdkRegisterFn = fn(&mut ModuleRegistrar<'_>);
-
-/// Feature-pack entry: declare one or more external modules onto the builder.
-pub(crate) type ExternalModuleEntry = fn(&mut ModuleCatalogBuilder);
 
 /// One catalog row (builtin or external).
 #[derive(Clone, Copy)]
@@ -154,7 +154,7 @@ impl ModuleCatalogBuilder {
     }
 }
 
-/// Finished catalog for this binary's feature set.
+/// Finished catalog: builtin rows, then each linked pack's rows.
 pub struct ModuleCatalog {
     registry: ModuleRegistry,
     modules: Vec<CatalogModule>,
@@ -175,24 +175,38 @@ impl ModuleCatalog {
     }
 }
 
-/// Linked external-module entries. Add a feature's entry function here only —
-/// module names and probes stay in that entry.
-fn external_entries() -> &'static [ExternalModuleEntry] {
-    &[
-        crate::sim::ares_construction::register_external_modules,
-        #[cfg(feature = "phobos")]
-        crate::sim::attach_effect::register_external_modules,
-        #[cfg(feature = "phobos")]
-        crate::sim::shield::register_external_modules,
-    ]
+/// Every linked pack, in declaration order. This is the only list: a pack owns
+/// its module names, probes and SDK claims, so adding one adds a module row the
+/// engine never has to name. Packs are Rust modules compiled into the binary, so
+/// the set is fixed at build time by construction; a pack that loads from an
+/// artifact later (M5) names itself at run time instead.
+fn register_packs(catalog: &mut ModuleCatalogBuilder) {
+    crate::sim::ares_construction::register_external_modules(catalog);
+    crate::sim::attach_effect::register_external_modules(catalog);
+    declare_shield(catalog);
 }
+
+/// The `shield` pack. Its state (`Seldom.shield`, the `Shield.*` readers, the
+/// warhead fields) compiles only with `phobos`, so a build without it declares
+/// the row with a probe that never fires and no SDK claims. The module keeps its
+/// index on every target, which is what a save's part bits refer to, and the
+/// game's data — not the build — decides whether the capability does anything.
+fn declare_shield(catalog: &mut ModuleCatalogBuilder) {
+    #[cfg(feature = "phobos")]
+    crate::sim::shield::register_external_modules(catalog);
+    #[cfg(not(feature = "phobos"))]
+    catalog.declare_external_sdk("shield", |_| false, no_sdk_claims);
+}
+
+/// A pack whose implementation is compiled out still registers its row, and a row
+/// without claims registers an empty one.
+#[cfg(not(feature = "phobos"))]
+fn no_sdk_claims(_reg: &mut ModuleRegistrar<'_>) {}
 
 fn build_catalog() -> ModuleCatalog {
     let mut builder = ModuleCatalogBuilder::new();
     let builtin = register_builtin(&mut builder);
-    for entry in external_entries() {
-        entry(&mut builder);
-    }
+    register_packs(&mut builder);
     debug_assert_eq!(builder.registry.len(), builder.modules.len());
     ModuleCatalog {
         registry: builder.registry,
@@ -237,7 +251,7 @@ fn register_builtin(b: &mut ModuleCatalogBuilder) -> BuiltinModules {
 
 static CATALOG: LazyLock<ModuleCatalog> = LazyLock::new(build_catalog);
 
-/// Catalog for this binary (builtin + enabled external entries).
+/// Catalog for this binary (builtin rows + every linked pack's rows).
 pub fn table() -> &'static ModuleCatalog {
     &CATALOG
 }

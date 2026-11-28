@@ -462,7 +462,7 @@ World::destroy(id)
 
 **不设模块级 `on_uninit` 钩子。** 保留它等于让模块接管寿命，与定案（模块是函数式系统，销毁 entity 即可，系统不接管生命周期）矛盾。死亡 = 引擎侧第二张 phase 表：今天 `uninit_with_context` 手写的 `free_all_captures → release_locomotor → leave_team → kill_passengers → bomb_defuse → notify_pointer_expired → ObjectKind 分支 → pending_delete` 逐条落成 phase，与构造表同构、可审计、可加 golden trace。
 
-今日尚未拆 `uninit_with_context`；`entity_layout` 里也只有 `ModuleIndex`/`ModuleRegistry`/`ModuleBits`，没有 `destroy_contract`/`Presence`/`CapabilityBits`（Plan 早前称「骨架占位」不实）。这张表必须等各 store 就位后才写。
+今日尚未拆 `uninit_with_context`；`entity_layout` 里也只有 `ModuleIndex`/`ModuleRegistry`/`ModuleBits`，没有 `destroy_contract`/`Presence`/`CapabilityBits`（Plan 早前称「骨架占位」不实）。这张表必须等各 store 就位后才写。释放不允许失败、状态机、消费式句柄与级联顺序见 §2.5.3。
 
 ##### E. 审计检查清单
 
@@ -560,6 +560,26 @@ Harvest 路径: 系统扫 store（或经 entity bit 过滤）——不再 as_mut
 
 注册失败不再 `assert!` 掉进 OnceLock 初始化：`RegisterError { DuplicateName, EmptyName, DuplicateLifecycle }` 逐条收集，`merge_claims` 全量拒绝并一次列出。`ManagerTable` / `ManagerPayload` / `CallAbi` / `MinerManagerHandle` 已删除——M4 用 `reflection` 重建管理表，而不是恢复 `dyn Any` 句柄。
 
+### 2.4.1b M1 已落地：catalog 只登记 pack（2026-11-28）
+
+`ExternalModuleEntry` 与 `external_entries()` 手写 fn 表已删除；catalog 里只剩 `register_packs(&mut ModuleCatalogBuilder)` 一处命名 pack，按声明序 `ares_construction` → `attach_effect` → `shield`。每个 pack 自己声明模块名、探针与 SDK 登记入口，引擎只排序。
+
+三个 pack 在**所有构建**里都声明自己的行。`phobos_attach_effect` 无条件 `declare_external_sdk`，`attached` 探针与 `on_construct` 内部按 feature 分支（无该特性时恒 false / 空实现）。`shield` 的实现（`Seldom.shield`、`Shield.*` 读取器、warhead 字段）本身只随 `phobos` 编译，所以 `declare_shield` 在无该特性时声明一行空行：探针恒 false、注册一个不 claim 任何东西的 SDK 入口。构建分支因此只出现在 pack 自己的文件里（`attach_effect.rs` 与 `external_modules.rs` 的 `declare_shield`），catalog 的 pack 清单不再有匿名 cfg 项。
+
+- 收益：catalog 形状与 module index 跨构建一致，存档里的 bit 不再随构建漂移；模块是否 live 由游戏数据（`Shield.*`、`AttachEffect.AttachTypes`）决定，而不是由构建决定。
+- 边界：`shield` 的**实现**仍随特性编译（拆掉它要把 `Seldom.shield`、规则读取器与 warhead 字段都改成无条件，另一条链）。pack 集合仍是编译期常量，因为 pack 就是编进二进制的 Rust 模块；「新增 pack 不改引擎」要等 M5 的工件加载。
+- 回归测试：`sdk_tests::every_linked_pack_is_declared_in_every_build` 断言三个模块在 registry 里按序存在、且 `LifecycleTable.construction` 恒为 3 条（无 phobos 的旧代码上该测试失败）。
+
+### 2.4.1c M3 已落地：每个模块一行 update 占位（2026-11-28）
+
+`LifecycleTable.update` 从「被认领的钩子列表」改成「每个 catalog 模块一行」：`UpdateSlot { module, name, hook: Option<UpdateHook> }`，按 catalog 注册序排列。模块在自己的 `sdk_register` 里用 `reg.lifecycle(LifecycleCaps::update(hook))` 认领本行；没认领的模块保留 `hook: None` 的占位行。
+
+- **位置**：批从 pending-delete 之后移到 `commit_native_frame` 之前。钩子看到的是本帧活集，不会碰到帧末死亡清扫已移除的实体；帧序仍是 N 之内（提交前）。
+- **驱动**：`run_update` 只跑认领过的行并返回实际条数；占位行不产生间接调用。没有模块认领时整批只付一次 `claimed_updates()` 检查。
+- **顺序**：模块的位置只由 catalog 序决定，不取决于它今天有没有 claim；把占位换成真钩子不改注册顺序。
+- **回归测试**：`sdk_tests::every_catalog_module_owns_an_update_slot`（23 行、同序、当前全部未认领）；`run_update_runs_claimed_slots_and_skips_placeholders`（两个认领夹一个占位 → 只跑 2 条，序为注册序）。
+- **边界**：`UpdateCtx` 仍把整个 `&mut ObjectSubstrate` 交给钩子（审计 A3 未解）；收窄视图随 M4 的管理器边界一起做。
+
 ### 2.4.2 Manager 接替「更新与寿命主语」（统一主体）
 
 **目标：** 各功能模块有自己的状态 store（id→状态）与登记进 `ManagerTable` 的查询/命令面；没有「管理器对象」。`Simulation` 退化为编排壳：开局合并宣称、按系统表序 **触发** Manager.update、协调存档与命令——**不再**是 Logic 大 switch 里顺带 `as_mut` 模块、也不再是 `uninit` 上帝函数里手写级联的唯一主语。
@@ -596,6 +616,73 @@ P1 `MinerStore` = 该方向的第一个 store 雏形；后续模块外迁都补�
 
 ---
 
+### 2.5 数据布局、从属实体、释放协议与调度顺序（2026-11-28 定案）
+
+四条定案一起生效，互相咬合：**一个模块一个池**、**从属实体是关系**、**释放自实现且不允许失败**、**builtin 按原版顺序显式化 + external 按名插入**。每条都写了「为什么」和「不允许的做法」，避免下一轮退回今天的位置。
+
+#### 2.5.1 一个模块一个池
+
+```text
+EntityStore      id → EntityCore          // 小核心：身份/类型/位置/朝向/生命/阵营/参与态/位集
+MinerStore       id → MinerState          // 只装声明了 MINER 的 id
+ShieldStore      id → ShieldState
+…
+ParentIndex      child_id → (parent_id, slot)   // 从属实体的父子关系，归实体图
+```
+
+- **不采用「一个实体一簇、所有字段挤在一起」**：那等于把今天的胖实体按块切，遍历时仍把用不到的字段拉进缓存。按模块分池后，一次 update 只扫装了这个模块的实体，工作集正比于该模块的实体数，不是 2 万。
+- 池的形态固定为「稠密数组 + 编号→槽位的代数表」：槽位复用带代数（generation），过期句柄能被抓住；**不用裸指针、不做链表**。模块位集用位图 + 稠密侧表（装了的编号连续排一份），比链表少一次指针追逐。
+- 从属实体的行按父**连续追加**分配：一身附着效果的子行落在相邻槽位，父遍历子时是顺序访问。
+- 存档按编号写；槽位顺序不是权威，读档后重建。
+
+#### 2.5.2 从属实体是关系，不是新种类
+
+- 实体只有一种。**不新增 `EntityKind::Child`**，只新增「父 + 槽位」这条关系。所有系统只判断「有没有父」，不判断「是什么种类」——否则每个系统都要多一个分支。
+- 两类子对象按门槛分：**附庸**（无独立编号、不能被选中/打死/单独存档，就是父模块里的一个小数组）与**从属实体**（有独立编号、进模块池、由父驱动更新与释放）。
+- **升级门槛（四条全满足才升）**：能被单独选中 / 能被单独打死 / 要单独存读 / 会被别的系统按编号查到。缺一条就留成附庸。理由是成本：子实体要占编号、占池行、占存档、占同步；20k 单位各挂十个附着效果就是 20 万实体。
+- 父子链接归**实体图**（`ParentIndex`），模块只读。子可以读父，**父不读子的内部字段**；要改父的状态走父的模块接口。
+- 编号确定性：子编号要么由「父编号 + 槽位」推导，要么由确定的创建顺序分配；不能来自随机或哈希序。否则联机两边同场战斗编号错位，存档也读不回。
+- 子更新的数据来源：父在自己的 update 里把必要数据（位置、朝向、目标）写进子行，子模块的 update 只扫子池，不回头扫父池——避免一个系统里跨两级池同时可变借用。
+
+#### 2.5.3 释放协议：自实现、不允许失败
+
+```text
+槽位状态： Vacant → Alive → Releasing → Released → Vacant
+```
+
+- **释放不是 `Drop`。** `Drop` 拿不到世界、不能失败、不能等待、字段顺序由编译器定；把世界语义写进去，最后一定靠全局状态或 `unsafe` 取上下文。
+- 取实体返回**消费式句柄**（`EntityMut`），唯一出路是 `release()`；漏调则借用结束后再也拿不到，下一次访问撞状态机报错。漏释放由状态机抓，不由 `Drop` 兜底。
+- **`Drop` 只做两件事**：回收内存；debug 下断言「这个槽位确实已 release」。生产构建最多记一条日志，绝不做世界操作。
+- **释放不允许失败（定案）**：每个模块的 release 内部只记错误、不 panic；外部插件的 release 用隔离层包住，炸了记下来继续下一个。整条链必然跑完，槽位落到 `Released`。不做「部分完成、下一帧收尾」的分步协议——RA2 的释放都是同步的，分步只会拉长半死窗口。
+- **级联三条硬规则**：后序（先解链，再释放子，最后释放父；父的数据留到子释放完，因为子解挂要读父）；迭代（队列一层层来，不递归，防子生孙爆栈）；幂等（父子同帧进待删队列是常态，第二次进来什么都不做）。
+- 封装只在**实体仓库边界**一层：模块内部的小结构照常用 `Drop`。判断标准一句话：这个东西的消失，外面有没有人需要知道？需要就走协议，不需要就交给 `Drop`。
+- 与死亡 phase 表的关系：phase 表是**顺序**，释放协议是**机制**。每个 phase = 某个 store 的逆操作（从池里删行），phase 之间用队列串起级联；两者都要 golden trace 才能改顺序。
+
+#### 2.5.4 调度顺序：builtin 按原版阶段显式化，external 按名插入
+
+- **builtin 的顺序就是原版顺序**，不需 modder 理解，也不可配：构造侧已是 `INSTALL_PHASES` 的 17 条（每条带原生地址），更新侧以 `LOGIC_STEPS` 的 20 个阶段名为锚。第一件事是给这 20 个阶段**起稳定的名字**（今天只有枚举/函数名），名字进文档、进日志、进 golden trace。
+- **external 用 INI 声明插入点**：
+
+```ini
+[external_module]
+Name=MyShieldPack
+Entry=vera_module_register
+Update.After=BombList        ; 插在某个 builtin 阶段之后
+Update.Priority=100          ; 同一锚点内的排序，小的先
+```
+
+  规则：先按锚点插进 builtin 链，锚点内按 priority，priority 相同按注册序（注册序 = INI 出现序，启动时定死）。没有 `Update.After` 的外部模块默认排在所有 builtin 之后。
+- **启动时构造一条有序回调链**：每项 = {阶段名, 模块, 函数指针, 该模块的实体池}。帧内只走这条链，不再在驱动里点名任何模块。
+- **每个模块只遍历装了自己的实体**（走位图/稠密侧表），不是「遍历全实体再问有没有这个模块」。
+- 这条链进 `multiplayer_rules_digest`（顺序不同 = 结果不同）；存档只存模块清单，不存链——链在启动时按同一份 INI 重建。
+- **跨模块依赖**仍走声明边 + 根管理器拓扑序（§2.4.2），不重入对方 update：同一 store 的 `&mut` 会撞。
+
+#### 2.5.5 这套定案还缺什么（写在前面，别当已完成）
+
+1. **builtin 阶段名清单**：20 个更新阶段的名字与「哪个模块接管哪一段」的映射表还没冻结。没有它，external 的 `Update.After` 只能锚在函数名上，改一次内核就废一批 mod。
+2. **从属实体的上限与溢出**：一个父最多几个子、池满怎么办（拒绝还是扩容），未定。20 万子实体不是不可能。
+3. **释放的顺序等价证明**：phase 表要能和今天 `uninit_with_context` 的手写序逐条对上，需要 golden trace（构造/释放各一条）。没有它，改顺序就是改行为。
+
 ## 3. 建议工作切片（实施顺序，可改）
 
 | 阶段 | 内容 | 完成标准 | 状态 |
@@ -620,6 +707,7 @@ P1 `MinerStore` = 该方向的第一个 store 雏形；后续模块外迁都补�
 5. **表现层 `ObjectRecord`**：捕获路径依赖 `GameEntity` 字段名；模块外迁后要改 capture 边界。  
 6. **生命周期主语**：优先收成 state+bitmap + **Manager 卸装 / 模块级联**（§2.4.2）；若过渡期仍留 Limbo，须显式处理半死窗口，避免逻辑 UAF。  
 7. **扩展发现**：冷路径只加载已编译工件 + Entry；禁止运行时 JIT 源码（§2.4.1 / ModuleTrail-proposal）。
+8. **从属实体膨胀与编号确定性**：附着效果若一律升成子实体，20k 单位可能变 20 万实体；子编号必须可推导或按确定的创建序分配，否则联机错位（§2.5.2）。
 
 ---
 
@@ -633,6 +721,8 @@ P1 `MinerStore` = 该方向的第一个 store 雏形；后续模块外迁都补�
 - [ ] 加外部包无需改引擎 `external_entries` / 驱动业务源码（P6）。  
 - [ ] 更新与释放主语落在 entity 根管理器 / 系统表序，而非单上帝 `uninit`（P7 / L8）；死亡由 phase 表表达，不引入模块级钩子。
 - [ ] 模块清单进 digest / 存档 manifest；缺模块时拒绝开局或明确报错。
+- [ ] 模块 release 不允许失败：模块内部只记错误，外部插件 release 走隔离层；漏释放由槽位状态机在 debug 下断言抓住，不靠 `Drop` 兜底。
+- [ ] 更新顺序 = 启动时构造的命名回调链（builtin 阶段名 + external `Update.After` / `Priority` 插入），且进 digest。
 
 ---
 
@@ -696,4 +786,7 @@ P1 `MinerStore` = 该方向的第一个 store 雏形；后续模块外迁都补�
 | 2026-11-28 | SDK 冷注册/热路由核心落地（`sim/sdk.rs`）：`ModuleRegistrar` + `LifecycleTable`/`CallTable`/`ManagerTable`（M0）；Ares/Phobos 构造钩子迁 `lifecycle.construction`；master_frame update 批占位（M3）；Miner Manager 入 ManagerTable（M4 起步） |
 | 2026-11-28 | P1 切片 2 落地：读取方全量迁 `MinerStore`（miner_system/ore 交付、refinery dock、pip/damage、world_hash、presentation/telemetry、mission/commands）；测试 fixture 补 store 镜像；core 9385/9386、client 4449/4451 通过（余 2 失败均为基线预存：GameEntity 尺寸上限、csf panic pin / ui→render 依赖边） |
 | 2026-11-28 | 定案更正：callee=名字+函数指针（不涉 Any/downcast）；管理器无状态、状态在 store；死亡改为引擎死亡 phase 表，取消 `Module::on_uninit`；Ares 暂留 builtin；builtin 固定编号 + external 由 INI 定序并进 digest/存档；调度主权定为 module-major（逐帧等价不再作验收） |
+| 2026-11-28 | **M1 落地**：删 `external_entries()` 手写 fn 表 → `register_packs` 单一汇聚入口；Ares / `phobos_attach_effect` / `shield` 三个 pack 在所有构建里都声明自己的行（`shield` 无 `phobos` 时为探针恒 false 的空行），构建分支只在 pack 自己的文件里；模块是否 live 只由游戏数据决定；新增回归测试 `every_linked_pack_is_declared_in_every_build`（无 phobos 时该测试在旧代码上失败） |
 | 2026-11-28 | **M2 落地**：`sim/sdk/` 目录化（`mod` + 只读 `reflection` + `store_set`）；`CallEntry = 名字 + 函数指针`，`CallArgs { entity }`；注册错误全走 `Result`；试点 `miner.status`（`Simulation::miner_status` 供 app 取数）；删 `ManagerTable`/`ManagerPayload`/`CallAbi`/`MinerManagerHandle`；`sim::sdk_tests` 6 项通过 |
+| 2026-11-28 | **M3 占位落地**：`LifecycleTable.update` 改为每模块一行 `UpdateSlot { module, name, hook: Option<UpdateHook> }`（23 行，按 catalog 序）；`run_update` 跳过未认领行；批移到 `commit_native_frame` 之前、pending-delete 之前；`sdk_tests` 新增 2 项（9 项通过） |
+| 2026-11-28 | **设计定案（§2.5）**：一个模块一个池（否决「一实体一簇」）；从属实体是关系不是新种类（附庸 vs 从属，四条升级门槛，编号必须确定）；释放自实现且不允许失败（状态机 + 消费式句柄，`Drop` 只回收内存 + debug 断言，级联后序/迭代/幂等）；builtin 按原版阶段显式化、external 用 `Update.After`/`Priority` 插入并进 digest |

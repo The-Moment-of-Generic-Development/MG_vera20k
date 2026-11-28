@@ -8,8 +8,9 @@
 //!   (construction / update) and named capabilities
 //!   ([`ModuleRegistrar::provide`]). The engine merges the claims into
 //!   [`LifecycleTable`] and [`CallTable`].
-//! - **Hot path**: the master frame drives the registered update hooks in
-//!   registration order (M3), and a capability call resolves its name in
+//! - **Hot path**: the master frame drives one update slot per catalog module
+//!   in registration order (M3); unclaimed slots are skipped. A capability
+//!   call resolves its name in
 //!   [`CallTable`], builds the [`StoreSet`] boundary, then calls the `fn`
 //!   pointer. No `Any`, no downcast, no manager lookup on the way.
 //!
@@ -38,7 +39,7 @@ use crate::sim::world::{InstallCtx, ObjectSubstrate};
 pub mod reflection;
 pub mod store_set;
 
-pub use reflection::{ReflectError, ReflectValue, Reflected};
+pub use reflection::{ReflectValue, Reflected};
 pub use store_set::StoreSet;
 
 /// Construction-hook ABI: the same view the native phases receive.
@@ -235,6 +236,8 @@ impl Error for SdkErrors {}
 pub struct ModuleClaims {
     /// The claiming module.
     pub module: ModuleIndex,
+    /// The module's catalog name, for diagnostics and the reserved slot.
+    pub name: &'static str,
     /// Its lifecycle hooks.
     pub lifecycle: LifecycleCaps,
     /// Its capabilities.
@@ -249,6 +252,7 @@ pub struct ModuleClaims {
 /// register through the same door.
 pub struct ModuleRegistrar<'a> {
     module: ModuleIndex,
+    name: &'static str,
     lifecycle: LifecycleCaps,
     claimed_lifecycle: bool,
     provides: Vec<CallEntry>,
@@ -258,9 +262,10 @@ pub struct ModuleRegistrar<'a> {
 
 impl<'a> ModuleRegistrar<'a> {
     /// A registrar for one catalog module.
-    pub(crate) fn for_module(module: ModuleIndex) -> Self {
+    pub(crate) fn for_module(module: ModuleIndex, name: &'static str) -> Self {
         Self {
             module,
+            name,
             lifecycle: LifecycleCaps::default(),
             claimed_lifecycle: false,
             provides: Vec::new(),
@@ -309,10 +314,34 @@ impl<'a> ModuleRegistrar<'a> {
     pub(crate) fn take(&mut self) -> ModuleClaims {
         ModuleClaims {
             module: self.module,
+            name: self.name,
             lifecycle: std::mem::take(&mut self.lifecycle),
             provides: std::mem::take(&mut self.provides),
             errors: std::mem::take(&mut self.errors),
         }
+    }
+}
+
+/// One module's reserved row in the update batch.
+///
+/// Every catalog module owns a row, in registration order, so a module's
+/// position never depends on whether it has claimed its hook yet. A module
+/// that claims nothing leaves `hook: None`: the slot is a placeholder, and
+/// the batch skips it.
+#[derive(Debug, Clone, Copy)]
+pub struct UpdateSlot {
+    /// The module this row belongs to.
+    pub module: ModuleIndex,
+    /// The module's catalog name.
+    pub name: &'static str,
+    /// The module's claimed hook; `None` while the slot is a placeholder.
+    pub hook: Option<UpdateHook>,
+}
+
+impl UpdateSlot {
+    /// Whether the module has claimed this slot.
+    pub fn is_claimed(&self) -> bool {
+        self.hook.is_some()
     }
 }
 
@@ -323,8 +352,16 @@ impl<'a> ModuleRegistrar<'a> {
 pub struct LifecycleTable {
     /// Construction hooks, in registration order.
     pub construction: Vec<ConstructHook>,
-    /// Update hooks, in registration order.
-    pub update: Vec<UpdateHook>,
+    /// One reserved row per registered module, in registration order.
+    pub update: Vec<UpdateSlot>,
+}
+
+impl LifecycleTable {
+    /// How many modules have claimed their update slot: what `run_update`
+    /// runs.
+    pub fn claimed_updates(&self) -> usize {
+        self.update.iter().filter(|slot| slot.is_claimed()).count()
+    }
 }
 
 /// The name → callee table (proposal §2's `CallTable`).
@@ -402,12 +439,15 @@ impl SdkTables {
         }
     }
 
-    /// The update batch: every claimed update hook in registration order.
-    /// Returns how many ran (0 keeps the call cheap for a binary with no
-    /// module updates).
+    /// The update batch: every claimed slot in registration order, skipping
+    /// the placeholders. Returns how many hooks ran (0 keeps the call cheap
+    /// for a binary with no module updates).
     pub fn run_update(&self, ctx: &mut UpdateCtx<'_>) -> usize {
         let mut ran = 0;
-        for hook in &self.lifecycle.update {
+        for slot in &self.lifecycle.update {
+            let Some(hook) = slot.hook else {
+                continue;
+            };
             hook(ctx);
             ran += 1;
         }
@@ -451,11 +491,12 @@ pub fn sdk_tables() -> &'static SdkTables {
 /// merge the claims. Pure over the catalog, so tests exercise it directly.
 fn build_sdk_tables() -> Result<SdkTables, SdkErrors> {
     let catalog = crate::sim::external_modules::table();
-    merge_claims(catalog.iter().filter_map(|module| {
-        let register = module.sdk_register?;
-        let mut registrar = ModuleRegistrar::for_module(module.index);
-        register(&mut registrar);
-        Some(registrar.take())
+    merge_claims(catalog.iter().map(|module| {
+        let mut registrar = ModuleRegistrar::for_module(module.index, module.name);
+        if let Some(register) = module.sdk_register {
+            register(&mut registrar);
+        }
+        registrar.take()
     }))
 }
 
@@ -473,9 +514,11 @@ pub fn merge_claims(
         if let Some(hook) = claim.lifecycle.construction {
             lifecycle.construction.push(hook);
         }
-        if let Some(hook) = claim.lifecycle.update {
-            lifecycle.update.push(hook);
-        }
+        lifecycle.update.push(UpdateSlot {
+            module: claim.module,
+            name: claim.name,
+            hook: claim.lifecycle.update,
+        });
         for entry in claim.provides {
             if !calls.insert(entry) {
                 errors.push(RegisterError::DuplicateName { name: entry.name });

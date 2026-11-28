@@ -768,6 +768,24 @@ impl Simulation {
             return false;
         }
 
+        // Module update batch (ModuleTrail v2, M3): one reserved slot per
+        // catalog module, in system-table order (registration order until P5
+        // re-orders it). It runs on frame N's live set, before the frame commit
+        // and before the pending-delete drain, so a hook never observes an
+        // entity this frame's death sweep removed. Slots no module has claimed
+        // are skipped, so a binary with no module updates pays one length check.
+        {
+            let frame = self.session.binary_frame();
+            let tables = crate::sim::sdk::sdk_tables();
+            if tables.lifecycle.claimed_updates() > 0 {
+                let mut ctx = crate::sim::sdk::UpdateCtx {
+                    substrate: &mut self.substrate,
+                    frame,
+                };
+                tables.run_update(&mut ctx);
+            }
+        }
+
         // Commit the wrapping native frame LATE, after every phase has observed
         // frame N. Stored-start timer consumers therefore capture N, and the
         // next admitted advance begins on N+1. Host-provided milliseconds are
@@ -782,24 +800,6 @@ impl Simulation {
         // collapse and physically finalize exactly once.
         self.enter_frame_step(FrameStep::PendingDelete);
         self.process_pending_delete_with(rules, effects, 1, self.session.started());
-
-        // Module update batch (ModuleTrail v2, M3 placeholder): every module
-        // that claimed an update hook runs here, in system-table order
-        // (registration order until P5 re-orders it). Runs after the
-        // pending-delete drain and before the miner mirror, so update hooks
-        // observe the same post-drain world the frame tail does; a binary
-        // with no update claims pays one `is_empty` check.
-        {
-            let frame = self.session.binary_frame();
-            let tables = crate::sim::sdk::sdk_tables();
-            if !tables.lifecycle.update.is_empty() {
-                let mut ctx = crate::sim::sdk::UpdateCtx {
-                    substrate: &mut self.substrate,
-                    frame,
-                };
-                tables.run_update(&mut ctx);
-            }
-        }
 
         // P1 dual-track (miner): one authoritative end-of-frame mirror. The
         // entity field is this slice's write authority, so every in-place

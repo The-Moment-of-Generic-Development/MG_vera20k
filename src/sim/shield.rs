@@ -17,7 +17,8 @@
 //! chain and remain residuals.
 //!
 //! External-module entry: [`register_external_modules`] declares `shield` onto
-//! the entity module catalog when the `phobos` feature is linked.
+//! the entity module catalog in every build; a rule set with no `Shield.*` type
+//! installs no shield, so the game's data is what makes the module live.
 
 use crate::rules::phobos_shields::ShieldType;
 use crate::rules::ruleset::RuleSet;
@@ -25,8 +26,8 @@ use crate::sim::combat::EntityDamageEvent;
 use crate::sim::combat::damage::DefenceDivisors;
 use crate::sim::external_modules::ModuleCatalogBuilder;
 use crate::sim::timer::CdTimer;
-use crate::sim::world::Simulation;
 use crate::sim::world::InstallCtx;
+use crate::sim::world::Simulation;
 
 /// Phobos pack entry: declare this feature's modules onto the entity catalog,
 /// with the ShieldClass construction install claimed through the SDK

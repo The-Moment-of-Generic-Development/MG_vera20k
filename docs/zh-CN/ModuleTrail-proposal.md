@@ -103,6 +103,36 @@ ManagerTable     name → store 访问 + 查询/命令 fn   // 状态查询入�
 
 将来若真要异构、有状态的管理器对象，正确做法是在注册点（`T` 已知）把它包成不透明函数指针，让类型恢复只发生在冷路径一次——而不是让热路径每次 downcast。
 
+### 3.1 一个模块一个池（定案）
+
+状态按模块分池：`MinerStore: id → MinerState`、`ShieldStore: id → ShieldState`……实体只留小核心与位集。**否决「一个实体一簇、所有字段挤在一起」**——那是把胖实体按块切，遍历时仍拉进用不到的字段。
+
+- 池 = 稠密数组 + 编号→槽位的代数表（generation 抓过期句柄），不用裸指针、不做链表；模块位集用位图 + 稠密侧表。
+- 从属实体的行按父连续追加，父遍历子时顺序访问。存档按编号写，槽位顺序不是权威。
+- 一次 update 只扫装了这个模块的实体，工作集正比于该模块实体数。
+
+### 3.2 从属实体是关系，不是新种类（定案）
+
+RA2 的大量「附加」（附着效果、子机、奴隶、乘客、炮塔）统一成**从属实体**：同一套实体类型，多一条「父 + 槽位」关系，不新增 `EntityKind::Child`。
+
+- 两类：**附庸**（无独立编号、不能选中/打死/单存，就是父模块里的小数组）与**从属实体**（独立编号、进模块池、由父驱动更新与释放）。
+- 升级门槛四条全满足：能单独选中 / 能单独打死 / 要单独存读 / 会被别的系统按编号查到。
+- 父子链接归实体图（`ParentIndex`），模块只读；子读父可以，父不读子的内部字段。
+- 子编号必须可推导（父编号 + 槽位）或按确定的创建序分配，否则联机错位、存档读不回。
+- 更新数据由父写进子行，子模块只扫子池，不跨两级池同时可变借用。
+
+### 3.3 释放协议（定案：自实现、不允许失败）
+
+```text
+槽位状态： Vacant → Alive → Releasing → Released → Vacant
+```
+
+- 释放**不是** `Drop`：`Drop` 拿不到世界、不能失败、不能等待。取实体返回消费式句柄，唯一出路是 `release()`；漏释放由状态机在 debug 下断言抓住。
+- `Drop` 只回收内存 + debug 断言；生产构建最多记日志，不做世界操作。封装只在实体仓库边界一层。
+- **不允许失败**：模块 release 只记错误、不 panic；外部插件 release 走隔离层（catch 后继续）。整条链必然跑完，槽位落到 `Released`；不做分步收尾。
+- 级联：后序（先解链 → 释放子 → 释放父，父数据留到子释放完）、迭代（队列，不递归）、幂等（父子同帧进待删队列是常态）。
+- 死亡 phase 表是**顺序**，本协议是**机制**；两者都要 golden trace 才能改顺序。完整文本见 Plan §2.5。
+
 ## 4. 「可用 API」如何被发现
 
 分清两层（v1 混淆点）：
@@ -229,13 +259,13 @@ External 的 construction/update 与 builtin 的 miner 安装/每帧逻辑在调
 | 阶段 | 内容 |
 |------|------|
 | **M0** | 定 Registrar API + LifecycleCaps(construction, update) + CallTable 骨架；现有 `on_construct` 迁到 `lifecycle.construction` |
-| **M1** | 去掉 `external_entries` 手写列表 → inventory / 唯一入口汇聚 |
+| **M1** | ✅ 已落地：删除 `external_entries` 匿名 fn 表，改 `register_packs` 单一汇聚入口；Ares / `phobos_attach_effect` / `shield` 三个 pack 都在所有构建里声明自己的行（`shield` 无 `phobos` 时是探针恒 false、无 SDK 声明的空行，索引与存档 bit 跨构建一致） |
 | **M2** | ✅ 已落地：`provide` 具名能力 + `list`；试点 `miner.status`（`Callee::Query`） |
-| **M3** | Update 批进 master_frame（空实现也可先占位） |
-| **M4** | Manager 契约文档化（无状态、状态在 store、`ManagerTable` 不存 `dyn Any`）；MinerStore 升格为正式 Manager |
+| **M3** | ✅ 占位落地：`LifecycleTable.update` 每模块一行 `UpdateSlot { module, name, hook: Option<UpdateHook> }`，`run_update` 跳过未认领行；批移到 `commit_native_frame` 之前、pending-delete 之前 |
+| **M4** | Manager 契约文档化（无状态、状态在 store、`ManagerTable` 不存 `dyn Any`）；MinerStore 升格为正式 Manager；池布局与释放协议按 §3.1–§3.3，释放不允许失败 |
 | **M5** | （可选）dylib 目录加载同一 `vera_module_register` |
 
-当前进度（2026-11-28，M2 落地后）：
+当前进度（2026-11-28，M1 + M2 + M3 占位落地后）：
 
 ```mermaid
 flowchart TD
@@ -247,7 +277,7 @@ flowchart TD
         CLAIMS --> MERGE["merge_claims → Result"]
     end
     subgraph tables["SdkTables（启动合并一次）"]
-        LC["LifecycleTable<br/>construction: 3 条（Ares / Phobos attach_effect / Phobos shield）<br/>update: 0 条"]
+        LC["LifecycleTable<br/>construction: 3 条（Ares / attach_effect / shield，每个构建都登记）<br/>update: 23 行占位（每模块一行，全部未认领）"]
         CT["CallTable<br/>miner.status（Callee::Query）"]
     end
     MERGE --> LC
@@ -256,13 +286,13 @@ flowchart TD
     Q --> QF["fn(QueryCtx) -> CallResult<br/>QueryCtx = 只读 StoreSet + CallArgs"]
     QF --> RV["ReflectValue（只读；Any 只在 reflection.rs）"]
     RV --> API["Simulation::miner_status → app telemetry_capture"]
-    LC --> FRAME["master_frame：run_update（0 hook，M3 占位）<br/>world_spawn：run_construction（17 原生 phase 之后）"]
+    LC --> FRAME["master_frame：run_update（23 行占位、0 认领；commit 之前）<br/>world_spawn：run_construction（17 原生 phase 之后）"]
     style CT fill:#cfe8cf
     style RV fill:#cfe8cf
     style FRAME fill:#f6e3b4
 ```
 
-M1 未做：`external_entries()` 仍是手写列表（Ares + 两项 `cfg(feature = "phobos")`；后者另涉 AGENTS.md「游戏行为不得放在 build feature 后」）。M4 未做：`ManagerTable` / `dyn Any` 已删除，待用 `reflection` 重建，并以 `MinerStore` 为第一个无状态管理器。
+M1 已落地：catalog 的 pack 集合只剩 `register_packs` 一处，三个 pack 都声明自己的模块行——`phobos_attach_effect` 无条件声明（探针在无 `phobos` 时恒 false），`shield` 的实现随 `phobos` 编译、无该特性时声明空行（探针恒 false、无 SDK claim），所以模块索引与存档 bit 不随构建漂移；是否 live 只由游戏数据（`Shield.*` / `AttachEffect.AttachTypes`）决定。pack 本身是编译进二进制的 Rust 模块，所以「集合」由编译期决定；M5 的 dylib/工件加载才会让列表变成运行期自报。M4 未做：`ManagerTable` / `dyn Any` 已删除，待用 `reflection` 重建，并以 `MinerStore` 为第一个无状态管理器。
 
 ## 8. 明确拒绝
 
@@ -296,4 +326,7 @@ M1 未做：`external_entries()` 仍是手写列表（Ares + 两项 `cfg(feature
 | 2026-11-28 | §4.3：两段式——冷路径宣称发现；热路径 Any/TypeId 薄路由 Manager；支撑闭源包与模块拆分解耦 |
 | 2026-11-28 | 冷路径复用 INI `[external_module]`；明确不需要 JIT；Any 性能：一次 downcast 后直调 |
 | 2026-11-28 | **v3 定案**：callee = 名字 + 纯函数指针，取消 Any/downcast；管理器无状态、状态在 store；死亡改为引擎 phase 表（无 `on_uninit`）；Ares 暂留 builtin；external 由 INI 定序并进 digest/manifest；调度 module-major |
+| 2026-11-28 | **v4 定案（§3.1–§3.3）**：一个模块一个池（否决一实体一簇）；从属实体是关系不是新种类（附庸 vs 从属、四条升级门槛、编号确定性）；释放自实现且不允许失败（状态机 + 消费式句柄、`Drop` 只回收内存、级联后序/迭代/幂等）；builtin 阶段名显式化 + external `Update.After`/`Priority` 插入，链进 digest |
+| 2026-11-28 | **M1 落地**：`external_entries()` 手写 fn 表删除，改 `register_packs` 单一汇聚；Ares / `phobos_attach_effect` / `shield` 在所有构建里同样 `declare_external_sdk`，注册面无 `cfg(feature = "phobos")`（构建分支只留在探针与 `on_construct` 内部）；模块是否 live 只由游戏数据决定 |
 | 2026-11-28 | **M2 落地**：`sdk/` 目录（`mod`/只读 `reflection`/`store_set`）；`Callee::Query(QueryFn)` 单变体 + `QueryCtx{stores,args}` + `CallResult{Ok\|Value\|UnknownName\|Declined}`；注册错误走 `Result`；试点 `miner.status` 直达 `Simulation::miner_status` |
+| 2026-11-28 | **M3 占位落地**：`LifecycleTable.update` 每模块一行 `UpdateSlot`（`hook: Option<UpdateHook>`）；`run_update` 只跑已认领行；批位置由 pending-delete 之后移到 `commit_native_frame` 之前；`sdk_tests` 9 项通过 |
