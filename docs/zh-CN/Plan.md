@@ -596,7 +596,7 @@ Harvest 路径: 系统扫 store（或经 entity bit 过滤）——不再 as_mut
 
 **调度主权（定案：module-major）：** 根管理器按系统表序批跑各模块 update，而不是沿对象逐个走完所有模块。代价写明：与 gamemd 的 entity-major 逐对象顺序不再等价，「逐帧等价」作废为验收手段，改用**同 tick 效果 + 状态哈希**与 golden 场景；任何顺序差异在 PR 里记录以便对照 playtest。
 
-**模块身份是对局契约：** builtin 是固定编号的闭集（Ares 特殊，暂留 builtin）；external 是可追加表，编号由 INI 清单定序（启动时一次定死）。因此模块清单必须进 `multiplayer_rules_digest` 与 rules parts（缺模块拒开局并点名）、存档带 manifest（重载缺模块时明确报错），不得让同一条 INI 在两台机器上给出不同编号。
+**模块身份是对局契约（细则见 §2.5.5）：** builtin 是固定编号的闭集（`#[repr(u8)]` 判别值；Ares 特殊，暂留 builtin）；external 是可追加表，编号 = `BUILTIN_COUNT + 规范序`（按 entry 名排序，不看 INI 书写序），启动时一次定死。因此模块清单与编号必须进 `multiplayer_rules_digest` 与 rules parts（缺模块拒开局并点名）、存档只存清单（重载缺模块时明确报错），不得让同一条 INI 在两台机器上给出不同编号。
 
 **跨模块请求：** 不做同帧重入调用（`&mut` 会撞同一 store）。模块声明依赖边，根管理器按拓扑序批跑；v1 的 CallTable 只登记名字与函数指针，不实现路由调用方。
 
@@ -671,13 +671,24 @@ Update.After=BombList        ; 插在某个 builtin 阶段之后
 Update.Priority=100          ; 同一锚点内的排序，小的先
 ```
 
-  规则：先按锚点插进 builtin 链，锚点内按 priority，priority 相同按注册序（注册序 = INI 出现序，启动时定死）。没有 `Update.After` 的外部模块默认排在所有 builtin 之后。
+  规则：先按锚点插进 builtin 链，锚点内按 priority，priority 相同按注册序（注册序 = INI 出现序，启动时定死；这决定的是**更新顺序**，模块编号另见 §2.5.5 的规范序）。没有 `Update.After` 的外部模块默认排在所有 builtin 之后。
 - **启动时构造一条有序回调链**：每项 = {阶段名, 模块, 函数指针, 该模块的实体池}。帧内只走这条链，不再在驱动里点名任何模块。
 - **每个模块只遍历装了自己的实体**（走位图/稠密侧表），不是「遍历全实体再问有没有这个模块」。
 - 这条链进 `multiplayer_rules_digest`（顺序不同 = 结果不同）；存档只存模块清单，不存链——链在启动时按同一份 INI 重建。
 - **跨模块依赖**仍走声明边 + 根管理器拓扑序（§2.4.2），不重入对方 update：同一 store 的 `&mut` 会撞。
 
-#### 2.5.5 这套定案还缺什么（写在前面，别当已完成）
+#### 2.5.5 模块身份与位宽：编号 = 位图位号（2026-11-28 定案）
+
+一句话：**编号 = 位图位号 = 表下标**，一处定义、三处共用。编号只表达身份，不表达顺序。
+
+- **builtin 就是 `#[repr(u8)]` 的 enum 判别值**：`Miner = 0`、`Capture = 1` … 字面量写死，只能追加；禁止插队，禁止复用已删除的编号。今天 `ModuleIndex` 由 `BuiltinModules` 结构体字面量的书写顺序生成（`entity_layout::ModuleRegistry::register` 按调用序分配），中间插一行后面全体平移、老存档立刻错位——这是要消掉的第一处。
+- **external 用规范序，不用 INI 书写序**：`index = BUILTIN_COUNT + rank(entry 规范名)`。INI 只声明「装了哪些」，不决定编号。理由是联机：同一份 INI 换个书写顺序就换编号 → 位图不同 → `state_hash` 不同 → 直接判不同步。**编号与更新顺序解耦**：更新顺序仍由 §2.5.4 的 `Update.After` / `Priority` / 注册序表达，两者互不影响。
+- **位宽就是契约**：`ModuleBits(u64)` ⇒ 上限 64（今天 23 = 20 builtin + 3 pack，modder 剩 41）。超限在开局拒绝，不截断、不静默丢弃。扩宽成 `u128` 或 `[u64; 2]` 时存档不迁移，因为存档只存清单（下一条）。
+- **存档与 manifest 存清单，不存位图**：存有序 entry 名清单 + 清单哈希；读档按同一套规则重建位图。缺 entry 拒开局并点名，**禁止「按位补 0」**——补 0 等于悄悄换了一套规则。
+- **一致性闸门**：位 1 行 0 合法（声明了、本局没装）；位 0 行 1 **禁止**，store 有行必须有位，debug 下每次写与每帧各查一次。这是抓住「运行期偷偷挂模块」的唯一闸门——今天 `miner_system.rs:199` 与 `:668` 就在运行期写 `entity.miner = Some(...)`。
+- 后果：编号与清单进 `multiplayer_rules_digest` 与 rules parts；外部模块增删或改序都改变 digest，老客户端被拒开局并说明差异。
+
+#### 2.5.6 这套定案还缺什么（写在前面，别当已完成）
 
 1. **builtin 阶段名清单**：20 个更新阶段的名字与「哪个模块接管哪一段」的映射表还没冻结。没有它，external 的 `Update.After` 只能锚在函数名上，改一次内核就废一批 mod。
 2. **从属实体的上限与溢出**：一个父最多几个子、池满怎么办（拒绝还是扩容），未定。20 万子实体不是不可能。
@@ -789,4 +800,5 @@ Update.Priority=100          ; 同一锚点内的排序，小的先
 | 2026-11-28 | **M1 落地**：删 `external_entries()` 手写 fn 表 → `register_packs` 单一汇聚入口；Ares / `phobos_attach_effect` / `shield` 三个 pack 在所有构建里都声明自己的行（`shield` 无 `phobos` 时为探针恒 false 的空行），构建分支只在 pack 自己的文件里；模块是否 live 只由游戏数据决定；新增回归测试 `every_linked_pack_is_declared_in_every_build`（无 phobos 时该测试在旧代码上失败） |
 | 2026-11-28 | **M2 落地**：`sim/sdk/` 目录化（`mod` + 只读 `reflection` + `store_set`）；`CallEntry = 名字 + 函数指针`，`CallArgs { entity }`；注册错误全走 `Result`；试点 `miner.status`（`Simulation::miner_status` 供 app 取数）；删 `ManagerTable`/`ManagerPayload`/`CallAbi`/`MinerManagerHandle`；`sim::sdk_tests` 6 项通过 |
 | 2026-11-28 | **M3 占位落地**：`LifecycleTable.update` 改为每模块一行 `UpdateSlot { module, name, hook: Option<UpdateHook> }`（23 行，按 catalog 序）；`run_update` 跳过未认领行；批移到 `commit_native_frame` 之前、pending-delete 之前；`sdk_tests` 新增 2 项（9 项通过） |
+| 2026-11-28 | **模块身份定案（§2.5.5）**：编号 = 位图位号 = 表下标；builtin 用 `#[repr(u8)]` 判别值（只能追加、不复用）；external = `BUILTIN_COUNT + 规范序`（INI 只声明集合，编号与更新顺序解耦）；位宽 `u64` 上限 64、超限拒开局；存档只存 entry 清单 + 哈希，缺模块拒开局、禁止按位补 0；位 1 行 0 合法、位 0 行 1 禁止 |
 | 2026-11-28 | **设计定案（§2.5）**：一个模块一个池（否决「一实体一簇」）；从属实体是关系不是新种类（附庸 vs 从属，四条升级门槛，编号必须确定）；释放自实现且不允许失败（状态机 + 消费式句柄，`Drop` 只回收内存 + debug 断言，级联后序/迭代/幂等）；builtin 按原版阶段显式化、external 用 `Update.After`/`Priority` 插入并进 digest |

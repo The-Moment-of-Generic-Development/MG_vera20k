@@ -99,7 +99,7 @@ ManagerTable     name → store 访问 + 查询/命令 fn   // 状态查询入�
 | 无状态、纯函数 | 可以没有 store；也可以不 `provide` 任何具名 API |
 | 管理器对象 | **不存在**。`ManagerTable` 存「名字 + store 访问 + 查询/命令函数指针」，不存 `Box<dyn Any>` |
 | 引擎公开的查询面 | 后期 Manager 查询 API（Plan 中的表/系统）；v1 优先把 function API 的注册做对 |
-| 身份 | builtin 固定编号（Ares 暂留 builtin）；external 由 INI 清单定序，进 digest 与存档 manifest |
+| 身份 | builtin 固定编号（`#[repr(u8)]` 判别值；Ares 暂留 builtin）；external = `BUILTIN_COUNT + 规范序`，见 §3.4；进 digest 与存档 manifest |
 
 将来若真要异构、有状态的管理器对象，正确做法是在注册点（`T` 已知）把它包成不透明函数指针，让类型恢复只发生在冷路径一次——而不是让热路径每次 downcast。
 
@@ -132,6 +132,15 @@ RA2 的大量「附加」（附着效果、子机、奴隶、乘客、炮塔）�
 - **不允许失败**：模块 release 只记错误、不 panic；外部插件 release 走隔离层（catch 后继续）。整条链必然跑完，槽位落到 `Released`；不做分步收尾。
 - 级联：后序（先解链 → 释放子 → 释放父，父数据留到子释放完）、迭代（队列，不递归）、幂等（父子同帧进待删队列是常态）。
 - 死亡 phase 表是**顺序**，本协议是**机制**；两者都要 golden trace 才能改顺序。完整文本见 Plan §2.5。
+### 3.4 模块编号与位宽（定案）
+
+**编号 = 位图位号 = 表下标**，一处定义、三处共用；编号只表达身份，不表达顺序。
+
+- builtin：`#[repr(u8)]` enum 判别值 + 显式字面量，只能追加；禁止插队，禁止复用已删除的编号。
+- external：`index = BUILTIN_COUNT + rank(entry 规范名)`；INI 只声明集合，书写顺序不影响编号——否则同一份 INI 换个顺序就换 `state_hash`。编号与更新顺序（§2.5.4 的 `Update.After`/`Priority`）解耦。
+- 位宽：`ModuleBits(u64)` ⇒ 上限 64；超限开局拒绝，不截断。扩宽（`u128` / `[u64; 2]`）时存档不迁移。
+- 存档/manifest 只存有序 entry 清单 + 哈希，位图读档重建；缺 entry 拒开局并点名，不按位补 0。
+- 闸门：位 1 行 0 合法（声明了、本局没装）；位 0 行 1 禁止（store 有行必须有位）。
 
 ## 4. 「可用 API」如何被发现
 
@@ -329,4 +338,5 @@ M1 已落地：catalog 的 pack 集合只剩 `register_packs` 一处，三个 pa
 | 2026-11-28 | **v4 定案（§3.1–§3.3）**：一个模块一个池（否决一实体一簇）；从属实体是关系不是新种类（附庸 vs 从属、四条升级门槛、编号确定性）；释放自实现且不允许失败（状态机 + 消费式句柄、`Drop` 只回收内存、级联后序/迭代/幂等）；builtin 阶段名显式化 + external `Update.After`/`Priority` 插入，链进 digest |
 | 2026-11-28 | **M1 落地**：`external_entries()` 手写 fn 表删除，改 `register_packs` 单一汇聚；Ares / `phobos_attach_effect` / `shield` 在所有构建里同样 `declare_external_sdk`，注册面无 `cfg(feature = "phobos")`（构建分支只留在探针与 `on_construct` 内部）；模块是否 live 只由游戏数据决定 |
 | 2026-11-28 | **M2 落地**：`sdk/` 目录（`mod`/只读 `reflection`/`store_set`）；`Callee::Query(QueryFn)` 单变体 + `QueryCtx{stores,args}` + `CallResult{Ok\|Value\|UnknownName\|Declined}`；注册错误走 `Result`；试点 `miner.status` 直达 `Simulation::miner_status` |
+| 2026-11-28 | **v5 定案（§3.4）**：编号 = 位图位号 = 表下标；builtin `#[repr(u8)]` 判别值；external = `BUILTIN_COUNT + 规范序`（与更新顺序解耦）；位宽 `u64` 上限 64；存档只存 entry 清单 + 哈希，禁止按位补 0；位 1 行 0 合法、位 0 行 1 禁止 |
 | 2026-11-28 | **M3 占位落地**：`LifecycleTable.update` 每模块一行 `UpdateSlot`（`hook: Option<UpdateHook>`）；`run_update` 只跑已认领行；批位置由 pending-delete 之后移到 `commit_native_frame` 之前；`sdk_tests` 9 项通过 |
