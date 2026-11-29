@@ -882,7 +882,7 @@ fn replay_category_history(
                 let map: Vec<u64> = serde_json::from_value(step["map_order"].clone()).unwrap();
                 for actor in &history.inputs.actors {
                     if !map.contains(&actor.id) {
-                        sim.entities_mut_for_test().remove(actor.id);
+                        sim.entities_mut_for_test().remove_for_test(actor.id);
                     }
                 }
             }
@@ -1128,7 +1128,7 @@ fn combatant_native_cleanup_boundaries_reconcile_without_resetting_map_scope() {
                 serde_json::from_value(cleanup["map_order"].clone()).unwrap();
             for actor in &history.inputs.actors {
                 if !native_map.contains(&actor.id) {
-                    sim.entities_mut_for_test().remove(actor.id);
+                    sim.entities_mut_for_test().remove_for_test(actor.id);
                     continue;
                 }
                 let boundary = &cleanup["actor_state"][actor.id.to_string()];

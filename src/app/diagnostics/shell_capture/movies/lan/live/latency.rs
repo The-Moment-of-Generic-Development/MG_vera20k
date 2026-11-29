@@ -742,7 +742,11 @@ impl LatencyCapture {
             .context("latency simulation")?
             .simulation;
         let entity = sim.entities().get(actor).context("latency actor")?;
-        let pose = crate::app::presentation::render_pose::RenderPose::read(entity, frame);
+        let pose = crate::app::presentation::render_pose::RenderPose::read(
+            entity,
+            sim.substrate().voxel_recoil_pose(actor),
+            frame,
+        );
         log::info!(
             "Latency action issued: kind={kind} actor={actor} issue_unix_us={} frame={frame}",
             at.unix_us

@@ -657,13 +657,8 @@ pub(super) fn techno_common_steps(
     allied_target_drop_step(sim, id, rules);
     illegal_target_drop_step(sim, id, rules);
     // Asked again: the steps since may have written the unit.
-    if !sim.quiet(id)
-        && let Some(entity) = sim
-            .substrate
-            .entities
-            .get_mut_if(id, GameEntity::voxel_recoil_moves)
-    {
-        entity.update_voxel_recoil(); // Techno6FA4D1, before ChargeTurret.
+    if !sim.quiet(id) && sim.substrate.voxel_recoil_moves(id) {
+        sim.substrate.update_voxel_recoil(id); // Techno6FA4D1, before ChargeTurret.
     }
     charge_turret_step(&sim.interner, &sim.session, &mut sim.substrate, id, rules);
     //Techno6FA5BE..6FA5D6, before Mission AI: every Techno finishes its own

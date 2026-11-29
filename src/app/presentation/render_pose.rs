@@ -62,7 +62,7 @@ fn fly_bank_direction(
 }
 
 impl RenderPose {
-    pub(crate) fn read(entity: &GameEntity, frame: u32) -> Self {
+    pub(crate) fn read(entity: &GameEntity, recoil: ([f32; 2], bool), frame: u32) -> Self {
         let (x, y) = crate::render::locomotor_visual::screen_position(entity);
         let body = body_draw_facing(entity, frame);
         Self {
@@ -80,7 +80,7 @@ impl RenderPose {
                 .and_then(|l| l.rocket_runtime())
                 .map_or(0., |r| r.draw_pitch()),
             visual_lift: f32::from(entity.ion_blast_lift_pixels()),
-            recoil: entity.voxel_recoil(),
+            recoil,
             slope: crate::sim::movement::slope_transition::state_for_entity(entity)
                 .map(|s| s.render_phase(frame.wrapping_sub(1))),
             turret: entity

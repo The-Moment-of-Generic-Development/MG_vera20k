@@ -607,7 +607,11 @@ impl Seen {
 
 impl ObjectRecord {
     fn capture(entity: &GameEntity, at: &Capture<'_>) -> Self {
-        let pose = RenderPose::read(entity, at.binary_frame);
+        let pose = RenderPose::read(
+            entity,
+            at.sim.substrate().voxel_recoil_pose(entity.stable_id()),
+            at.binary_frame,
+        );
         let answers = Answers::of(entity);
         // `object_location` on the live map, which placing, the HUD and the
         // radar all read.
@@ -845,7 +849,7 @@ impl ObjectRecord {
         self.answers.emp_remaining
     }
 
-    /// `GameEntity::voxel_recoil`, which the pose holds.
+    /// The recoil row's pose, which the pose captured.
     pub(crate) fn voxel_recoil(&self) -> ([f32; 2], bool) {
         self.pose.recoil
     }

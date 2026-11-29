@@ -137,6 +137,7 @@ impl Simulation {
             rules,
             ComponentOrigin::Runtime,
             &mut self.substrate.miner_store,
+            &mut self.substrate.module_rows,
             &assembly,
         );
         // The Ares runtime tail (academy 10020750, InitialPayload marker
@@ -161,6 +162,7 @@ impl Simulation {
         rules: &RuleSet,
         origin: ComponentOrigin,
         miner_store: &mut crate::sim::miner::MinerStore,
+        module_rows: &mut crate::sim::module_rows::ModuleRows,
         assembly: &crate::sim::module_assembly::ModuleAssembly,
     ) {
         let mut ctx = super::install_ctx::InstallCtx {
@@ -172,6 +174,7 @@ impl Simulation {
             rules,
             origin,
             miner_store,
+            module_rows,
         };
         for phase in super::construction_phases::INSTALL_PHASES {
             phase(&mut ctx);

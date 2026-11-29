@@ -804,6 +804,9 @@ impl Simulation {
                     self.substrate.miner_store.get(stable_id).is_none(),
                     "miner row {stable_id} outlived its release hook"
                 );
+                // The module table's rows are the entity's; none may name an
+                // id the store no longer holds (§2.5.5).
+                self.substrate.forget_module_rows(stable_id);
                 if entity
                     .as_ref()
                     .is_some_and(|entity| entity.category() == EntityCategory::Structure)

@@ -621,7 +621,7 @@ fn builtin_probe(module: BuiltinModule) -> AttachedFn {
         BuiltinModule::Cloak => |e| e.cloak.is_some(),
         BuiltinModule::Slave => |e| e.slave_manager.is_some(),
         BuiltinModule::Bomb => |e| e.bomb.is_some(),
-        BuiltinModule::VoxelRecoil => |e| e.voxel_recoil.is_some(),
+        BuiltinModule::VoxelRecoil => |e| e.modules.contains(BuiltinModule::VoxelRecoil.index()),
         BuiltinModule::Infantry => |e| e.infantry.is_some(),
         BuiltinModule::Building => |e| e.building.building_body.is_some(),
         BuiltinModule::BuildingArt => |e| e.building_art.is_stored(),
@@ -685,7 +685,7 @@ pub(crate) fn sync_bits(entity: &GameEntity, catalog: &ModuleCatalog) -> ModuleB
 /// store row without its bit is refused by [debug_check_module_rows].
 ///
 /// Ported type gates: `miner`, `locomotor`, `infantry`, `building`, `ammo`,
-/// `voxel_recoil`, `disguise`, `spawn`, `slave` and `bomb` ([type_declared]).
+/// `disguise`, `spawn`, `slave` and `bomb` ([type_declared]).
 /// The remaining ten still take their bit from the install probe above until each
 /// one's type gate is ported; that gap is recorded in Plan §2.5.5.
 pub(crate) fn declared_bits(
@@ -802,8 +802,8 @@ fn type_declared(
 ///
 /// Every module whose payload moved to the module table (§2.5.1) is checked
 /// here too: a row must belong to a live entity that carries its bit. Today
-/// that is `behind_anim` (E30) and `ares_super` (E31); the check grows with
-/// each moved module.
+/// that is `behind_anim` (E30), `ares_super` (E31) and `voxel_recoil` (E32);
+/// the check grows with each moved module.
 #[cfg(debug_assertions)]
 pub(crate) fn debug_check_module_rows(
     entities: &crate::sim::entity_store::EntityStore,
@@ -853,6 +853,18 @@ pub(crate) fn debug_check_module_rows(
         assert!(
             entity.modules.contains(ares_super),
             "entity {id} carries an attached super row but no Ares super module bit (§2.5.5: bit 0, row 1 is forbidden)"
+        );
+    }
+    let recoil = BuiltinModule::VoxelRecoil.index();
+    for id in module_rows.voxel_recoil.ids() {
+        let entity = entities.get(id).unwrap_or_else(|| {
+            panic!(
+                "recoil row for entity {id} outlives its entity (§2.5.5: a row belongs to a live entity)"
+            )
+        });
+        assert!(
+            entity.modules.contains(recoil),
+            "entity {id} carries a recoil row but no recoil module bit (§2.5.5: bit 0, row 1 is forbidden)"
         );
     }
 }

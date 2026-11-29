@@ -1116,7 +1116,7 @@ fn building_group_badges_follow_registered_slots_visibility_and_removal() {
     assert!(labels(&sim, &groups, current_house, None, true).is_empty());
 
     groups[1] = vec![27];
-    sim.entities_mut_for_test().remove(27);
+    sim.entities_mut_for_test().remove_for_test(27);
     assert!(labels(&sim, &groups, current_house, None, true).is_empty());
 }
 
@@ -1340,7 +1340,7 @@ fn status_group_projection_follows_group_changes_and_removal() {
     assert!(no_group_overlay.is_empty());
 
     groups[0] = vec![17];
-    sim.entities_mut_for_test().remove(17);
+    sim.entities_mut_for_test().remove_for_test(17);
     assert!(
         crate::app::presentation::ui_overlays::control_group_status_labels(
             &sim,

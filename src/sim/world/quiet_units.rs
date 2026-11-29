@@ -69,6 +69,7 @@ impl Simulation {
                         rules.ares(),
                         miner_harvesting,
                         self.substrate.behind_anim(id).is_some(),
+                        self.substrate.voxel_recoil_moves(id),
                     )
                 })
         });
@@ -108,6 +109,7 @@ impl Simulation {
                 rules.ares(),
                 miner_harvesting,
                 self.substrate.behind_anim(id).is_some(),
+                self.substrate.voxel_recoil_moves(id),
             ),
             "quiet unit {id} ({}) no longer rests on frame {frame}",
             self.interner.resolve(entity.type_ref())
@@ -130,6 +132,7 @@ pub(crate) fn rests(
     ares: bool,
     miner_harvesting: bool,
     behind_anim: bool,
+    recoil_moves: bool,
 ) -> bool {
     entity.category() == EntityCategory::Unit
         // The fire visit (`UnitClass::AI @ 0x007365E1`, `0x007365E8`): no
@@ -170,7 +173,7 @@ pub(crate) fn rests(
         // The promotion sample, rocking, recoil and the door clock.
         && !entity.veterancy.rank_changed()
         && !crate::sim::rocking::updates(entity)
-        && !entity.voxel_recoil_moves()
+        && !recoil_moves
         && entity.door_rests()
         // The Behind indicator off a hiding cell (a module table row).
         && !behind_anim

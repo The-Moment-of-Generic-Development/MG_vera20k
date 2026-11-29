@@ -30,7 +30,10 @@ pub(super) fn house_country_projection(ctx: &mut InstallCtx<'_>) {
     // array index (+0xB8), not its House registration index. Capture and
     // snapshot restoration retain this value; only construction runs here.
     if category == EntityCategory::Structure
-        && let Some(country) = ctx.houses.get(&ctx.ge.owner()).and_then(|house| house.country())
+        && let Some(country) = ctx
+            .houses
+            .get(&ctx.ge.owner())
+            .and_then(|house| house.country())
         && let Some(index) = ctx.rules.country_index(ctx.interner.resolve(country))
     {
         ctx.ge.initialize_building_loss_index(i32::from(index.0));
@@ -57,7 +60,10 @@ pub(super) fn facing_rot(ctx: &mut InstallCtx<'_>) {
     if let Some(obj) = ctx.obj {
         ctx.ge.set_body_facing_rot(obj.turret_rot);
     }
-    if let Some(obj) = ctx.obj.filter(|obj| GameEntity::type_has_secondary_facing(obj, category)) {
+    if let Some(obj) = ctx
+        .obj
+        .filter(|obj| GameEntity::type_has_secondary_facing(obj, category))
+    {
         let rot = obj.turret_rot;
         let mut secondary = crate::sim::movement::FacingClass::new(initial, rot);
         if category == EntityCategory::Aircraft {
@@ -98,7 +104,10 @@ pub(super) fn infantry_sub_cell(ctx: &mut InstallCtx<'_>) {
 /// SHP vehicles also need animation for walk/attack frame cycling.
 pub(super) fn shp_vehicle_animation(ctx: &mut InstallCtx<'_>) {
     if !ctx.ge.is_voxel()
-        && matches!(ctx.category(), EntityCategory::Unit | EntityCategory::Aircraft)
+        && matches!(
+            ctx.category(),
+            EntityCategory::Unit | EntityCategory::Aircraft
+        )
     {
         ctx.ge.animation = Some(Animation::new(SequenceKind::Stand));
     }
@@ -110,7 +119,8 @@ pub(super) fn locomotor(ctx: &mut InstallCtx<'_>) {
     let Some(obj) = ctx.obj else {
         return;
     };
-    ctx.ge.seldom
+    ctx.ge
+        .seldom
         .ai_sell_repair
         .construct(category == EntityCategory::Structure && ctx.rules.has_buildup(&obj.id));
     if should_construct_locomotor(category, obj) {
@@ -174,7 +184,8 @@ pub(super) fn structure_constructor_facts(ctx: &mut InstallCtx<'_>) {
     }
     // BuildingClass::Init_Managers, from the constructor (`0x0043BB29`):
     // no Buildup SHP clears the AI sale byte (`0x00442CBC`).
-    ctx.ge.bind_building_construction_control(ctx.rules.buildup_control(&obj.id));
+    ctx.ge
+        .bind_building_construction_control(ctx.rules.buildup_control(&obj.id));
     // (Ares' sale rate is the external `ares` module's construct hook.)
     if matches!(ctx.origin, ComponentOrigin::Authored { .. }) {
         ctx.ge.initialize_building_idle_body(ctx.frame() as i32);
@@ -194,7 +205,7 @@ pub(super) fn gunner_and_recoil(ctx: &mut InstallCtx<'_>) {
     if category == EntityCategory::Unit && obj.gunner {
         ctx.ge.set_gunner_weapon(0, obj, false);
     }
-    ctx.ge.initialize_voxel_recoil(obj.recoil);
+    ctx.install_voxel_recoil(obj.recoil);
 }
 
 /// InitialAmmo/Ammo initialization for the four techno categories.
@@ -205,7 +216,10 @@ pub(super) fn ammo(ctx: &mut InstallCtx<'_>) {
     // and decrements this count for ground Units (ammo module evidence).
     if matches!(
         ctx.category(),
-        EntityCategory::Unit | EntityCategory::Infantry | EntityCategory::Aircraft | EntityCategory::Structure
+        EntityCategory::Unit
+            | EntityCategory::Infantry
+            | EntityCategory::Aircraft
+            | EntityCategory::Structure
     ) {
         if let Some(obj) = ctx.obj {
             ctx.ge.initialize_ammo_from_type(obj);
@@ -269,12 +283,8 @@ pub(super) fn manager_descriptors(ctx: &mut InstallCtx<'_>) {
     ctx.ge.capture_manager =
         crate::sim::capture_manager::init_capture_manager(obj, ctx.rules).map(Box::new);
     ctx.ge.temporal = crate::sim::temporal::init_temporal(obj, ctx.rules);
-    ctx.ge.spawn_manager = crate::sim::spawn_manager::init_spawn_manager(
-        obj,
-        ctx.rules,
-        ctx.interner,
-        ctx.frame(),
-    );
+    ctx.ge.spawn_manager =
+        crate::sim::spawn_manager::init_spawn_manager(obj, ctx.rules, ctx.interner, ctx.frame());
 }
 
 /// 0x006F41FE..0x006F4271: a CanDisguise=/PermaDisguise= type (stock SPY)
@@ -302,7 +312,9 @@ pub(super) fn perma_disguise(ctx: &mut InstallCtx<'_>) {
         .map(|name| ctx.interner.intern(name));
         let owner = ctx.ge.owner();
         let frame = ctx.frame();
-        ctx.ge.disguise_mut(frame).wear_from_construction(worn, owner);
+        ctx.ge
+            .disguise_mut(frame)
+            .wear_from_construction(worn, owner);
     }
 }
 

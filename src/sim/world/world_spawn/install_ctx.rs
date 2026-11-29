@@ -12,6 +12,7 @@ use crate::sim::game_entity::GameEntity;
 use crate::sim::houses::Houses;
 use crate::sim::intern::StringInterner;
 use crate::sim::miner::MinerStore;
+use crate::sim::module_rows::ModuleRows;
 use crate::sim::scenario_session::ScenarioSession;
 
 /// Everything one construction phase or external construct hook needs.
@@ -28,6 +29,9 @@ pub(crate) struct InstallCtx<'a> {
     /// state mirror into it; the entity field remains the readers'
     /// authority until the store slice completes.
     pub(crate) miner_store: &'a mut MinerStore,
+    /// The module table's rows (E30+): a phase that installs a row-bearing
+    /// module writes it here, and the row records its own bit.
+    pub(crate) module_rows: &'a mut ModuleRows,
 }
 
 impl InstallCtx<'_> {
@@ -37,5 +41,11 @@ impl InstallCtx<'_> {
 
     pub(crate) fn frame(&self) -> u32 {
         self.session.binary_frame()
+    }
+
+    /// Installs a recoil row (or removes it for a disabled type) through the
+    /// module table's owner, which also records the module bit.
+    pub(crate) fn install_voxel_recoil(&mut self, config: crate::rules::recoil::RecoilConfig) {
+        crate::sim::module_rows::install_voxel_recoil_row(self.module_rows, self.ge, config);
     }
 }

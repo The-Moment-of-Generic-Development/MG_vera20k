@@ -78,6 +78,7 @@ fn country_and_spy_starting_veterancy_follow_original_class_gates() {
             &rules,
             construction::ComponentOrigin::Runtime,
             &mut sim.substrate.miner_store,
+            &mut sim.substrate.module_rows,
             &assembly,
         );
         assert_eq!(
@@ -208,6 +209,7 @@ fn ares_country_building_rank_matches_native_init_manager_hook() {
             &rules,
             construction::ComponentOrigin::Runtime,
             &mut sim.substrate.miner_store,
+            &mut sim.substrate.module_rows,
             &assembly,
         );
         assert_eq!(

@@ -187,8 +187,6 @@ pub struct GameEntity {
     /// Gattling stage, value and report latch (`TechnoClass+0x140`, `+0x144`, `+0x4B8`), owned; native notes: docs/zh-CN/game-entity-native-notes.md §gattling
     #[serde(default)]
     pub gattling: crate::sim::combat::gattling::GattlingState,
-    /// Optional presentation-only native recoil, owned by voxel_recoil.
-    voxel_recoil: Option<Box<voxel_recoil::VoxelRecoil>>,
     /// The state only a Building has, a [`BuildingPart`] kept out of line and only once; native notes: docs/zh-CN/game-entity-native-notes.md §building
     #[serde(default)]
     pub building: Sparse<BuildingPart>,
@@ -678,7 +676,6 @@ impl crate::util::sparse::SparseDefault for AresPart {
 mod construction_stage;
 mod gunner;
 mod simple_deploy;
-mod voxel_recoil;
 
 #[cfg(test)]
 #[test]
@@ -1858,7 +1855,6 @@ impl GameEntity {
             turret_rotation_latch: Default::default(),
             last_fire_frame: Default::default(),
             gattling: Default::default(),
-            voxel_recoil: None,
             building: {
                 let mut building = Sparse::<BuildingPart>::default();
                 if category == EntityCategory::Structure {

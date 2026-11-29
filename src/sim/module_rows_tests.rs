@@ -1,6 +1,9 @@
-//! Original FireAt/AI instructions establish expectations; no Rust goldens.
+//! Voxel recoil: the original FireAt/AI instructions establish expectations;
+//! no Rust goldens. The row/bit half goes through the production owners.
 use super::*;
 use crate::rules::ini_parser::IniSection;
+use crate::sim::entity_layout::BuiltinModule;
+use crate::sim::game_entity::GameEntity;
 use serde_json::Value;
 
 fn corpus() -> &'static Value {
@@ -78,28 +81,33 @@ fn recoil_original_histories_cover_fire_hold_recovery_and_refire() {
     let native = corpus();
     for row in native["histories"].as_array().unwrap() {
         let name = row["name"].as_str().unwrap();
-        let mut entity = GameEntity::test_default(1, name, "French", 10, 10);
-        entity.initialize_voxel_recoil(config(&native, name));
-        entity.fire_voxel_recoil(true);
+        let config = config(&native, name);
+        let mut recoil = config.enabled().then(|| VoxelRecoil::new(config));
+        if let Some(recoil) = recoil.as_mut() {
+            recoil.fire(true);
+        }
         for (frame, expected) in row["frames"].as_array().unwrap().iter().enumerate() {
-            if frame > 0 {
-                entity.update_voxel_recoil();
+            if frame > 0
+                && let Some(recoil) = recoil.as_mut()
+            {
+                recoil.update();
                 if row["refires"]
                     .as_array()
                     .unwrap()
                     .iter()
                     .any(|v| v.as_u64() == Some(frame as u64))
                 {
-                    entity.fire_voxel_recoil(true);
+                    recoil.fire(true);
                 }
             }
-            if let Some(recoil) = &entity.voxel_recoil {
+            if let Some(recoil) = recoil.as_ref() {
                 for (part, expected) in recoil.parts.iter().zip(expected.as_array().unwrap()) {
                     assert_part(part, expected, &format!("{name} update{frame}"));
                 }
             } else {
+                // A disabled type installs no row at all, so there is no
+                // state to advance and no drawing input to read.
                 assert!(!row["config"]["enabled"].as_bool().unwrap());
-                assert_eq!(entity.voxel_recoil(), ([0.0; 2], false));
             }
         }
     }
@@ -118,22 +126,77 @@ fn recoil_original_fireat_gates() {
                 "no"
             },
         );
-        let mut entity = GameEntity::test_default(1, "T", "French", 10, 10);
         let mut config = RecoilConfig::default();
         config.apply_pass(&section);
-        entity.initialize_voxel_recoil(config);
-        entity.fire_voxel_recoil(row["has_turret"].as_bool().unwrap());
+        let mut recoil = config.enabled().then(|| VoxelRecoil::new(config));
+        if let Some(recoil) = recoil.as_mut() {
+            recoil.fire(row["has_turret"].as_bool().unwrap());
+        }
         for phase in ["armed", "tick"] {
-            if phase == "tick" {
-                entity.update_voxel_recoil();
+            if phase == "tick"
+                && let Some(recoil) = recoil.as_mut()
+            {
+                recoil.update();
             }
-            if let Some(recoil) = &entity.voxel_recoil {
+            if let Some(recoil) = recoil.as_ref() {
                 for (part, expected) in recoil.parts.iter().zip(row[phase].as_array().unwrap()) {
                     assert_part(part, expected, phase);
                 }
             } else {
-                assert_eq!(entity.voxel_recoil(), ([0.0; 2], false));
+                assert!(!row["enabled"].as_bool().unwrap());
             }
         }
     }
+}
+
+/// §2.5.5 + E32: the recoil row and its bit are one installation, and the row
+/// leaves the table with its entity.
+#[test]
+fn a_recoil_row_carries_its_bit_and_leaves_with_its_entity() {
+    let mut sim = crate::sim::world::Simulation::new();
+    sim.substrate
+        .entities
+        .insert(GameEntity::test_default(7, "MTNK", "Americans", 10, 10));
+    sim.substrate
+        .entities
+        .insert(GameEntity::test_default(8, "E1", "Americans", 11, 10));
+    let index = BuiltinModule::VoxelRecoil.index();
+    let enabled = config(corpus(), "control-3");
+    sim.substrate.install_voxel_recoil(7, enabled);
+    assert!(sim.substrate.voxel_recoil(7).is_some());
+    assert!(
+        sim.substrate
+            .entities
+            .get(7)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    sim.substrate.fire_voxel_recoil(7, true);
+    sim.substrate.update_voxel_recoil(7);
+    // A type without TurretRecoil carries neither row nor bit.
+    let mut disabled = IniSection::new("E1".into());
+    disabled.set("TurretRecoil", "no");
+    let mut config = RecoilConfig::default();
+    config.apply_pass(&disabled);
+    sim.substrate.install_voxel_recoil(8, config);
+    assert!(sim.substrate.voxel_recoil(8).is_none());
+    assert!(
+        !sim.substrate
+            .entities
+            .get(8)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    crate::sim::external_modules::debug_check_module_rows(
+        &sim.substrate.entities,
+        &crate::sim::miner::MinerStore::default(),
+        &sim.substrate.module_rows,
+        crate::sim::external_modules::table(),
+    );
+    // The row is presentation state and does not outlive its entity.
+    sim.substrate.entities.remove(7);
+    sim.substrate.forget_module_rows(7);
+    assert!(sim.substrate.voxel_recoil(7).is_none());
 }

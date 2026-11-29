@@ -566,9 +566,7 @@ fn emp_shot(sim: &mut Simulation, rules: &RuleSet, id: u64, cell: (u16, u16)) ->
         return park(sim, id, rules);
     };
     admit_fired_bullet(sim, rules, weapon, bullet_id, bullet);
-    if let Some(entity) = sim.substrate.entities.get_mut(id) {
-        entity.fire_voxel_recoil(object.has_turret);
-    }
+    sim.substrate.fire_voxel_recoil(id, object.has_turret);
     // Native divides by a zero Report count; Ares hook 44D4CA (10014130)
     // skips the sound then.
     let count = weapon.report_count();

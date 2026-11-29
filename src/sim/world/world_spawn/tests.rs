@@ -600,6 +600,7 @@ fn building_contact_constructor_matches_original_slots_before_hello() {
             &rules,
             construction::ComponentOrigin::Runtime,
             &mut sim.substrate.miner_store,
+            &mut sim.substrate.module_rows,
             &assembly,
         );
         check(&entity);

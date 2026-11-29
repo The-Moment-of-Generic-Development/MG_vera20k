@@ -166,6 +166,8 @@ impl TacticalCaptureSession {
                             })
                         })
                         .collect();
+                    let (recoil, recoil_active) =
+                        sim.substrate().voxel_recoil_pose(entity.stable_id());
                     Some(json!({"body_state": entity.building_body_state(),
                     "queued_body_state": entity.queued_building_body_state(),
                     "construction_control": entity.building_construction_control(),
@@ -177,8 +179,8 @@ impl TacticalCaptureSession {
                         "facing": entity.body_facing_current(sim.session().binary_frame()),
                         "elevation": entity.barrel_elevation().current(sim.session().binary_frame()),
                         "hva_counter": entity.turret_anim_frame.frame(),
-                        "recoil": entity.voxel_recoil().0,
-                        "recoil_active": entity.voxel_recoil().1
+                        "recoil": recoil,
+                        "recoil_active": recoil_active
                     }}))
                 } else {
                     None
@@ -188,11 +190,11 @@ impl TacticalCaptureSession {
                     .miner_store()
                     .get(entity.stable_id())
                     .map(|miner| {
-                    json!({"cargo_bales": miner.cargo().len(),
+                        json!({"cargo_bales": miner.cargo().len(),
                         "capacity_bales": miner.capacity_bales(),
                         "unload_active": miner.unload_active(),
                         "harvesting": miner.harvesting()})
-                });
+                    });
                 // Preserve contact slot positions, including null holes. Reads
                 // of the contact/tether owners never send a radio query.
                 let contacts: Vec<_> = (0..entity.seldom.radio_contacts.capacity())

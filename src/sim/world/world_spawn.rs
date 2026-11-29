@@ -602,6 +602,7 @@ impl Simulation {
                         bridge_deck: bridge_spawn,
                     },
                     &mut sim.substrate.miner_store,
+                    &mut sim.substrate.module_rows,
                     &assembly,
                 );
                 // The line's AI Sellable and AI Repairable, written after the
