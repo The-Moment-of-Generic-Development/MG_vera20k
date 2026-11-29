@@ -200,3 +200,42 @@ fn a_recoil_row_carries_its_bit_and_leaves_with_its_entity() {
     sim.substrate.forget_module_rows(7);
     assert!(sim.substrate.voxel_recoil(7).is_none());
 }
+
+/// §2.5.5 + E34: the first hit installs the damage-fire row and the same write
+/// names its bit; the row leaves the table with its entity.
+#[test]
+fn a_damage_fire_row_carries_its_bit_and_leaves_with_its_entity() {
+    let mut sim = crate::sim::world::Simulation::new();
+    sim.substrate
+        .entities
+        .insert(GameEntity::test_default(9, "GAPOWR", "Americans", 12, 10));
+    let index = BuiltinModule::DamageFires.index();
+    // A building nothing has hit yet carries neither the row nor its bit.
+    assert!(sim.substrate.damage_fires(9).is_none());
+    sim.substrate
+        .damage_fires_or_insert(9)
+        .expect("the fixture building is live")
+        .set_slot_for_test(0, Some(77));
+    assert!(
+        sim.substrate
+            .damage_fires(9)
+            .is_some_and(|fires| fires.anim_ids()[0] == Some(77))
+    );
+    assert!(
+        sim.substrate
+            .entities
+            .get(9)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    crate::sim::external_modules::debug_check_module_rows(
+        &sim.substrate.entities,
+        &crate::sim::miner::MinerStore::default(),
+        &sim.substrate.module_rows,
+        crate::sim::external_modules::table(),
+    );
+    sim.substrate.entities.remove(9);
+    sim.substrate.forget_module_rows(9);
+    assert!(sim.substrate.damage_fires(9).is_none());
+}

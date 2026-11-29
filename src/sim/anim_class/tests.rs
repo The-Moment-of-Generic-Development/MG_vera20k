@@ -96,10 +96,8 @@ fn damage_fire_references_follow_original_owner_then_anim_expiry() {
             .unwrap();
         sim.set_anim_owner_object(id, Some(building_id), &rules);
         sim.substrate
-            .entities
-            .get_mut(building_id)
-            .unwrap()
-            .damage_fires
+            .damage_fires_or_insert(building_id)
+            .expect("the fixture building is live")
             .anim_ids[slot] = Some(id);
         sim.substrate.anims.get_mut(id).unwrap().damage_fire_slot = Some((building_id, slot as u8));
         sim.detach_all_pointer_expired(
@@ -129,8 +127,8 @@ fn damage_fire_references_follow_original_owner_then_anim_expiry() {
                 [anim.world_coord.x, anim.world_coord.y, anim.world_coord.z],
                 std::array::from_fn::<_, 3, _>(|i| expected["stored"][i].as_i64().unwrap() as i32)
             );
-            let building = sim.substrate.entities.get(building_id).unwrap();
-            for (i, id) in building.damage_fires.anim_ids.iter().enumerate() {
+            let fires = sim.substrate.damage_fires_state(building_id);
+            for (i, id) in fires.anim_ids.iter().enumerate() {
                 assert_eq!(id.is_some(), expected["slots"][i].as_bool().unwrap());
             }
             assert_eq!(sim.substrate.display.layer_of(id), None);
@@ -148,12 +146,7 @@ fn building_uninit_expires_attached_fires_then_limbo_uninits_them_and_survives_s
         .health
         .set_for_test(50);
     sim.update_building_damage_fire(building_id, &rules);
-    let ids = sim
-        .entities()
-        .get(building_id)
-        .unwrap()
-        .damage_fires
-        .anim_ids;
+    let ids = sim.substrate.damage_fires_state(building_id).anim_ids;
     // This is the explicit attached-owner expiry control, as in the
     // native eight-slot corpus. The ordinary fire producer leavesCC0.
     for id in ids.into_iter().flatten() {
@@ -176,11 +169,9 @@ fn building_uninit_expires_attached_fires_then_limbo_uninits_them_and_survives_s
             if *owner == crate::sim::combat::gattling::gattling_sound_owner(building_id)
     ));
     assert!(
-        sim.entities()
-            .get(building_id)
-            .unwrap()
-            .damage_fires
-            .anim_ids
+        sim.substrate
+            .damage_fires_state(building_id)
+            .anim_ids()
             .iter()
             .all(Option::is_none)
     );
@@ -516,18 +507,15 @@ fn original_health_ratio_corpus_drives_damage_fire_update() {
                 .health
                 .set_for_test(row.input.current);
             sim.update_building_damage_fire(id, &rules);
-            let building = sim.substrate.entities.get(id).unwrap();
+            let fires = sim.substrate.damage_fires_state(id);
             let expected = if occupied {
                 row.output.damage_fire_occupied
             } else {
                 row.output.damage_fire_ordinary
             };
+            assert_eq!(fires.is_active(), expected, "{row:?}, occupied={occupied}");
             assert_eq!(
-                building.damage_fires.active, expected,
-                "{row:?}, occupied={occupied}"
-            );
-            assert_eq!(
-                building.damage_fires.anim_ids.iter().flatten().count(),
+                fires.anim_ids().iter().flatten().count(),
                 if expected { 2 } else { 0 },
                 "{row:?}"
             );
@@ -551,7 +539,7 @@ fn a_zero_damage_fire_offset_ends_the_fires() {
         .health
         .set_for_test(10);
     sim.update_building_damage_fire(id, &rules);
-    let fires = &sim.substrate.entities.get(id).unwrap().damage_fires;
+    let fires = sim.substrate.damage_fires_state(id);
     assert!(fires.active);
     let slots: Vec<bool> = fires.anim_ids.iter().map(Option::is_some).collect();
     assert_eq!(
@@ -2811,14 +2799,7 @@ fn owner_expiry_marks_anim_inactive_until_its_next_ai_visit() {
         .health
         .set_for_test(50);
     sim.update_building_damage_fire(building_id, &rules);
-    let anim_id = sim
-        .substrate
-        .entities
-        .get(building_id)
-        .unwrap()
-        .damage_fires
-        .anim_ids[0]
-        .unwrap();
+    let anim_id = sim.substrate.damage_fires_state(building_id).anim_ids[0].unwrap();
     sim.set_anim_owner_object(anim_id, Some(building_id), &rules);
     assert_eq!(sim.anim(anim_id).unwrap().owner_entity, Some(building_id));
 
@@ -2828,12 +2809,7 @@ fn owner_expiry_marks_anim_inactive_until_its_next_ai_visit() {
         crate::rules::ruleset::RuleSet::empty_for_test()
     ));
     assert_eq!(
-        sim.substrate
-            .entities
-            .get(building_id)
-            .unwrap()
-            .damage_fires
-            .anim_ids[0],
+        sim.substrate.damage_fires_state(building_id).anim_ids[0],
         Some(anim_id),
         "native owner expiry retains the slot until the Anim's own expiry"
     );
@@ -2848,14 +2824,7 @@ fn owner_expiry_marks_anim_inactive_until_its_next_ai_visit() {
         &mut crate::sim::world::FrameEffects::default(),
     )
     .unwrap();
-    assert!(
-        sim.entities()
-            .get(building_id)
-            .unwrap()
-            .damage_fires
-            .anim_ids[0]
-            .is_none()
-    );
+    assert!(sim.substrate.damage_fires_state(building_id).anim_ids[0].is_none());
     assert!(!sim.live_object_order_snapshot().contains(&anim_id));
     assert_eq!(sim.substrate.pending_delete.object_ids(), vec![anim_id]);
 }
@@ -2870,13 +2839,7 @@ fn building_limbo_uninits_its_damage_fire_anims() {
         .health
         .set_for_test(50);
     sim.update_building_damage_fire(building_id, &rules);
-    let fires = sim
-        .substrate
-        .entities
-        .get(building_id)
-        .unwrap()
-        .damage_fires
-        .anim_ids;
+    let fires = sim.substrate.damage_fires_state(building_id).anim_ids;
     let anim_id = fires[0].expect("slot zero");
 
     // The building is alive: only Building Limbo 4458E4 retires the fires.
@@ -2884,11 +2847,9 @@ fn building_limbo_uninits_its_damage_fire_anims() {
 
     let building = sim.substrate.entities.get(building_id).unwrap();
     assert!(building.is_object_alive());
-    assert!(building.damage_fires.anim_ids.iter().all(Option::is_none));
-    assert!(
-        building.damage_fires.active,
-        "Limbo leaves Building+5E8 as it was"
-    );
+    let fires = sim.substrate.damage_fires_state(building_id);
+    assert!(fires.anim_ids().iter().all(Option::is_none));
+    assert!(fires.is_active(), "Limbo leaves Building+5E8 as it was");
     assert!(!sim.live_object_order_snapshot().contains(&anim_id));
     assert!(sim.substrate.pending_delete.contains_object(&anim_id));
 }
@@ -2928,10 +2889,8 @@ fn finalizer_defensively_clears_remaining_owner_slot() {
         .anims
         .set_owner_entity_for_test(anim_id, Some(building_id));
     sim.substrate
-        .entities
-        .get_mut(building_id)
-        .unwrap()
-        .damage_fires
+        .damage_fires_or_insert(building_id)
+        .expect("the fixture building is live")
         .anim_ids[0] = Some(anim_id);
     sim.substrate.rebuild_building_anim_slot_indices();
     // Supply the common post-UnInit retirement state through its existing
@@ -2943,15 +2902,7 @@ fn finalizer_defensively_clears_remaining_owner_slot() {
 
     assert!(sim.anim(anim_id).is_none());
     assert!(!sim.live_object_order_snapshot().contains(&anim_id));
-    assert!(
-        sim.substrate
-            .entities
-            .get(building_id)
-            .unwrap()
-            .damage_fires
-            .anim_ids[0]
-            .is_none()
-    );
+    assert!(sim.substrate.damage_fires_state(building_id).anim_ids[0].is_none());
 }
 
 #[test]
@@ -2969,14 +2920,7 @@ fn gsi_05_12_attached_anim_follows_a_moving_owner_and_detaches_absolute() {
         .health
         .set_for_test(50);
     sim.update_building_damage_fire(building_id, &rules);
-    let anim_id = sim
-        .substrate
-        .entities
-        .get(building_id)
-        .unwrap()
-        .damage_fires
-        .anim_ids[0]
-        .expect("slot zero");
+    let anim_id = sim.substrate.damage_fires_state(building_id).anim_ids[0].expect("slot zero");
     sim.set_anim_owner_object(anim_id, Some(building_id), &rules);
     let before = sim.anim_absolute_coord(anim_id).expect("attached anim");
     let stored_before = sim.anim(anim_id).unwrap().world_coord;
@@ -3061,14 +3005,7 @@ fn gsi_05_12_attached_anim_follows_the_owners_height() {
         .health
         .set_for_test(50);
     sim.update_building_damage_fire(building_id, &rules);
-    let anim_id = sim
-        .substrate
-        .entities
-        .get(building_id)
-        .unwrap()
-        .damage_fires
-        .anim_ids[0]
-        .expect("slot zero");
+    let anim_id = sim.substrate.damage_fires_state(building_id).anim_ids[0].expect("slot zero");
     sim.set_anim_owner_object(anim_id, Some(building_id), &rules);
     let before = sim.anim_absolute_coord(anim_id).expect("attached anim");
 
@@ -3107,15 +3044,11 @@ fn building_damage_fire_uses_exact_threshold_slots_coords_and_depth() {
         .map(|index| expected_rng.next_range_u32_inclusive(0, frame_counts[index] - 1) as i32);
     sim.update_building_damage_fire(building_id, &rules);
 
-    let building = sim.substrate.entities.get(building_id).unwrap();
-    assert!(building.damage_fires.active);
-    let first = building.damage_fires.anim_ids[0].expect("slot zero");
-    let second = building.damage_fires.anim_ids[1].expect("slot one");
-    assert!(
-        building.damage_fires.anim_ids[2..]
-            .iter()
-            .all(Option::is_none)
-    );
+    let fires = sim.substrate.damage_fires_state(building_id);
+    assert!(fires.is_active());
+    let first = fires.anim_ids[0].expect("slot zero");
+    let second = fires.anim_ids[1].expect("slot one");
+    assert!(fires.anim_ids[2..].iter().all(Option::is_none));
     let first_anim = sim.anim(first).unwrap();
     assert_eq!(first_anim.owner_entity, None);
     assert_eq!(
@@ -3189,25 +3122,11 @@ fn unchanged_damage_fire_cache_consumes_no_rng_and_recovery_clears_slots() {
         .set_for_test(50);
     sim.update_building_damage_fire(building_id, &rules);
     let rng_after_spawn = sim.scenario_rng.logical_state();
-    let ids = sim
-        .substrate
-        .entities
-        .get(building_id)
-        .unwrap()
-        .damage_fires
-        .anim_ids;
+    let ids = sim.substrate.damage_fires_state(building_id).anim_ids;
 
     sim.update_building_damage_fire(building_id, &rules);
     assert_eq!(sim.scenario_rng.logical_state(), rng_after_spawn);
-    assert_eq!(
-        sim.substrate
-            .entities
-            .get(building_id)
-            .unwrap()
-            .damage_fires
-            .anim_ids,
-        ids
-    );
+    assert_eq!(sim.substrate.damage_fires_state(building_id).anim_ids, ids);
 
     sim.substrate
         .entities
@@ -3216,9 +3135,9 @@ fn unchanged_damage_fire_cache_consumes_no_rng_and_recovery_clears_slots() {
         .health
         .set_for_test(51);
     sim.update_building_damage_fire(building_id, &rules);
-    let building = sim.substrate.entities.get(building_id).unwrap();
-    assert!(!building.damage_fires.active);
-    assert!(building.damage_fires.anim_ids.iter().all(Option::is_none));
+    let fires = sim.substrate.damage_fires_state(building_id);
+    assert!(!fires.is_active());
+    assert!(fires.anim_ids().iter().all(Option::is_none));
     assert_eq!(sim.live_object_order_snapshot(), vec![building_id]);
 }
 
@@ -3237,9 +3156,9 @@ fn unspawnable_damage_fire_type_leaves_the_slots_empty() {
 
     sim.update_building_damage_fire(building_id, &rules);
 
-    let building = sim.substrate.entities.get(building_id).unwrap();
-    assert!(building.damage_fires.active);
-    assert!(building.damage_fires.anim_ids.iter().all(Option::is_none));
+    let fires = sim.substrate.damage_fires_state(building_id);
+    assert!(fires.is_active());
+    assert!(fires.anim_ids().iter().all(Option::is_none));
     assert_eq!(sim.live_object_order_snapshot(), vec![building_id]);
 }
 
@@ -3257,9 +3176,9 @@ fn empty_fire_type_list_sets_cache_without_rng_or_slots() {
 
     sim.update_building_damage_fire(building_id, &rules);
 
-    let building = sim.substrate.entities.get(building_id).unwrap();
-    assert!(building.damage_fires.active);
-    assert!(building.damage_fires.anim_ids.iter().all(Option::is_none));
+    let fires = sim.substrate.damage_fires_state(building_id);
+    assert!(fires.is_active());
+    assert!(fires.anim_ids().iter().all(Option::is_none));
     assert_eq!(sim.scenario_rng.logical_state(), rng_before);
 }
 
@@ -3290,21 +3209,22 @@ fn occupied_first_slot_stops_after_initial_type_roll() {
             AnimWorldCoord { x: 0, y: 0, z: 0 },
         )
         .unwrap();
-    let building = sim.substrate.entities.get_mut(building_id).unwrap();
-    building.damage_fires.anim_ids[0] = Some(occupied_id);
-    building.health.set_for_test(50);
+    sim.substrate
+        .damage_fires_or_insert(building_id)
+        .expect("the fixture building is live")
+        .anim_ids[0] = Some(occupied_id);
+    sim.substrate
+        .entities
+        .get_mut(building_id)
+        .unwrap()
+        .health
+        .set_for_test(50);
     let mut expected_rng = sim.scenario_rng.clone();
     let _ = expected_rng.next_range_u32_inclusive(0, 2);
 
     sim.update_building_damage_fire(building_id, &rules);
 
-    let slots = sim
-        .substrate
-        .entities
-        .get(building_id)
-        .unwrap()
-        .damage_fires
-        .anim_ids;
+    let slots = sim.substrate.damage_fires_state(building_id).anim_ids;
     assert_eq!(slots[0], Some(occupied_id));
     assert!(slots[1..].iter().all(Option::is_none));
     assert_eq!(
@@ -3334,9 +3254,9 @@ fn repaired_health_clears_owned_anims_and_stop_is_idempotent() {
     sim.update_building_damage_fire(building_id, &rules);
     sim.update_building_damage_fire(building_id, &rules);
 
-    let building = sim.substrate.entities.get(building_id).unwrap();
-    assert!(!building.damage_fires.active);
-    assert!(building.damage_fires.anim_ids.iter().all(Option::is_none));
+    let fires = sim.substrate.damage_fires_state(building_id);
+    assert!(!fires.is_active());
+    assert!(fires.anim_ids().iter().all(Option::is_none));
     assert_eq!(
         sim.sound_events
             .iter()
@@ -3370,19 +3290,8 @@ fn anim_store_slots_scheduler_and_hash_roundtrip() {
     assert_eq!(restored.state_hash(), expected_hash);
     assert!(restored.sound_events.is_empty());
     assert_eq!(
-        restored
-            .substrate
-            .entities
-            .get(building_id)
-            .unwrap()
-            .damage_fires
-            .anim_ids,
-        sim.substrate
-            .entities
-            .get(building_id)
-            .unwrap()
-            .damage_fires
-            .anim_ids,
+        restored.substrate.damage_fires_state(building_id).anim_ids,
+        sim.substrate.damage_fires_state(building_id).anim_ids,
     );
 }
 fn waypoint_cue_flare_scene() -> (Simulation, RuleSet, crate::sim::intern::InternedId) {

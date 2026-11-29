@@ -239,11 +239,16 @@ pub(super) fn restore_object_references(
     let mut claimed_slots = BTreeMap::new();
     for (owner_id, entity) in sim.substrate.entities.iter_sorted() {
         // Diagnostic slots0..20 are Building+55C, slots21..28 are +5C8.
+        // The damage-fire slots are the module table's row, not the entity's.
+        let fire_slots = sim
+            .substrate
+            .damage_fires(owner_id)
+            .map_or([None; 8], |fires| *fires.anim_ids());
         for (slot, anim_id) in entity
             .building_art
             .anim_slots()
             .iter()
-            .chain(entity.damage_fires.anim_ids().iter())
+            .chain(fire_slots.iter())
             .enumerate()
         {
             let Some(anim_id) = *anim_id else { continue };

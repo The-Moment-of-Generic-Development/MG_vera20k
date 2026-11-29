@@ -518,7 +518,10 @@ impl Fixture {
             "{boundary}: Building dispatch timer",
         );
         assert_eq!(
-            building.damage_fires.is_active(),
+            self.sim
+                .substrate
+                .damage_fires_state(self.building)
+                .is_active(),
             native["damage_fire_active_5e8"] == 1,
             "{boundary}: damage-fire state"
         );
@@ -594,10 +597,11 @@ impl Fixture {
             actual_pending, expected_pending,
             "{boundary}: deferred retirement order"
         );
+        let fires = self.sim.substrate.damage_fires_state(self.building);
         if let Some(building) = self.sim.substrate.entities.get(self.building) {
             for (slots, key) in [
                 (&building.building_art.anim_slots()[..], "slots"),
-                (&building.damage_fires.anim_ids()[..], "damage_fire_slots"),
+                (&fires.anim_ids()[..], "damage_fire_slots"),
             ] {
                 let expected = if key == "slots" {
                     &native["building"][key]

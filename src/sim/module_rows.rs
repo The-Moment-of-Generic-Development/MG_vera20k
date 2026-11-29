@@ -6,15 +6,15 @@
 //! gate in `debug_check_module_rows` looks for — so callers go through these
 //! owners instead of touching `GameEntity::note_module` themselves.
 //!
-//! `behind_anim`, `ares_super` and `voxel_recoil` are the builtin payloads
-//! moved here so far.
+//! `behind_anim`, `ares_super`, `voxel_recoil` and `damage_fires` are the
+//! builtin payloads moved here so far.
 //! The rest still live as `GameEntity` fields until their own move; a module
 //! keeps a field and a row at the same time only while that move is in progress.
 
 use std::hash::Hash;
 
 use crate::rules::recoil::{RecoilConfig, RecoilControl};
-use crate::sim::anim_class::AnimId;
+use crate::sim::anim_class::{AnimId, DamageFires};
 use crate::sim::entity_layout::BuiltinModule;
 use crate::sim::module_pool::ModulePool;
 use crate::sim::world::ObjectSubstrate;
@@ -43,6 +43,11 @@ pub(crate) struct ModuleRows {
     /// the state hash (see `VoxelRecoil`).
     #[serde(default)]
     pub(crate) voxel_recoil: ModulePool<VoxelRecoil>,
+    /// A building's damage-fire transition cache and eight Anim slots
+    /// (`BuildingClass+0x5E8`, `+0x5C8..+0x5E4`), installed on the first damaged
+    /// pass and kept until the entity leaves the store.
+    #[serde(default)]
+    pub(crate) damage_fires: ModulePool<DamageFires>,
 }
 
 impl ObjectSubstrate {
@@ -188,12 +193,56 @@ impl ObjectSubstrate {
             .map_or(([0.0; 2], false), VoxelRecoil::pose)
     }
 
+    /// The damage-fire row `id` carries, if it ever lit one.
+    pub(crate) fn damage_fires(&self, id: u64) -> Option<&DamageFires> {
+        self.module_rows.damage_fires.get(id)
+    }
+
+    /// The damage-fire row for `id`, installing the default one first: the
+    /// first damaged pass is the installation, as the entity's `Sparse` field
+    /// was, and the row names its bit.
+    pub(crate) fn damage_fires_or_insert(&mut self, id: u64) -> Option<&mut DamageFires> {
+        if self.entities.get(id).is_none() {
+            return None;
+        }
+        if self.module_rows.damage_fires.get(id).is_none() {
+            self.note_damage_fires_row(id, true);
+            self.module_rows
+                .damage_fires
+                .insert(id, DamageFires::default());
+        }
+        self.module_rows.damage_fires.get_mut(id)
+    }
+
+    /// The damage-fire row for `id` if it exists.
+    pub(crate) fn damage_fires_mut(&mut self, id: u64) -> Option<&mut DamageFires> {
+        self.module_rows.damage_fires.get_mut(id)
+    }
+
+    /// The damage-fire row `id` carries, by value, or the field's default: a
+    /// fixture that used to read `GameEntity::damage_fires` reads this.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn damage_fires_state(&self, id: u64) -> DamageFires {
+        self.module_rows
+            .damage_fires
+            .get(id)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    fn note_damage_fires_row(&mut self, id: u64, installed: bool) {
+        if let Some(entity) = self.entities.get_mut(id) {
+            entity.note_module(BuiltinModule::DamageFires, installed);
+        }
+    }
+
     /// Drop every row `id` owned. Called once the entity leaves the store: a
     /// row that outlives it names an entity the gate no longer finds.
     pub(crate) fn forget_module_rows(&mut self, id: u64) {
         self.module_rows.behind_anim.remove(id);
         self.module_rows.ares_super.remove(id);
         self.module_rows.voxel_recoil.remove(id);
+        self.module_rows.damage_fires.remove(id);
     }
 
     /// Re-name the bits of every row that moved to the module table.
@@ -206,6 +255,7 @@ impl ObjectSubstrate {
         let behind_anims: Vec<u64> = self.module_rows.behind_anim.ids().collect();
         let ares_supers: Vec<u64> = self.module_rows.ares_super.ids().collect();
         let voxel_recoils: Vec<u64> = self.module_rows.voxel_recoil.ids().collect();
+        let damage_fires: Vec<u64> = self.module_rows.damage_fires.ids().collect();
         for id in behind_anims {
             self.note_behind_anim_row(id, true);
         }
@@ -216,6 +266,9 @@ impl ObjectSubstrate {
             if let Some(entity) = self.entities.get_mut(id) {
                 entity.note_module(BuiltinModule::VoxelRecoil, true);
             }
+        }
+        for id in damage_fires {
+            self.note_damage_fires_row(id, true);
         }
     }
 }
@@ -389,4 +442,13 @@ pub(crate) fn hash_ares_super(row: Option<AresSuperRow>, hasher: &mut impl std::
         b"ares-super-target-v1".hash(hasher);
         target.hash(hasher);
     }
+}
+
+/// Hash the damage-fire row exactly where the entity's own `Sparse` field was
+/// hashed (cache, then the eight slots), so moving the row keeps the state
+/// digest byte for byte: an absent row hashes the field's default.
+pub(crate) fn hash_damage_fires(row: Option<DamageFires>, hasher: &mut impl std::hash::Hasher) {
+    let row = row.unwrap_or_default();
+    row.is_active().hash(hasher);
+    row.anim_ids().hash(hasher);
 }

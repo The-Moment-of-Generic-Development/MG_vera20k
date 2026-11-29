@@ -526,7 +526,10 @@ fn native_tiberium_cargo_identity_roundtrips_and_changes_miner_and_slave_hashes(
         // Dual-track (P1): `load` stops before `restore_after_snapshot_load`
         // (which rebuilds the miner table); mirror here the same way the
         // production restore does, then hash.
-        restored.substrate.miner_store.sync_miner_store(&restored.substrate.entities);
+        restored
+            .substrate
+            .miner_store
+            .sync_miner_store(&restored.substrate.entities);
         assert_eq!(restored.state_hash(), hash);
         let entity = restored.substrate.entities.get_mut(1).unwrap();
         let mut cargo = if slave {
@@ -543,7 +546,10 @@ fn native_tiberium_cargo_identity_roundtrips_and_changes_miner_and_slave_hashes(
             entity.miner.as_mut().unwrap().set_cargo_for_test(cargo);
         }
         // Dual-track (P1): hash reads the miner table; mirror the mutation.
-        restored.substrate.miner_store.sync_miner_store(&restored.substrate.entities);
+        restored
+            .substrate
+            .miner_store
+            .sync_miner_store(&restored.substrate.entities);
         assert_ne!(restored.state_hash(), hash, "slave={slave}");
     }
 }
@@ -714,10 +720,8 @@ fn building_anim_slot_restore_rejects_invalid_graph_before_mutation() {
             }
             5 => {
                 sim.substrate
-                    .entities
-                    .get_mut(owner)
-                    .unwrap()
-                    .damage_fires
+                    .damage_fires_or_insert(owner)
+                    .expect("the fixture owner is live")
                     .set_slot_for_test(0, Some(999));
                 SnapshotRestoreError::MissingBuildingSlotAnim {
                     owner_id: owner,
@@ -727,10 +731,8 @@ fn building_anim_slot_restore_rejects_invalid_graph_before_mutation() {
             }
             6 => {
                 sim.substrate
-                    .entities
-                    .get_mut(owner)
-                    .unwrap()
-                    .damage_fires
+                    .damage_fires_or_insert(owner)
+                    .expect("the fixture owner is live")
                     .set_slot_for_test(0, Some(anim));
                 SnapshotRestoreError::DuplicateBuildingSlotAnim {
                     anim_id: anim,
@@ -741,9 +743,12 @@ fn building_anim_slot_restore_rejects_invalid_graph_before_mutation() {
                 }
             }
             _ => {
+                sim.substrate
+                    .damage_fires_or_insert(owner)
+                    .expect("the fixture owner is live")
+                    .set_slot_for_test(0, Some(anim));
                 let entity = sim.substrate.entities.get_mut(owner).unwrap();
                 entity.building_art.anim_slots_mut_for_test()[3] = None;
-                entity.damage_fires.set_slot_for_test(0, Some(anim));
                 entity.set_category_for_test(crate::map::entities::EntityCategory::Unit);
                 SnapshotRestoreError::InvalidBuildingAnimSlotOwner {
                     owner_id: owner,

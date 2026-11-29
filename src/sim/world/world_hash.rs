@@ -1255,25 +1255,34 @@ impl Simulation {
             .iter()
             .map(|&(entity, _)| self.substrate.ares_super(entity.stable_id()))
             .collect();
+        // The damage-fire rows (BuildingClass+5E8 and its eight slots).
+        let damage_fires: Vec<Option<crate::sim::anim_class::DamageFires>> = entities
+            .iter()
+            .map(|&(entity, _)| self.substrate.damage_fires(entity.stable_id()).copied())
+            .collect();
         let rows: Vec<(
             &GameEntity,
             u32,
             Option<&crate::sim::miner::Miner>,
             Option<u64>,
             Option<crate::sim::module_rows::AresSuperRow>,
+            Option<crate::sim::anim_class::DamageFires>,
         )> = entities
             .into_iter()
             .zip(miner_rows)
             .zip(behind_anims)
             .zip(ares_supers)
-            .map(|((((entity, owed), miner), behind_anim), ares_super)| {
-                (entity, owed, miner, behind_anim, ares_super)
-            })
+            .zip(damage_fires)
+            .map(
+                |(((((entity, owed), miner), behind_anim), ares_super), damage_fires)| {
+                    (entity, owed, miner, behind_anim, ares_super, damage_fires)
+                },
+            )
             .collect();
         digests(
             &rows,
             rows.len() >= 4096,
-            |&(entity, owed, miner_row, behind_anim, ares_super), hasher| {
+            |&(entity, owed, miner_row, behind_anim, ares_super, damage_fires), hasher| {
                 hash_entity_owed(
                     entity,
                     frame,
@@ -1281,6 +1290,7 @@ impl Simulation {
                     miner_row,
                     behind_anim,
                     ares_super,
+                    damage_fires,
                     hasher,
                 );
                 if network {

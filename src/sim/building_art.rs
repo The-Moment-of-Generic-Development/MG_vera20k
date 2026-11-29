@@ -1083,13 +1083,16 @@ impl crate::sim::world::ObjectSubstrate {
                 .expect("snapshot admission validated every unique Building slot Anim")
                 .index_building_slot(owner, slot);
         }
-        for entity in self.entities.values() {
-            for (slot, id) in entity.damage_fires.anim_ids().iter().enumerate() {
+        for owner in self.module_rows.damage_fires.ids() {
+            let Some(fires) = self.module_rows.damage_fires.get(owner) else {
+                continue;
+            };
+            for (slot, id) in fires.anim_ids().iter().enumerate() {
                 if let Some(id) = id {
                     self.anims
                         .get_mut(*id)
                         .expect("snapshot admission validated every unique damage-fire Anim")
-                        .index_damage_fire_slot(entity.stable_id(), slot as u8);
+                        .index_damage_fire_slot(owner, slot as u8);
                 }
             }
         }

@@ -337,6 +337,7 @@ impl Simulation {
         }
         // The state: nothing in progress.
         let health = entity.health.current();
+        let fires = self.substrate.damage_fires(id);
         let idle = entity.lifecycle.object_alive()
             && !entity.lifecycle.in_limbo()
             && !entity.death.is_dying()
@@ -354,8 +355,8 @@ impl Simulation {
             // the power health sample (`0x00440042`), the damage fire
             // cache (`0x0043FC92`) and the relight sample (`0x00450A47`).
             && entity.building_power_health_sample() == Some(health)
-            && !entity.damage_fires.is_active()
-            && entity.damage_fires.anim_ids().iter().all(Option::is_none)
+            && fires.is_none_or(|fires| !fires.is_active())
+            && fires.is_none_or(|fires| fires.anim_ids().iter().all(Option::is_none))
             && entity.airstrike_tint == Default::default()
             // Its building's airstrike flag reads `airstrike_link`, empty
             // below.

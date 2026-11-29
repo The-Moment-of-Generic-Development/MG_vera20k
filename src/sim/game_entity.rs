@@ -196,9 +196,6 @@ pub struct GameEntity {
     /// Per-instance Deliver.BaseNormal override, not a mutation of its type.
     #[serde(default)]
     unit_delivery_no_base: bool,
-    /// The damage-fire transition cache and its eight AnimClass slots (`BuildingClass+0x5E8`; native notes: docs/zh-CN/game-entity-native-notes.md §damage_fires
-    #[serde(default)]
-    pub(crate) damage_fires: Sparse<crate::sim::anim_class::DamageFires>,
     /// ObjectClass::OnBridge (`Object+0x8C`), an [`OnBridge`] that `movement::movement_bridge`; native notes: docs/zh-CN/game-entity-native-notes.md §on_bridge
     #[serde(default)]
     pub(crate) on_bridge: crate::sim::movement::movement_bridge::OnBridge,
@@ -1864,7 +1861,6 @@ impl GameEntity {
             },
             building_art: Default::default(),
             unit_delivery_no_base: false,
-            damage_fires: Default::default(),
             on_bridge: Default::default(),
             animation: None,
             miner: None,

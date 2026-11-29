@@ -49,19 +49,23 @@ impl crate::util::sparse::SparseDefault for DamageFires {
 
 impl Simulation {
     pub(crate) fn update_building_damage_fire(&mut self, building_id: u64, rules: &RuleSet) {
-        let Some((current, type_ref, position, prior_state, category)) =
+        let Some((current, type_ref, position, category)) =
             self.substrate.entities.get(building_id).map(|entity| {
                 (
                     entity.health.current(),
                     entity.type_ref(),
                     entity.position,
-                    entity.damage_fires.active,
                     entity.category(),
                 )
             })
         else {
             return;
         };
+        // The transition cache is the row's; read it once the entity borrow ends.
+        let prior_state = self
+            .substrate
+            .damage_fires(building_id)
+            .is_some_and(|fires| fires.is_active());
         if category != crate::map::entities::EntityCategory::Structure {
             return;
         }
@@ -112,9 +116,8 @@ impl Simulation {
             for slot in 0..DAMAGE_FIRE_SLOT_COUNT {
                 let occupied = self
                     .substrate
-                    .entities
-                    .get(building_id)
-                    .and_then(|entity| entity.damage_fires.anim_ids[slot]);
+                    .damage_fires(building_id)
+                    .and_then(|fires| fires.anim_ids()[slot]);
                 if occupied.is_some() {
                     break;
                 }
@@ -176,8 +179,8 @@ impl Simulation {
                     .get_mut(anim_id)
                     .expect("new damage fire")
                     .damage_fire_slot = Some((building_id, slot as u8));
-                if let Some(entity) = self.substrate.entities.get_mut(building_id) {
-                    entity.damage_fires.anim_ids[slot] = Some(anim_id);
+                if let Some(fires) = self.substrate.damage_fires_or_insert(building_id) {
+                    fires.anim_ids[slot] = Some(anim_id);
                 }
 
                 let scaled = offset
@@ -208,8 +211,8 @@ impl Simulation {
         // Original43FC92 calls the producer (or43FCA4 recovery) before
         // 43FCBE stores5E8, including a producer's early slot/type exit.
         // Native replay: building_death_anims_joined.json, full target AI.
-        if let Some(entity) = self.substrate.entities.get_mut(building_id) {
-            entity.damage_fires.active = active;
+        if let Some(fires) = self.substrate.damage_fires_or_insert(building_id) {
+            fires.active = active;
         }
     }
 
@@ -225,15 +228,14 @@ impl Simulation {
         for slot in 0..DAMAGE_FIRE_SLOT_COUNT {
             let anim_id = self
                 .substrate
-                .entities
-                .get(building_id)
-                .and_then(|entity| entity.damage_fires.anim_ids[slot]);
+                .damage_fires(building_id)
+                .and_then(|fires| fires.anim_ids()[slot]);
             let Some(anim_id) = anim_id else {
                 continue;
             };
             self.destroy_anim_with_context(anim_id, rules);
-            if let Some(entity) = self.substrate.entities.get_mut(building_id) {
-                entity.damage_fires.anim_ids[slot] = None;
+            if let Some(fires) = self.substrate.damage_fires_mut(building_id) {
+                fires.anim_ids[slot] = None;
             }
         }
     }

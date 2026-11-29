@@ -64,10 +64,10 @@ fn a_tanks_turn_and_a_load_store_no_building_state() {
         (entity, loaded)
     };
     let (tank, loaded_tank) = reloaded(tank);
+    assert!(sim.substrate.damage_fires(tank.stable_id()).is_none());
     for tank in [tank, &loaded_tank] {
         assert!(!tank.building.is_stored());
         assert!(!tank.building_art.is_stored());
-        assert!(!tank.damage_fires.is_stored());
     }
     let (plant, loaded_plant) = reloaded(plant);
     assert!(plant.building.is_stored());

@@ -97,7 +97,8 @@ fn hash_mission_leaf(leaf: &crate::sim::mission::MissionLeafState, hasher: &mut 
 /// `miner_row` is the entity's miner module row from the substrate's module
 /// table (P1 slice 2: the store is the hash's read authority); `None` when
 /// the entity carries no miner bit. `behind_anim` is the same for the
-/// behind-anim row (E30), and `ares_super` for the attached-super row (E31).
+/// behind-anim row (E30), `ares_super` for the attached-super row (E31), and
+/// `damage_fires` for the damage-fire row (E34).
 pub(super) fn hash_entity_owed(
     entity: &GameEntity,
     frame: u32,
@@ -105,6 +106,7 @@ pub(super) fn hash_entity_owed(
     miner_row: Option<&crate::sim::miner::Miner>,
     behind_anim: Option<crate::sim::anim_class::AnimId>,
     ares_super: Option<crate::sim::module_rows::AresSuperRow>,
+    damage_fires: Option<crate::sim::anim_class::DamageFires>,
     hasher: &mut StateHasher,
 ) {
     entity.stable_id().hash(hasher);
@@ -582,8 +584,7 @@ pub(super) fn hash_entity_owed(
     entity.seldom.base_defense_response.hash(hasher);
     entity.mover_facts.regular_crusher().hash(hasher);
     entity.mover_facts.drive_accelerates().hash(hasher);
-    entity.damage_fires.is_active().hash(hasher);
-    entity.damage_fires.anim_ids().hash(hasher);
+    crate::sim::module_rows::hash_damage_fires(damage_fires, hasher);
     entity.seldom.sight.range().hash(hasher);
     entity.seldom.sight_refresh_timers.hash(hasher);
     if entity.building.gap_generator != crate::sim::world::GapGeneratorRuntime::default() {
