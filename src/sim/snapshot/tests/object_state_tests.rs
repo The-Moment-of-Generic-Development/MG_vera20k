@@ -1164,16 +1164,19 @@ fn gsi_04_15_active_tube_detachment_and_exact_z_roundtrip_hash() {
     entity.seldom.in_logic_vector.set_for_test(true);
     entity.position.set_z_for_test(3);
     entity.position.set_exact_z_leptons_for_test(Some(-37));
-    entity.low_bridge_tube_state = Some(LowBridgeTubeMovementState::for_test(
-        TubeId(9),
-        2,
-        DriveCoord {
-            x: 1_536,
-            y: 2_048,
-            z: -19,
-        },
-    ));
     sim.substrate.entities.insert(entity);
+    sim.substrate.install_low_bridge_tube(
+        entity_id,
+        Some(LowBridgeTubeMovementState::for_test(
+            TubeId(9),
+            2,
+            DriveCoord {
+                x: 1_536,
+                y: 2_048,
+                z: -19,
+            },
+        )),
+    );
     sim.substrate
         .logic
         .try_push(entity_id, crate::sim::world::ObjectKind::Entity)
@@ -1203,7 +1206,7 @@ fn gsi_04_15_active_tube_detachment_and_exact_z_roundtrip_hash() {
     assert_eq!(restored_entity.position.z(), 3);
     assert_eq!(restored_entity.position.exact_z_leptons(), Some(-37));
     assert_eq!(
-        restored_entity.low_bridge_tube_state,
+        restored.substrate.low_bridge_tube(entity_id).copied(),
         Some(LowBridgeTubeMovementState::for_test(
             TubeId(9),
             2,

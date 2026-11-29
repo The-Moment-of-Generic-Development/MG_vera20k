@@ -106,16 +106,19 @@ fn active_tube_bypasses_recovery_until_ordinary_ai_resumes() {
         entity.set_category_for_test(category);
         entity.lifecycle.set_in_limbo_for_test(false);
         entity.estimated_health = EstimatedHealth::from_raw(-100);
-        entity.low_bridge_tube_state = Some(LowBridgeTubeMovementState::for_test(
-            TubeId(0),
-            1,
-            DriveCoord {
-                x: 384,
-                y: 128,
-                z: 17,
-            },
-        ));
         sim.substrate.entities.insert(entity);
+        sim.substrate.install_low_bridge_tube(
+            1,
+            Some(LowBridgeTubeMovementState::for_test(
+                TubeId(0),
+                1,
+                DriveCoord {
+                    x: 384,
+                    y: 128,
+                    z: 17,
+                },
+            )),
+        );
         sim.interner = crate::sim::intern::test_interner();
         sim.set_logic_order_for_test(vec![1]);
         sim.session.set_binary_frame_for_test(4);
@@ -129,11 +132,7 @@ fn active_tube_bypasses_recovery_until_ordinary_ai_resumes() {
                 .get(),
             -100
         );
-        sim.substrate
-            .entities
-            .get_mut(1)
-            .unwrap()
-            .low_bridge_tube_state = None;
+        sim.substrate.retire_low_bridge_tube(1);
         sim.object_ai_stage(None);
         assert_eq!(
             sim.substrate

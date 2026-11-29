@@ -672,19 +672,18 @@ fn rocking_skips_unloaded_temporal_tube_and_limbo_entries() {
                 assert!(sim.substrate.entities.get(victim).unwrap().ai_frozen());
             }
             "tube" => {
-                sim.substrate
-                    .entities
-                    .get_mut(victim)
-                    .unwrap()
-                    .low_bridge_tube_state = Some(LowBridgeTubeMovementState::for_test(
-                    TubeId(0),
-                    0,
-                    DriveCoord {
-                        x: 9 * 256 + 128,
-                        y: 5 * 256 + 128,
-                        z: 0,
-                    },
-                ));
+                sim.substrate.install_low_bridge_tube(
+                    victim,
+                    Some(LowBridgeTubeMovementState::for_test(
+                        TubeId(0),
+                        0,
+                        DriveCoord {
+                            x: 9 * 256 + 128,
+                            y: 5 * 256 + 128,
+                            z: 0,
+                        },
+                    )),
+                );
             }
             "limbo" => {
                 sim.techno_limbo_with_context(victim, super::super::UninitContext::new(&rules));

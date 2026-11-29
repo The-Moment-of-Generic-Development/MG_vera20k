@@ -239,3 +239,62 @@ fn a_damage_fire_row_carries_its_bit_and_leaves_with_its_entity() {
     sim.substrate.forget_module_rows(9);
     assert!(sim.substrate.damage_fires(9).is_none());
 }
+
+/// §2.5.5 + E35: entering a tube installs the row and names its bit in the same
+/// write; the row leaves the table with its entity.
+#[test]
+fn a_low_bridge_tube_row_carries_its_bit_and_leaves_with_its_entity() {
+    let mut sim = crate::sim::world::Simulation::new();
+    sim.substrate
+        .entities
+        .insert(GameEntity::test_default(11, "E1", "Americans", 14, 10));
+    let index = BuiltinModule::LowBridgeTube.index();
+    let state = crate::sim::movement::tube_movement::LowBridgeTubeMovementState::for_test(
+        crate::map::tube_facts::TubeId(0),
+        1,
+        crate::sim::components::DriveCoord::cell(2, 0, 0),
+    );
+    // Off the tube: neither the row nor its bit.
+    assert!(sim.substrate.low_bridge_tube(11).is_none());
+    assert!(
+        !sim.substrate
+            .entities
+            .get(11)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    sim.substrate.install_low_bridge_tube(11, Some(state));
+    assert_eq!(sim.substrate.low_bridge_tube(11).copied(), Some(state));
+    assert!(sim.substrate.active_tube(11).is_some());
+    assert!(
+        sim.substrate
+            .entities
+            .get(11)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    crate::sim::external_modules::debug_check_module_rows(
+        &sim.substrate.entities,
+        &crate::sim::miner::MinerStore::default(),
+        &sim.substrate.module_rows,
+        crate::sim::external_modules::table(),
+    );
+    sim.substrate.retire_low_bridge_tube(11);
+    assert!(sim.substrate.low_bridge_tube(11).is_none());
+    assert!(
+        !sim.substrate
+            .entities
+            .get(11)
+            .unwrap()
+            .modules
+            .contains(index),
+        "retiring the row clears its bit"
+    );
+    // A row cannot outlive its entity.
+    sim.substrate.install_low_bridge_tube(11, Some(state));
+    sim.substrate.entities.remove(11);
+    sim.substrate.forget_module_rows(11);
+    assert!(sim.substrate.low_bridge_tube(11).is_none());
+}

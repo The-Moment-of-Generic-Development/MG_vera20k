@@ -192,46 +192,6 @@ pub(super) enum TubeEntry {
     Empty,
 }
 
-impl GameEntity {
-    /// Unit AI 7363A4 and Infantry AI 51BAB8 require a nonnegative signed
-    /// byte to run TubeMovement. GetDestinationCoords 4DBDF7 and
-    /// ShouldBeOnBridge 4DDC40 use the same gate.
-    pub fn active_tube(&self) -> Option<&LowBridgeTubeMovementState> {
-        self.low_bridge_tube_state
-            .as_ref()
-            .filter(|state| state.tube_id.0 <= i8::MAX as u16)
-    }
-}
-
-impl GameEntity {
-    /// Install the foot tube row and record its module bit (§2.5.5).
-    ///
-    /// A foot enters a tube after the construction stamp (`walk_tube_head`,
-    /// Drive's track arm), so the installer names the `LowBridgeTube` bit itself.
-    /// `None` is the out-of-range arm of [`LowBridgeTubeMovementState::entered`]:
-    /// no row, so the bit goes too.
-    pub(crate) fn install_low_bridge_tube(&mut self, state: Option<LowBridgeTubeMovementState>) {
-        match state {
-            Some(state) => {
-                self.low_bridge_tube_state = Some(state);
-                self.note_module(
-                    crate::sim::entity_layout::BuiltinModule::LowBridgeTube,
-                    true,
-                );
-            }
-            None => self.retire_low_bridge_tube(),
-        }
-    }
-
-    /// Drop the tube row and its module bit: the foot left the tube.
-    pub(crate) fn retire_low_bridge_tube(&mut self) {
-        self.low_bridge_tube_state = None;
-        self.note_module(
-            crate::sim::entity_layout::BuiltinModule::LowBridgeTube,
-            false,
-        );
-    }
-}
 impl Simulation {
     /// Walk's fresh-head tube check (`0x0075B302..0x0075B599`), ahead of the
     /// admission the Process resumes at `0x0075B59C`
@@ -351,7 +311,8 @@ impl Simulation {
         } else {
             queue.consume(1);
         }
-        actor.install_low_bridge_tube(LowBridgeTubeMovementState::entered(tube_id, target));
+        self.substrate
+            .install_low_bridge_tube(id, LowBridgeTubeMovementState::entered(tube_id, target));
         Ok(TubeEntry::Entered)
     }
 
@@ -450,7 +411,8 @@ impl Simulation {
         progress.retire_selector();
         locomotor.store_track_progress(family, progress);
         if let Some((tube_id, target)) = entered {
-            actor.install_low_bridge_tube(LowBridgeTubeMovementState::entered(tube_id, target));
+            self.substrate
+                .install_low_bridge_tube(id, LowBridgeTubeMovementState::entered(tube_id, target));
         }
         Ok(true)
     }
@@ -478,6 +440,7 @@ enum TubeTurn {
 /// whole Simulation are left to [`Simulation::tube_object_turn`].
 fn tick_active_tube_object(
     entities: &mut EntityStore,
+    rows: &mut crate::sim::module_rows::ModuleRows,
     entity_id: u64,
     terrain: &ResolvedTerrainGrid,
     occupancy: &OccupancyGrid,
@@ -487,7 +450,12 @@ fn tick_active_tube_object(
     let Some(entity) = entities.get(entity_id) else {
         return TubeTurn::Inactive;
     };
-    let Some(mut state) = entity.active_tube().copied() else {
+    let Some(mut state) = rows
+        .low_bridge_tube
+        .get(entity_id)
+        .filter(|state| state.tube_id.0 <= i8::MAX as u16)
+        .copied()
+    else {
         return TubeTurn::Inactive;
     };
     let Some(tube) = terrain.tube(state.tube_id) else {
@@ -525,9 +493,7 @@ fn tick_active_tube_object(
     }
 
     state.cursor = state.cursor.saturating_add(1);
-    if let Some(entity) = entities.get_mut(entity_id) {
-        entity.low_bridge_tube_state = Some(state);
-    }
+    rows.low_bridge_tube.insert(entity_id, state);
     ground_pose::foot_set_location(entities, entity_id, state.target, rules, interner);
     if usize::from(state.cursor) >= tube.path_len() {
         return entities
@@ -543,9 +509,7 @@ fn tick_active_tube_object(
     state.target.z = state.target.z.wrapping_add(z_step);
     let leftover = budget.wrapping_sub(distance);
     let next = advance_amount(old_target, state.target, leftover, next_raw, z_step);
-    if let Some(entity) = entities.get_mut(entity_id) {
-        entity.low_bridge_tube_state = Some(state);
-    }
+    rows.low_bridge_tube.insert(entity_id, state);
     ground_pose::foot_set_location(entities, entity_id, next, rules, interner);
     TubeTurn::Moved
 }
@@ -605,6 +569,7 @@ impl Simulation {
         };
         let step = tick_active_tube_object(
             &mut self.substrate.entities,
+            &mut self.substrate.module_rows,
             id,
             terrain,
             &self.substrate.occupancy,
@@ -624,11 +589,8 @@ impl Simulation {
         })?;
         // Only a completed exit leaves the tube, and each runs its
         // Per_Cell_Process(2).
-        turn.per_cell_ran = self
-            .substrate
-            .entities
-            .get(id)
-            .is_some_and(|entity| entity.active_tube().is_none());
+        turn.per_cell_ran =
+            self.substrate.entities.get(id).is_some() && self.substrate.active_tube(id).is_none();
         // Infantry51BACD/Unit7363BB call the same virtual+4A0(0) after the
         // tube leaf; this early-return path bypasses common Techno AI.
         self.update_techno_discovery_from_shroud(id);
@@ -717,8 +679,10 @@ impl Simulation {
             .entities
             .get(id)
             .ok_or("retired tube mover")?;
-        let state = actor
-            .low_bridge_tube_state
+        let state = self
+            .substrate
+            .low_bridge_tube(id)
+            .copied()
             .ok_or("Unit tube exit without a tube")?;
         let tube = terrain
             .tube(state.tube_id)
@@ -734,8 +698,8 @@ impl Simulation {
             // VERA's level cache follows the Location.
             let on_bridge = actor.on_bridge();
             actor.position.store_cell_level(level, on_bridge);
-            actor.retire_low_bridge_tube();
         }
+        self.substrate.retire_low_bridge_tube(id);
         self.foot_mark_put(id, rules, registry, effects);
         let navcom_names_cell = self.substrate.entities.get(id).is_some_and(|actor| {
             matches!(actor.navigation.nav_com(), Some(NavTargetRef::Cell { rx, ry }) if (rx, ry) == at)
@@ -919,9 +883,9 @@ impl Simulation {
             actor.foot_speed.set_speed_fraction(SIM_ONE);
         }
         if let Some(actor) = self.substrate.entities.get_mut(id) {
-            actor.retire_low_bridge_tube();
             actor.seldom.runtime_bridge_transition.latch();
         }
+        self.substrate.retire_low_bridge_tube(id);
         bridge_state_changed |= self
             .per_cell_process(id, PerCellReason::Arrival, rules, registry, effects)
             .map_err(|error| error.cause)?;
@@ -1146,12 +1110,16 @@ mod tests {
         // The Walk entry's head: the exit Cell's centre at Z 0.
         walk.set_step_head(Some(DriveCoord::cell(2, 0, 0)));
         entity.locomotor = Some(walk);
-        entity.low_bridge_tube_state = Some(LowBridgeTubeMovementState {
-            tube_id: TubeId(0),
-            cursor: 2,
-            target: spot,
-        });
+        let id = entity.stable_id();
         sim.substrate.entities.insert(entity);
+        sim.substrate.install_low_bridge_tube(
+            id,
+            Some(LowBridgeTubeMovementState {
+                tube_id: TubeId(0),
+                cursor: 2,
+                target: spot,
+            }),
+        );
         sim.resolved_terrain = Some(terrain);
         (sim, rules)
     }
@@ -1188,8 +1156,8 @@ mod tests {
             .expect("tube turn");
         assert!(turn.per_cell_ran);
         assert_eq!(turn.movement.movers_total, 1);
+        assert!(sim.substrate.low_bridge_tube(1).is_none());
         let owner = sim.substrate.entities.get(1).unwrap();
-        assert!(owner.low_bridge_tube_state.is_none());
         assert_eq!(
             owner.locomotor.as_ref().unwrap().walk_animation_moving(),
             Some(false)
@@ -1228,8 +1196,8 @@ mod tests {
             y: 192,
             z: 0,
         };
+        sim.substrate.retire_low_bridge_tube(1);
         let infantry = sim.substrate.entities.get_mut(1).unwrap();
-        infantry.low_bridge_tube_state = None;
         infantry.locomotor.as_mut().unwrap().set_step_head(None);
         infantry.position.put_location(spot);
         infantry.set_sub_cell(Some(3));
@@ -1310,14 +1278,7 @@ mod tests {
         sim.process_ground_locomotor_for_test(1, Some(&rules), None, None)
             .expect("Walk Process");
         let mut turns = 0;
-        while sim
-            .substrate
-            .entities
-            .get(1)
-            .unwrap()
-            .low_bridge_tube_state
-            .is_some()
-        {
+        while sim.substrate.low_bridge_tube(1).is_some() {
             sim.tube_object_turn(1, &rules, None, &mut FrameEffects::default())
                 .expect("tube turn");
             turns += 1;
@@ -1345,9 +1306,8 @@ mod tests {
         assert!(!bits(&sim), "no row, so no bit before the entry");
         sim.process_ground_locomotor_for_test(1, Some(&rules), None, None)
             .expect("Walk Process");
-        let infantry = sim.substrate.entities.get(1).unwrap();
         assert!(
-            infantry.low_bridge_tube_state.is_some(),
+            sim.substrate.low_bridge_tube(1).is_some(),
             "the entry installed the row"
         );
         assert!(bits(&sim), "the entry recorded the module bit");
@@ -1361,8 +1321,8 @@ mod tests {
         let (mut sim, rules) = infantry_walking_into(1);
         sim.process_ground_locomotor_for_test(1, Some(&rules), None, None)
             .expect("Walk Process");
+        assert!(sim.substrate.low_bridge_tube(1).is_none());
         let infantry = sim.substrate.entities.get(1).unwrap();
-        assert!(infantry.low_bridge_tube_state.is_none());
         assert!(
             infantry
                 .navigation
@@ -1478,15 +1438,15 @@ mod tests {
             ),
             Ok(true)
         );
-        let vehicle = sim.substrate.entities.get(1).unwrap();
         assert_eq!(
-            vehicle.low_bridge_tube_state,
+            sim.substrate.low_bridge_tube(1).copied(),
             Some(LowBridgeTubeMovementState {
                 tube_id: TubeId(0),
                 cursor: 0,
                 target: DriveCoord::cell(1, 0, 0),
             })
         );
+        let vehicle = sim.substrate.entities.get(1).unwrap();
         let locomotor = vehicle.locomotor.as_ref().unwrap();
         assert_eq!(
             locomotor.track_head(TrackFamily::Drive),
@@ -1538,7 +1498,10 @@ mod tests {
         sim.hover_move_to_path_step(1, &rules, &mut FrameEffects::default())
             .unwrap();
         let unit = sim.substrate.entities.get(1).unwrap();
-        let transit = unit.low_bridge_tube_state.expect("Hover entered the tube");
+        let transit = *sim
+            .substrate
+            .low_bridge_tube(1)
+            .expect("Hover entered the tube");
         assert_eq!(
             transit.target,
             DriveCoord {
@@ -1571,19 +1534,24 @@ mod tests {
             )
             .unwrap()
         );
-        let unit = sim.substrate.entities.get_mut(1).unwrap();
-        let first = unit.low_bridge_tube_state.unwrap().target;
+        let first = sim
+            .substrate
+            .low_bridge_tube(1)
+            .expect("the entry stored a row")
+            .target;
         assert_eq!(first, DriveCoord::cell(1, 0, 0));
-        unit.position.put_location(first);
+        sim.substrate
+            .entities
+            .get_mut(1)
+            .unwrap()
+            .position
+            .put_location(first);
         sim.tube_object_turn(1, &rules, None, &mut FrameEffects::default())
             .unwrap();
-        let state = sim
+        let state = *sim
             .substrate
-            .entities
-            .get(1)
-            .unwrap()
-            .low_bridge_tube_state
-            .unwrap();
+            .low_bridge_tube(1)
+            .expect("the row survives its step");
         assert_eq!((state.cursor, state.target), (1, DriveCoord::cell(2, 0, 0)));
     }
 
@@ -1612,7 +1580,10 @@ mod tests {
                     .unwrap()
             );
             let unit = sim.substrate.entities.get(1).unwrap();
-            assert_eq!(unit.low_bridge_tube_state.map(|s| s.tube_id.0), retained);
+            assert_eq!(
+                sim.substrate.low_bridge_tube(1).map(|s| s.tube_id.0),
+                retained
+            );
             assert_eq!(
                 unit.modules
                     .contains(crate::sim::entity_layout::BuiltinModule::LowBridgeTube.index()),
@@ -1636,15 +1607,25 @@ mod tests {
     fn unit_at_tube_end() -> (Simulation, RuleSet) {
         let (mut sim, rules) = unit_driving_into(2);
         sim.remove_entity_occupancy(1);
-        let vehicle = sim.substrate.entities.get_mut(1).unwrap();
-        vehicle.navigation.set_path_replay_for_test(
-            crate::sim::components::FootPathQueue::for_test(vec![8, 2], 1, Some((0, 0))),
+        sim.substrate
+            .entities
+            .get_mut(1)
+            .unwrap()
+            .navigation
+            .set_path_replay_for_test(crate::sim::components::FootPathQueue::for_test(
+                vec![8, 2],
+                1,
+                Some((0, 0)),
+            ));
+        sim.substrate.install_low_bridge_tube(
+            1,
+            Some(LowBridgeTubeMovementState {
+                tube_id: TubeId(0),
+                cursor: 2,
+                target: DriveCoord::cell(2, 0, 0),
+            }),
         );
-        vehicle.low_bridge_tube_state = Some(LowBridgeTubeMovementState {
-            tube_id: TubeId(0),
-            cursor: 2,
-            target: DriveCoord::cell(2, 0, 0),
-        });
+        let vehicle = sim.substrate.entities.get(1).unwrap();
         assert!(!vehicle.lifecycle.cell_marked());
         assert_eq!(vehicle_bits(&sim, 2), 0);
         (sim, rules)
@@ -1668,8 +1649,8 @@ mod tests {
             .tube_object_turn(1, &rules, None, &mut FrameEffects::default())
             .expect("tube turn");
         assert!(turn.per_cell_ran);
+        assert!(sim.substrate.low_bridge_tube(1).is_none());
         let vehicle = sim.substrate.entities.get(1).unwrap();
-        assert!(vehicle.low_bridge_tube_state.is_none());
         assert_eq!(
             ground_pose::position_world_coord(&vehicle.position),
             DriveCoord::cell(2, 0, 0)
@@ -1697,13 +1678,21 @@ mod tests {
             sim.session.set_current_house_for_test(Some(player));
             sim.fog = crate::sim::vision::FogState::new(4, 1);
             sim.fog.reveal_all_for_owner(player);
-            let rider = sim.substrate.entities.get_mut(1).unwrap();
-            rider.position.put_location(DriveCoord::cell(0, 0, 0));
-            rider.low_bridge_tube_state = Some(LowBridgeTubeMovementState {
-                tube_id: TubeId(0),
-                cursor: 0,
-                target: DriveCoord::cell(2, 0, 0),
-            });
+            sim.substrate
+                .entities
+                .get_mut(1)
+                .unwrap()
+                .position
+                .put_location(DriveCoord::cell(0, 0, 0));
+            sim.substrate.install_low_bridge_tube(
+                1,
+                Some(LowBridgeTubeMovementState {
+                    tube_id: TubeId(0),
+                    cursor: 0,
+                    target: DriveCoord::cell(2, 0, 0),
+                }),
+            );
+            let rider = sim.substrate.entities.get(1).unwrap();
             assert!(!rider.seldom.discovery.discovered_by_current_house());
             let turn = sim
                 .tube_object_turn(1, &rules, None, &mut FrameEffects::default())
@@ -1712,8 +1701,8 @@ mod tests {
                 !turn.per_cell_ran,
                 "movement inside the tube has no cell entry"
             );
+            assert!(sim.substrate.low_bridge_tube(1).is_some());
             let rider = sim.substrate.entities.get(1).unwrap();
-            assert!(rider.low_bridge_tube_state.is_some());
             assert!(!rider.lifecycle.cell_marked());
             assert!(rider.seldom.discovery.discovered_by_current_house());
             assert!(!rider.seldom.discovery.discovered_by_other_house());

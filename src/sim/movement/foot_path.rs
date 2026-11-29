@@ -533,7 +533,7 @@ impl Simulation {
             &mut self.path_batch,
             &self.resolved_terrain,
             &self.overlay_grid,
-            &self.substrate.entities,
+            &self.substrate,
             request.entity_id,
             waiting,
         ) {
@@ -1047,6 +1047,7 @@ impl Simulation {
                 resolved_terrain: self.resolved_terrain.as_ref(),
                 playfield_bounds: self.playfield_bounds(),
                 blocker_neighbor_counts: Some(counts),
+                tube: self.substrate.active_tube(id).copied(),
             },
             &entry,
             self.foot_search_allows_hierarchy(request, is_train),
@@ -1774,7 +1775,7 @@ impl Simulation {
                 destination,
                 movement_zone: object.movement_zone,
                 on_bridge: actor.on_bridge(),
-                in_tube: actor.active_tube().is_some(),
+                in_tube: self.substrate.active_tube(id).is_some(),
                 allow_destination_fringe,
             },
         )

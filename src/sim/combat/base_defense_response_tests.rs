@@ -773,6 +773,7 @@ fn run_native_bridge_response_seams(victim_is_slave: bool) {
         sim.substrate
             .entities
             .insert(native::candidate(&row["victim"], 1, "VICTIM"));
+        native::install_candidate_tube(&mut sim, 1, &row["victim"]);
         if victim_is_slave {
             sim.substrate.entities.get_mut(1).unwrap().seldom.slave =
                 crate::sim::slave_manager::SlaveLink::for_test(Some(99), Vec::new());
@@ -780,6 +781,7 @@ fn run_native_bridge_response_seams(victim_is_slave: bool) {
         sim.substrate
             .entities
             .insert(native::candidate(input, 3, "DEFENDER"));
+        native::install_candidate_tube(&mut sim, 3, input);
         let seed = 0x708080;
         sim.scenario_rng = SimRng::new(seed);
         let mut expected_rng = SimRng::new(seed);

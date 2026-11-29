@@ -1260,6 +1260,12 @@ impl Simulation {
             .iter()
             .map(|&(entity, _)| self.substrate.damage_fires(entity.stable_id()).copied())
             .collect();
+        // The foot tube rows (FootClass+684).
+        let tubes: Vec<Option<crate::sim::movement::tube_movement::LowBridgeTubeMovementState>> =
+            entities
+                .iter()
+                .map(|&(entity, _)| self.substrate.low_bridge_tube(entity.stable_id()).copied())
+                .collect();
         let rows: Vec<(
             &GameEntity,
             u32,
@@ -1267,22 +1273,32 @@ impl Simulation {
             Option<u64>,
             Option<crate::sim::module_rows::AresSuperRow>,
             Option<crate::sim::anim_class::DamageFires>,
+            Option<crate::sim::movement::tube_movement::LowBridgeTubeMovementState>,
         )> = entities
             .into_iter()
             .zip(miner_rows)
             .zip(behind_anims)
             .zip(ares_supers)
             .zip(damage_fires)
+            .zip(tubes)
             .map(
-                |(((((entity, owed), miner), behind_anim), ares_super), damage_fires)| {
-                    (entity, owed, miner, behind_anim, ares_super, damage_fires)
+                |((((((entity, owed), miner), behind_anim), ares_super), damage_fires), tube)| {
+                    (
+                        entity,
+                        owed,
+                        miner,
+                        behind_anim,
+                        ares_super,
+                        damage_fires,
+                        tube,
+                    )
                 },
             )
             .collect();
         digests(
             &rows,
             rows.len() >= 4096,
-            |&(entity, owed, miner_row, behind_anim, ares_super, damage_fires), hasher| {
+            |&(entity, owed, miner_row, behind_anim, ares_super, damage_fires, tube), hasher| {
                 hash_entity_owed(
                     entity,
                     frame,
@@ -1291,6 +1307,7 @@ impl Simulation {
                     behind_anim,
                     ares_super,
                     damage_fires,
+                    tube,
                     hasher,
                 );
                 if network {

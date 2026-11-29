@@ -493,12 +493,7 @@ impl Simulation {
         if code == 7 {
             //514705..514740: inside a tube the Foot returns; otherwise the
             //order ends and the Foot still takes this frame's step.
-            if self
-                .substrate
-                .entities
-                .get(id)
-                .is_some_and(|e| e.active_tube().is_some())
-            {
+            if self.substrate.active_tube(id).is_some() {
                 return Ok(Arrival::Return);
             }
             self.assign_null_destination(id, rules, Some(rules.overlay_registry()), effects);

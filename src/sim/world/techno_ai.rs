@@ -823,7 +823,7 @@ impl Simulation {
             entity.category(),
             EntityCategory::Unit | EntityCategory::Infantry
         ) && !self.quiet(id)
-            && entity.active_tube().is_some()
+            && self.substrate.active_tube(id).is_some()
         {
             return outcome;
         }

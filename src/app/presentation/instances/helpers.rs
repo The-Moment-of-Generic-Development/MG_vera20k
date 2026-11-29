@@ -1217,10 +1217,6 @@ mod tests {
 
     #[test]
     fn a_foot_in_a_tube_skips_its_body_and_keeps_its_selectable_entry() {
-        use crate::map::tube_facts::TubeId;
-        use crate::sim::components::DriveCoord;
-        use crate::sim::movement::tube_movement::LowBridgeTubeMovementState;
-
         let fog = FogState::new(8, 8);
         for (kind, category) in [
             ("MTNK", EntityCategory::Unit),
@@ -1230,10 +1226,10 @@ mod tests {
                 GameEntity::test_default_of_category(1, kind, "Americans", 2, 2, category);
             actor.lifecycle.set_in_limbo_for_test(false);
             for inside in [false, true] {
-                actor.low_bridge_tube_state = inside.then(|| {
-                    LowBridgeTubeMovementState::for_test(TubeId(0), 1, DriveCoord::cell(3, 2, 0))
-                });
-                let record = ObjectRecord::of_test(&actor);
+                let mut record = ObjectRecord::of_test(&actor);
+                // PresentationFrame fills this from the object's tube row
+                // (`frame.rs`, `in_tube`); admission is what this test pins.
+                record.in_tube = inside;
                 let admitted = |purpose| {
                     tactical_entity_admission(
                         purpose,

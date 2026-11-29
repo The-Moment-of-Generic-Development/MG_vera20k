@@ -163,9 +163,10 @@ pub(super) fn core_search_cells(
     actor: &crate::sim::game_entity::GameEntity,
     goal: crate::sim::components::DriveCoord,
     terrain: Option<&crate::map::resolved_terrain::ResolvedTerrainGrid>,
+    tube: Option<crate::sim::movement::tube_movement::LowBridgeTubeMovementState>,
 ) -> ((u16, u16), (u16, u16)) {
     let start = super::foot_path::coord_cell(
-        super::foot_coordinate::navigation_coordinate(actor, terrain)
+        super::foot_coordinate::navigation_coordinate(actor, terrain, tube)
             .expect("a path requester has its active locomotor"),
     );
     (
@@ -273,7 +274,7 @@ impl FootPathRequest {
         use super::movement_path::MovePathFailure;
         let snap = &self.visit.snap;
         let actor = entities.get(self.entity_id).expect("live suspended mover");
-        let (mut start, goal) = core_search_cells(actor, goal, ctx.resolved_terrain);
+        let (mut start, goal) = core_search_cells(actor, goal, ctx.resolved_terrain, ctx.tube);
         if self.retain_head {
             // Run_AStar @ 0x004CBBA0 walks Find_Path's retained prefix
             // from the live navigation coordinate before starting at 42C900.

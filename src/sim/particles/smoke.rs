@@ -199,9 +199,13 @@ pub(super) fn tick_system(sim: &mut Simulation, rules: &RuleSet, id: u64) {
 /// `10027DAA..10027E02`): the owner is a Foot (flag 4) whose signed tube byte
 /// `+0x684` is not negative.
 pub(super) fn owner_in_tube(sim: &Simulation, owner: Option<u64>) -> bool {
-    owner
-        .and_then(|id| sim.substrate.entities.get(id))
-        .is_some_and(|owner| owner.category().is_foot() && owner.active_tube().is_some())
+    owner.is_some_and(|id| {
+        sim.substrate
+            .entities
+            .get(id)
+            .is_some_and(|owner| owner.category().is_foot())
+            && sim.substrate.active_tube(id).is_some()
+    })
 }
 
 /// SmokeAI62C540 body; the shared dispatcher owns the subsequent EC tail.

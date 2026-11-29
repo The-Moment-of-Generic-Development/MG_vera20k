@@ -52,10 +52,11 @@ pub(super) fn stored_head(entity: &GameEntity) -> Option<DriveCoord> {
 pub(super) fn navigation_coordinate(
     entity: &GameEntity,
     terrain: Option<&ResolvedTerrainGrid>,
+    tube: Option<super::tube_movement::LowBridgeTubeMovementState>,
 ) -> Result<DriveCoord, String> {
     // Foot+684 is tested before dereferencing the locomotor, even on a row
     // awaiting Uninit. Tube+28 is the exit, not the retained transit target.
-    if let Some(state) = entity.active_tube() {
+    if let Some(state) = tube {
         let tube = terrain
             .and_then(|grid| grid.tube(state.tube_id()))
             .ok_or("Foot coordinate references a missing active TubeClass")?;
@@ -113,7 +114,7 @@ impl Simulation {
             .ok_or("ShouldBeOnBridge requires map cells")?;
         let cells = crate::map::resolved_terrain::NativeCellQuery::canonical(terrain);
         let current = super::ground_pose::position_world_coord(&entity.position);
-        let in_tube = entity.active_tube().is_some();
+        let in_tube = self.substrate.active_tube(id).is_some();
         let navigation = if in_tube {
             current
         } else {
@@ -134,7 +135,11 @@ impl Simulation {
             .entities
             .get(id)
             .ok_or("Foot coordinate owner disappeared")?;
-        navigation_coordinate(entity, self.resolved_terrain.as_ref())
+        navigation_coordinate(
+            entity,
+            self.resolved_terrain.as_ref(),
+            self.substrate.active_tube(id).copied(),
+        )
     }
 
     /// The object's own coordinate ([`current_coordinate`]), altitude

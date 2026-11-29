@@ -165,16 +165,20 @@ fn gsi_04_15_active_tube_leaf_preempts_unit_and_infantry_mission_host() {
         for _ in 0..41 {
             entity.mission.count_ai_visit();
         }
-        entity.low_bridge_tube_state = Some(LowBridgeTubeMovementState::for_test(
-            TubeId(0),
-            1,
-            DriveCoord {
-                x: 384,
-                y: 128,
-                z: 17,
-            },
-        ));
+        let tube_entity = entity.stable_id();
         sim.substrate.entities.insert(entity);
+        sim.substrate.install_low_bridge_tube(
+            tube_entity,
+            Some(LowBridgeTubeMovementState::for_test(
+                TubeId(0),
+                1,
+                DriveCoord {
+                    x: 384,
+                    y: 128,
+                    z: 17,
+                },
+            )),
+        );
         let original_building_owner = sim.interner.intern("Russians");
         // Keep the later combat/capture target adjacent to the Tube exit.
         // A marked building on the exit itself correctly blocks finalization.
@@ -226,7 +230,7 @@ fn gsi_04_15_active_tube_leaf_preempts_unit_and_infantry_mission_host() {
                 "{category:?}"
             );
             assert_eq!(entity.mission.queued(), MissionId::NONE, "{category:?}");
-            assert!(entity.low_bridge_tube_state.is_none(), "{category:?}");
+            assert!(sim.substrate.low_bridge_tube(1).is_none(), "{category:?}");
             assert!(entity.lifecycle.cell_marked(), "{category:?}");
             assert!(
                 sim.substrate

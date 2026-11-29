@@ -142,7 +142,7 @@ fn capture_probe(
         "movement_zone": object.movement_zone.matrix_row(), "speed_type":format!("{:?}",object.speed_type),
         "position":actor.position, "on_bridge":actor.on_bridge(), "in_playfield":actor.in_playfield(),
         "mission_only":actor.is_mission_only(), "lifecycle":actor.lifecycle,
-        "tube":actor.low_bridge_tube_state, "locomotor":actor.locomotor,
+        "tube":sim.substrate.low_bridge_tube(engineer).copied(), "locomotor":actor.locomotor,
         "mission":actor.mission, "navigation":actor.navigation,
         "team_present":sim.team_script_vm.team_for_member(engineer).is_some(),
         "navigation_coord":navigation_coord, "destination_coord":destination,

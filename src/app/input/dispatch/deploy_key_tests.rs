@@ -77,13 +77,17 @@ fn simple_deployer_key_preserves_infantry_and_transport_routes() {
         deploy_key_command(&sim, Some(&rules), firer, sim.session().current_house()),
         Some(Command::DeployMcv { entity_id: firer })
     );
-    sim.entity_mut_for_test(heli).unwrap().low_bridge_tube_state = Some(
-        crate::sim::movement::tube_movement::LowBridgeTubeMovementState::for_test(
-            crate::map::tube_facts::TubeId(0),
-            0,
-            crate::sim::components::DriveCoord::cell(10, 10, 0),
-        ),
-    );
+    sim.substrate_mut_for_test()
+        .install_low_bridge_tube_for_test(
+            heli,
+            Some(
+                crate::sim::movement::tube_movement::LowBridgeTubeMovementState::for_test(
+                    crate::map::tube_facts::TubeId(0),
+                    0,
+                    crate::sim::components::DriveCoord::cell(10, 10, 0),
+                ),
+            ),
+        );
     // CanDeploySlashUnload refuses a unit in a tube (`0x00700E59`).
     assert!(
         deploy_key_commands(&sim, Some(&rules), &[heli], sim.session().current_house()).is_empty()

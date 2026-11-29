@@ -947,6 +947,7 @@ pub fn entity_navigation_cell_identity(
         &crate::rules::ruleset::RuleSet,
         &crate::sim::intern::StringInterner,
     )>,
+    tube: Option<super::tube_movement::LowBridgeTubeMovementState>,
 ) -> Result<NativeCellIdentity, String> {
     let coordinate = super::navcom::object_navigation_coordinate(
         entity,
@@ -954,6 +955,7 @@ pub fn entity_navigation_cell_identity(
         Some(cells.terrain()),
         rules,
         || Err("a null requester has no coordinate".into()),
+        tube,
     )?;
     Ok(navigation_cell_lookup(coordinate, cells))
 }

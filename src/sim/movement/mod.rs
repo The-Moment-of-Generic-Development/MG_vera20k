@@ -183,6 +183,8 @@ pub(super) struct PathfindingContext<'a> {
     pub resolved_terrain: Option<&'a ResolvedTerrainGrid>,
     pub playfield_bounds: Option<PlayfieldBounds>,
     pub blocker_neighbor_counts: Option<&'a crate::sim::pathfinding::BlockerNeighborCounts>,
+    /// A Foot's active tube row: navigation takes its exit, not the head.
+    pub tube: Option<crate::sim::movement::tube_movement::LowBridgeTubeMovementState>,
 }
 
 /// Snapshot of mover properties taken before the inner movement loop.

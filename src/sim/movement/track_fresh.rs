@@ -273,7 +273,7 @@ impl Simulation {
             &mut self.path_batch,
             &self.resolved_terrain,
             &self.overlay_grid,
-            &self.substrate.entities,
+            &self.substrate,
             id,
             call.args.waiting_request(),
         ) {
@@ -556,7 +556,7 @@ impl Simulation {
             &mut self.path_batch,
             &self.resolved_terrain,
             &self.overlay_grid,
-            &self.substrate.entities,
+            &self.substrate,
             id,
             super::path_batch::WaitingRequest::Code2Ladder { urgency },
         ) {

@@ -993,7 +993,7 @@ fn unit_want_ride(sim: &Simulation, unit: u64, rules: &RuleSet) -> RadioResponse
     if entity.is_warped_out() {
         return RadioResponse::None;
     }
-    let in_tube = entity.low_bridge_tube_state.is_some();
+    let in_tube = sim.substrate.low_bridge_tube(unit).is_some();
     if let Some(terrain) = sim.resolved_terrain.as_ref()
         && let Ok(coord) = sim.navigation_target_coordinate(NavTargetRef::object(unit), None, rules)
     {

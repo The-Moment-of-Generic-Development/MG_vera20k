@@ -386,16 +386,14 @@ fn follow_friendlies_tube_uses_exit_cell_and_does_not_touch_attack_target() {
         cells,
         vec![TubeFact::explicit((8, 4), (18, 4), 2, vec![2; 10])],
     ));
-    f.sim
-        .substrate
-        .entities
-        .get_mut(friendly)
-        .unwrap()
-        .low_bridge_tube_state = Some(LowBridgeTubeMovementState::for_test(
-        TubeId(0),
-        0,
-        DriveCoord::cell(9, 4, 0),
-    ));
+    f.sim.substrate.install_low_bridge_tube(
+        friendly,
+        Some(LowBridgeTubeMovementState::for_test(
+            TubeId(0),
+            0,
+            DriveCoord::cell(9, 4, 0),
+        )),
+    );
     f.target(f.member, Some(TargetKind::Entity(enemy)));
     f.step();
     let state = f.sim.team_script_vm.team(f.team).unwrap();

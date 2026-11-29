@@ -358,7 +358,7 @@ impl Simulation {
                 || (matches!(
                     entity.category(),
                     EntityCategory::Unit | EntityCategory::Infantry
-                ) && entity.active_tube().is_some()))
+                ) && self.substrate.active_tube(id).is_some()))
         {
             return None;
         }

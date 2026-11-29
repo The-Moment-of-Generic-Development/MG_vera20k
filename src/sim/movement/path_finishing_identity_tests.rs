@@ -92,6 +92,7 @@ fn production_finisher_forwards_native_real_and_mutable_dummy_receipts() {
                     resolved_terrain: Some(&terrain),
                     playfield_bounds: None,
                     blocker_neighbor_counts: None,
+                    tube: None,
                 },
                 foot: &entry,
                 markers: None,

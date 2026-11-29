@@ -90,7 +90,7 @@ impl Simulation {
                 .exact_z_leptons()
                 .or(entity.position.exact_z_leptons());
         }
-        if entity.active_tube().is_some() {
+        if self.substrate.active_tube(stable_id).is_some() {
             return None;
         }
         let aircraft_type = (entity.category() == EntityCategory::Aircraft)

@@ -26,7 +26,6 @@ use crate::sim::intern::InternedId;
 use crate::sim::miner::Miner;
 use crate::sim::mission::{MissionCom, MissionLeafState, MissionType};
 use crate::sim::movement::locomotor::LocomotorState;
-use crate::sim::movement::tube_movement::LowBridgeTubeMovementState;
 use crate::sim::passenger::PassengerRole;
 use crate::sim::radio::Contacts;
 use crate::sim::superweapon::invulnerability::InvulnerabilityState;
@@ -212,9 +211,6 @@ pub struct GameEntity {
     /// Instance stealth grant; sim::cloak_disguise owns its mutations.
     #[serde(default)]
     pub(crate) stealth_ability: StealthAbility,
-    /// Foot's retained map tunnel byte, cursor and target; native notes: docs/zh-CN/game-entity-native-notes.md §low_bridge_tube_state
-    #[serde(default)]
-    pub low_bridge_tube_state: Option<LowBridgeTubeMovementState>,
     /// Controller-owned reversible mind-control manager (`TechnoClass+0x2BC`), owned by; native notes: docs/zh-CN/game-entity-native-notes.md §capture_manager
     #[serde(default)]
     pub capture_manager: Option<Box<crate::sim::capture_manager::CaptureManagerState>>,
@@ -1867,7 +1863,6 @@ impl GameEntity {
             slave_manager: None,
             cloak: None,
             stealth_ability: StealthAbility::default(),
-            low_bridge_tube_state: None,
             capture_manager: None,
             spawn_manager: None,
             fall: ObjectFallState::default(),

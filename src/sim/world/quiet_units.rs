@@ -70,6 +70,7 @@ impl Simulation {
                         miner_harvesting,
                         self.substrate.behind_anim(id).is_some(),
                         self.substrate.voxel_recoil_moves(id),
+                        self.substrate.active_tube(id).is_some(),
                     )
                 })
         });
@@ -110,6 +111,7 @@ impl Simulation {
                 miner_harvesting,
                 self.substrate.behind_anim(id).is_some(),
                 self.substrate.voxel_recoil_moves(id),
+                self.substrate.active_tube(id).is_some(),
             ),
             "quiet unit {id} ({}) no longer rests on frame {frame}",
             self.interner.resolve(entity.type_ref())
@@ -133,6 +135,7 @@ pub(crate) fn rests(
     miner_harvesting: bool,
     behind_anim: bool,
     recoil_moves: bool,
+    in_tube: bool,
 ) -> bool {
     entity.category() == EntityCategory::Unit
         // The fire visit (`UnitClass::AI @ 0x007365E1`, `0x007365E8`): no
@@ -161,7 +164,7 @@ pub(crate) fn rests(
         && !entity.is_warping_in()
         // The tube tests (`UnitClass::AI @ 0x007360C0`) and the death count
         // (`0x0073635B`).
-        && entity.active_tube().is_none()
+        && !in_tube
         && !entity.unit_death_counter.running()
         // Both drain steps.
         && entity.drain.is_idle()

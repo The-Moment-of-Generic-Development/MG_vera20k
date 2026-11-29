@@ -107,6 +107,7 @@ pub(super) fn hash_entity_owed(
     behind_anim: Option<crate::sim::anim_class::AnimId>,
     ares_super: Option<crate::sim::module_rows::AresSuperRow>,
     damage_fires: Option<crate::sim::anim_class::DamageFires>,
+    tube: Option<crate::sim::movement::tube_movement::LowBridgeTubeMovementState>,
     hasher: &mut StateHasher,
 ) {
     entity.stable_id().hash(hasher);
@@ -711,7 +712,7 @@ pub(super) fn hash_entity_owed(
         .spotlight_capable()
         .hash(hasher);
     entity.building.building_light.light().hash(hasher);
-    entity.low_bridge_tube_state.hash(hasher);
+    crate::sim::module_rows::hash_low_bridge_tube(tube, hasher);
     entity.stealth_ability.granted().hash(hasher);
     // The Ares attached cloak, folded only while set, so a stock game's
     // stream stays as it was.

@@ -357,7 +357,15 @@ impl Simulation {
                 let underwater = self
                     .object_type(entity.type_ref(), rules)
                     .is_some_and(|object| object.underwater);
-                wake_anchor_for(entity, rules_context, underwater, terrain, binary_frame)
+                let in_tube = self.substrate.active_tube(entity.stable_id()).is_some();
+                wake_anchor_for(
+                    entity,
+                    rules_context,
+                    underwater,
+                    in_tube,
+                    terrain,
+                    binary_frame,
+                )
             })
             .collect();
         if wake_positions.is_empty() {

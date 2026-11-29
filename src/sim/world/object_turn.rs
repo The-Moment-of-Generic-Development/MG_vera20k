@@ -22,13 +22,13 @@ pub(super) fn foot_body_counter_admitted(tube_active_at_entry: bool) -> bool {
 /// `UnitClass::AI` (`0x007360C0`) and `InfantryClass::AI` (`0x0051BAB0`)
 /// give an object holding a tube (`Foot+0x684`) the whole turn
 /// ([`Simulation::tube_object_turn`]).
-fn tube_active(entity: &crate::sim::game_entity::GameEntity) -> bool {
+fn tube_active(entity: &crate::sim::game_entity::GameEntity, in_tube: bool) -> bool {
     !entity.death.is_dying()
         && matches!(
             entity.category(),
             EntityCategory::Unit | EntityCategory::Infantry
         )
-        && entity.active_tube().is_some()
+        && in_tube
 }
 
 #[cfg(all(test, tests_sim_world_c_o))]
@@ -591,11 +591,12 @@ impl Simulation {
         overlay_registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,
     ) -> Result<movement::MovementTickStats, super::FrameAdvanceError> {
         let mut effects = super::FrameEffects::default();
+        let in_tube = self.substrate.active_tube(stable_id).is_some();
         if self
             .substrate
             .entities
             .get(stable_id)
-            .is_some_and(tube_active)
+            .is_some_and(|entity| tube_active(entity, in_tube))
         {
             return self
                 .tube_object_turn(
@@ -1039,13 +1040,14 @@ impl Simulation {
         // A quiet unit holds no tube (`world::quiet_units`). The mark only
         // clears during a turn, so a turn that starts loud stays loud and
         // asks no more; one that starts quiet asks the live mark.
+        let in_tube = sim.substrate.active_tube(stable_id).is_some();
         let (tube_active_at_entry, was_structure, entered_quiet) = sim
             .substrate
             .entities
             .get_and_quiet(stable_id)
             .map_or((false, false, false), |(entity, quiet)| {
                 (
-                    !quiet && tube_active(entity),
+                    !quiet && tube_active(entity, in_tube),
                     entity.category() == EntityCategory::Structure,
                     quiet,
                 )

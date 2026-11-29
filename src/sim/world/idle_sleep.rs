@@ -453,7 +453,8 @@ impl Simulation {
         let leaf = entity.mission_leaf.as_infantry()?;
         let health = entity.health.current();
         let behind_anim = self.substrate.behind_anim(id).is_some();
-        let idle = infantry_rests(entity, object, behind_anim)
+        let in_tube = self.substrate.active_tube(id).is_some();
+        let idle = infantry_rests(entity, object, behind_anim, in_tube)
             && matches!(
                 entity.mission.current().known(),
                 Some(MissionType::Guard | MissionType::AreaGuard)
@@ -522,6 +523,7 @@ fn infantry_rests(
     entity: &crate::sim::game_entity::GameEntity,
     object: &ObjectType,
     behind_anim: bool,
+    in_tube: bool,
 ) -> bool {
     object.idle_rate == 0
         && entity.attack_target.target().is_none()
@@ -535,7 +537,7 @@ fn infantry_rests(
         && !entity.is_warped_out()
         && !entity.is_warping_in()
         // The tube tests return before the AI counter.
-        && entity.active_tube().is_none()
+        && !in_tube
         && entity.drain.is_idle()
         && !entity.veterancy.rank_changed()
         && !crate::sim::rocking::updates(entity)

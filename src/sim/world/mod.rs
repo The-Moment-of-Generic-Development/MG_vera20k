@@ -1668,6 +1668,7 @@ pub(crate) fn wake_anchor_for(
     entity: &crate::sim::game_entity::GameEntity,
     rules: crate::sim::movement::SpeedRules<'_>,
     underwater: bool,
+    in_tube: bool,
     terrain: Option<&ResolvedTerrainGrid>,
     binary_frame: u32,
 ) -> Option<crate::sim::anim_class::AnimWorldCoord> {
@@ -1681,7 +1682,7 @@ pub(crate) fn wake_anchor_for(
         // Hover Process 514705..514717 exits before its wake on entering
         // a tube. The Drive/Ship tails have no such check.
         Some(crate::rules::locomotor_type::LocomotorKind::Hover) => {
-            binary_frame.is_multiple_of(10) && entity.active_tube().is_none()
+            binary_frame.is_multiple_of(10) && !in_tube
         }
         Some(crate::rules::locomotor_type::LocomotorKind::Ship) => {
             binary_frame.is_multiple_of(8) && !underwater

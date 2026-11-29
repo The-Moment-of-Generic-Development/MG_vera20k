@@ -38,7 +38,11 @@ fn source_cell(
         .entities
         .get(id)
         .ok_or("retired burrowing Unit")?;
-    let point = foot_coordinate::navigation_coordinate(actor, Some(cells.terrain()))?;
+    let point = foot_coordinate::navigation_coordinate(
+        actor,
+        Some(cells.terrain()),
+        sim.substrate.active_tube(id).copied(),
+    )?;
     Ok(((point.x / 256) as i16, (point.y / 256) as i16))
 }
 
@@ -352,6 +356,7 @@ impl Simulation {
                     .ok_or("retired burrowing Unit")?,
                 &cells,
                 Some((rules, &self.interner)),
+                self.substrate.active_tube(id).copied(),
             )?;
             if cells.flags(current) & 0x100 != 0 && !self.foot_should_be_on_bridge(id)? {
                 //742023 retains Cell+24 across GetZoneID, then rereads it as

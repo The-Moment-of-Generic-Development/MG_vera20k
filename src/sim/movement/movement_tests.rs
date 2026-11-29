@@ -125,7 +125,7 @@ fn ordinary_drive_retires_selector_before_entering_an_explicit_tube() {
         sim.process_ground_locomotor_for_test(1, Some(&rules), Some(&grid), None)
             .unwrap();
         let entity = sim.substrate.entities.get(1).unwrap();
-        if let Some(tube) = entity.low_bridge_tube_state {
+        if let Some(tube) = sim.substrate.low_bridge_tube(1).copied() {
             // Terminal4B22AF->4B1F5C writes residual and returns AL=0 at
             // 4B25F9; the outer Process continues into Process_Movement
             // (0x4B0647) and Process_Track(1) (0x4B0AAA), whose direction-8
@@ -220,22 +220,15 @@ fn ordinary_drive_retires_selector_before_entering_an_explicit_tube() {
         sim.session.set_binary_frame_for_test(frame);
         sim.process_ground_locomotor_for_test(1, Some(&rules), Some(&grid), None)
             .unwrap();
-        if sim
-            .substrate
-            .entities
-            .get(1)
-            .unwrap()
-            .low_bridge_tube_state
-            .is_none()
-        {
+        if sim.substrate.low_bridge_tube(1).is_none() {
             break;
         }
     }
-    let entity = sim.substrate.entities.get(1).unwrap();
     assert!(
-        entity.low_bridge_tube_state.is_none(),
+        sim.substrate.low_bridge_tube(1).is_none(),
         "the unit left the tube"
     );
+    let entity = sim.substrate.entities.get(1).unwrap();
     assert_eq!(
         crate::sim::movement::ground_pose::position_world_coord(&entity.position),
         DriveCoord::cell(5, 0, 0)
@@ -712,14 +705,17 @@ fn entry_active_tube_excludes_drive_slope_process_for_the_whole_turn() {
     entity.set_owner_for_test(sim.intern("Americans"));
     entity.set_type_ref_for_test(sim.intern("DRIVE"));
     entity.locomotor = Some(LocomotorState::for_test_kind(LocomotorKind::Drive));
-    entity.low_bridge_tube_state = Some(
-        crate::sim::movement::tube_movement::LowBridgeTubeMovementState::for_test(
-            crate::map::tube_facts::TubeId(0),
-            0,
-            DriveCoord::cell(0, 0, 0),
+    sim.substrate.entities.insert(entity);
+    sim.substrate.install_low_bridge_tube(
+        1,
+        Some(
+            crate::sim::movement::tube_movement::LowBridgeTubeMovementState::for_test(
+                crate::map::tube_facts::TubeId(0),
+                0,
+                DriveCoord::cell(0, 0, 0),
+            ),
         ),
     );
-    sim.substrate.entities.insert(entity);
 
     drive_ship_slope_process_tick(&mut sim, &terrain, 30);
     assert_eq!(

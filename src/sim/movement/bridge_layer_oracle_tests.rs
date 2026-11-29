@@ -114,13 +114,6 @@ pub(crate) fn candidate(input: &Value, id: u64, type_name: &str) -> GameEntity {
             _ => entity.locomotor.as_mut().unwrap().set_step_head(Some(head)),
         }
     }
-    if input["tube"].is_array() {
-        entity.low_bridge_tube_state = Some(LowBridgeTubeMovementState::for_test(
-            TubeId(0),
-            0,
-            DriveCoord { x: 0, y: 0, z: 0 },
-        ));
-    }
     if input["nav_com_coord"].is_array() {
         let nav = coord(&input["nav_com_coord"]);
         entity
@@ -131,6 +124,22 @@ pub(crate) fn candidate(input: &Value, id: u64, type_name: &str) -> GameEntity {
             }));
     }
     entity
+}
+
+/// The corpus row's tube is a module-table row, so it cannot ride on the
+/// entity `candidate` builds: a caller that inserts the entity installs the
+/// row on its store right after.
+pub(crate) fn install_candidate_tube(sim: &mut Simulation, id: u64, input: &Value) {
+    if input["tube"].is_array() {
+        sim.substrate.install_low_bridge_tube(
+            id,
+            Some(LowBridgeTubeMovementState::for_test(
+                TubeId(0),
+                0,
+                DriveCoord { x: 0, y: 0, z: 0 },
+            )),
+        );
+    }
 }
 
 pub(crate) fn terrain(input: &Value) -> ResolvedTerrainGrid {
@@ -280,6 +289,7 @@ fn native_bridge_fresh_drive_ship_queries_survive_snapshot() {
             let _ = loco.install_ship_state_for_test(None);
         };
         sim.substrate.entities.insert(entity);
+        install_candidate_tube(&mut sim, 1, input);
         let bytes = crate::sim::snapshot::GameSnapshot::save(&sim, 1, 0, context, 0);
         let mut restored = crate::sim::snapshot::GameSnapshot::load(&bytes)
             .unwrap()
@@ -340,6 +350,7 @@ fn native_bridge_layers_match_all_416_original_rows() {
             sim.substrate
                 .entities
                 .insert(candidate(input, 1, "DEFENDER"));
+            install_candidate_tube(&mut sim, 1, input);
             sim.foot_navigation_coordinate(1).unwrap()
         };
         assert_eq!(

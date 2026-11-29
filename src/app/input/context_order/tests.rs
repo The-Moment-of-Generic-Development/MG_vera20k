@@ -2831,13 +2831,17 @@ fn retail_siege_chopper_self_click_and_cursor_offer_the_same_deploy_action() {
         None,
         "a group self-click remains selection"
     );
-    sim.entity_mut_for_test(id).unwrap().low_bridge_tube_state = Some(
-        crate::sim::movement::tube_movement::LowBridgeTubeMovementState::for_test(
-            crate::map::tube_facts::TubeId(0),
-            0,
-            crate::sim::components::DriveCoord::cell(10, 10, 0),
-        ),
-    );
+    sim.substrate_mut_for_test()
+        .install_low_bridge_tube_for_test(
+            id,
+            Some(
+                crate::sim::movement::tube_movement::LowBridgeTubeMovementState::for_test(
+                    crate::map::tube_facts::TubeId(0),
+                    0,
+                    crate::sim::components::DriveCoord::cell(10, 10, 0),
+                ),
+            ),
+        );
     assert_eq!(
         self_click_command(&sim, rules, None, owner, &[id], Some(&hover), false),
         None

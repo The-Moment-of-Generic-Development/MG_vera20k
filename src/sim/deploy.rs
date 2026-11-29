@@ -313,7 +313,7 @@ impl Simulation {
                 if ares && (entity.is_falling_down() || entity.is_warping_in()) {
                     return false;
                 }
-                if entity.active_tube().is_some() {
+                if self.substrate.active_tube(id).is_some() {
                     return false;
                 }
                 let bunkered = entity.bunker.link().installed_in().is_some();

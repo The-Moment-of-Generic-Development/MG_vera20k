@@ -180,7 +180,6 @@ use crate::rules::locomotor_type::{LocomotorKind, MovementZone, SpeedType};
 use crate::rules::ruleset::RuleSet;
 use crate::sim::combat::TargetKind;
 use crate::sim::components::{DriveCoord, NavTargetRef};
-use crate::sim::entity_store::EntityStore;
 use crate::sim::game_entity::GameEntity;
 use crate::sim::intern::InternedId;
 use crate::sim::mission::MissionId;
@@ -591,6 +590,7 @@ fn heads_for_own_cell(
     foot: &GameEntity,
     request: WaitingRequest,
     terrain: Option<&ResolvedTerrainGrid>,
+    tube: Option<crate::sim::movement::tube_movement::LowBridgeTubeMovementState>,
 ) -> bool {
     let destination = match request {
         WaitingRequest::Code2Ladder { .. } => code2_ladder_destination(foot),
@@ -599,7 +599,8 @@ fn heads_for_own_cell(
         | WaitingRequest::StraightReentry { .. } => no_queue_destination(foot),
     };
     destination.is_some_and(|destination| {
-        let (start, goal) = super::movement_tick::core_search_cells(foot, destination, terrain);
+        let (start, goal) =
+            super::movement_tick::core_search_cells(foot, destination, terrain, tube);
         start == goal
     })
 }
@@ -622,7 +623,7 @@ impl Simulation {
         path_batch: &mut Option<PathBatch>,
         resolved_terrain: &Option<ResolvedTerrainGrid>,
         overlay_grid: &Option<OverlayGrid>,
-        entities: &EntityStore,
+        substrate: &crate::sim::world::ObjectSubstrate,
         id: u64,
         request: WaitingRequest,
     ) -> bool {
@@ -638,9 +639,11 @@ impl Simulation {
             slot.claimed = true;
             return false;
         }
-        if entities
+        let tube = substrate.active_tube(id).copied();
+        if substrate
+            .entities
             .get(id)
-            .is_some_and(|foot| heads_for_own_cell(foot, request, resolved_terrain.as_ref()))
+            .is_some_and(|foot| heads_for_own_cell(foot, request, resolved_terrain.as_ref(), tube))
         {
             return false;
         }
@@ -1119,6 +1122,7 @@ impl Simulation {
                 actor,
                 goal,
                 self.resolved_terrain.as_ref(),
+                self.substrate.active_tube(request.entity_id).copied(),
             )
             .0,
             on_bridge: actor.on_bridge(),

@@ -6,8 +6,8 @@
 //! gate in `debug_check_module_rows` looks for — so callers go through these
 //! owners instead of touching `GameEntity::note_module` themselves.
 //!
-//! `behind_anim`, `ares_super`, `voxel_recoil` and `damage_fires` are the
-//! builtin payloads moved here so far.
+//! `behind_anim`, `ares_super`, `voxel_recoil`, `damage_fires` and
+//! `low_bridge_tube` are the builtin payloads moved here so far.
 //! The rest still live as `GameEntity` fields until their own move; a module
 //! keeps a field and a row at the same time only while that move is in progress.
 
@@ -17,6 +17,7 @@ use crate::rules::recoil::{RecoilConfig, RecoilControl};
 use crate::sim::anim_class::{AnimId, DamageFires};
 use crate::sim::entity_layout::BuiltinModule;
 use crate::sim::module_pool::ModulePool;
+use crate::sim::movement::tube_movement::LowBridgeTubeMovementState;
 use crate::sim::world::ObjectSubstrate;
 
 /// The per-match builtin module row tables, one pool per module.
@@ -48,6 +49,10 @@ pub(crate) struct ModuleRows {
     /// pass and kept until the entity leaves the store.
     #[serde(default)]
     pub(crate) damage_fires: ModulePool<DamageFires>,
+    /// Foot's held tube (`FootClass+0x684`): the truncated byte, cursor and
+    /// target while it is inside a tube, installed at entry and retired at exit.
+    #[serde(default)]
+    pub(crate) low_bridge_tube: ModulePool<LowBridgeTubeMovementState>,
 }
 
 impl ObjectSubstrate {
@@ -236,6 +241,52 @@ impl ObjectSubstrate {
         }
     }
 
+    /// The foot tube row `id` holds, if any.
+    pub fn low_bridge_tube(&self, id: u64) -> Option<&LowBridgeTubeMovementState> {
+        self.module_rows.low_bridge_tube.get(id)
+    }
+
+    /// The foot tube row while the stored byte still reads as a tube: Unit AI
+    /// 7363A4 and Infantry AI 51BAB8 require a nonnegative signed byte, and
+    /// GetDestinationCoords 4DBDF7 / ShouldBeOnBridge 4DDC40 use the same gate.
+    pub fn active_tube(&self, id: u64) -> Option<&LowBridgeTubeMovementState> {
+        self.low_bridge_tube(id)
+            .filter(|state| state.tube_id().0 <= i8::MAX as u16)
+    }
+
+    /// Install the foot tube row and record its bit (§2.5.5).
+    ///
+    /// A foot enters a tube after the construction stamp (`walk_tube_head`,
+    /// Drive's track arm), so the installer names the `LowBridgeTube` bit itself.
+    /// `None` is the out-of-range arm of `LowBridgeTubeMovementState::entered`:
+    /// no row, so the bit goes too.
+    pub(crate) fn install_low_bridge_tube(
+        &mut self,
+        id: u64,
+        state: Option<LowBridgeTubeMovementState>,
+    ) {
+        let Some(entity) = self.entities.get_mut(id) else {
+            return;
+        };
+        install_low_bridge_tube_row(&mut self.module_rows, entity, state);
+    }
+
+    /// Retire the foot tube row and its bit: the foot left the tube.
+    pub(crate) fn retire_low_bridge_tube(&mut self, id: u64) {
+        self.install_low_bridge_tube(id, None);
+    }
+
+    /// Client tests put a foot in a tube through the substrate: the installer
+    /// stays inside the simulation, and the app crate sees only this door.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn install_low_bridge_tube_for_test(
+        &mut self,
+        id: u64,
+        state: Option<LowBridgeTubeMovementState>,
+    ) {
+        self.install_low_bridge_tube(id, state);
+    }
+
     /// Drop every row `id` owned. Called once the entity leaves the store: a
     /// row that outlives it names an entity the gate no longer finds.
     pub(crate) fn forget_module_rows(&mut self, id: u64) {
@@ -243,6 +294,7 @@ impl ObjectSubstrate {
         self.module_rows.ares_super.remove(id);
         self.module_rows.voxel_recoil.remove(id);
         self.module_rows.damage_fires.remove(id);
+        self.module_rows.low_bridge_tube.remove(id);
     }
 
     /// Re-name the bits of every row that moved to the module table.
@@ -256,6 +308,7 @@ impl ObjectSubstrate {
         let ares_supers: Vec<u64> = self.module_rows.ares_super.ids().collect();
         let voxel_recoils: Vec<u64> = self.module_rows.voxel_recoil.ids().collect();
         let damage_fires: Vec<u64> = self.module_rows.damage_fires.ids().collect();
+        let tubes: Vec<u64> = self.module_rows.low_bridge_tube.ids().collect();
         for id in behind_anims {
             self.note_behind_anim_row(id, true);
         }
@@ -269,6 +322,11 @@ impl ObjectSubstrate {
         }
         for id in damage_fires {
             self.note_damage_fires_row(id, true);
+        }
+        for id in tubes {
+            if let Some(entity) = self.entities.get_mut(id) {
+                entity.note_module(BuiltinModule::LowBridgeTube, true);
+            }
         }
     }
 }
@@ -292,6 +350,26 @@ pub(crate) fn install_voxel_recoil_row(
         rows.voxel_recoil.remove(id);
     }
     entity.note_module(BuiltinModule::VoxelRecoil, config.enabled());
+}
+
+/// The one place a foot tube row and its bit are installed together: the entry
+/// paths hold the id, the step holds the store and the rows.
+pub(crate) fn install_low_bridge_tube_row(
+    rows: &mut ModuleRows,
+    entity: &mut crate::sim::game_entity::GameEntity,
+    state: Option<LowBridgeTubeMovementState>,
+) {
+    let id = entity.stable_id();
+    match state {
+        Some(state) => {
+            rows.low_bridge_tube.insert(id, state);
+            entity.note_module(BuiltinModule::LowBridgeTube, true);
+        }
+        None => {
+            rows.low_bridge_tube.remove(id);
+            entity.note_module(BuiltinModule::LowBridgeTube, false);
+        }
+    }
 }
 
 // --- Voxel recoil: one owner for Techno's turret/barrel recoil (+3D8/+3F8) ---
@@ -451,4 +529,13 @@ pub(crate) fn hash_damage_fires(row: Option<DamageFires>, hasher: &mut impl std:
     let row = row.unwrap_or_default();
     row.is_active().hash(hasher);
     row.anim_ids().hash(hasher);
+}
+
+/// Hash the foot tube row exactly as the entity field was hashed: the same
+/// `Option<LowBridgeTubeMovementState>` bytes, so the digest does not move.
+pub(crate) fn hash_low_bridge_tube(
+    state: Option<LowBridgeTubeMovementState>,
+    hasher: &mut impl std::hash::Hasher,
+) {
+    state.hash(hasher);
 }

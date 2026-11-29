@@ -347,7 +347,7 @@ pub(crate) fn harvest_reach(sim: &Simulation, rules: &RuleSet, id: u64) -> Optio
     // ground lookups can stamp shared Dummy; caching OnBridge per scan loses
     // both the head-height decision and the query order.
     let current = ground_pose::position_world_coord(&entity.position);
-    let in_tube = entity.active_tube().is_some();
+    let in_tube = sim.substrate.active_tube(id).is_some();
     let source_on_bridge = ground_pose::navigation_should_be_on_bridge(
         &cells,
         if in_tube { current } else { navigation },
@@ -473,6 +473,7 @@ mod tests {
             sim.substrate
                 .entities
                 .insert(native::candidate(input, 1, "MINER"));
+            native::install_candidate_tube(&mut sim, 1, input);
             sim.interner = crate::sim::intern::test_interner();
             let reach = harvest_reach(&sim, &rules, 1).unwrap();
             assert_eq!(

@@ -1309,7 +1309,7 @@ impl Simulation {
             coordinate: self.foot_navigation_coordinate(id)?,
             marked: entity.lifecycle.cell_marked(),
             on_bridge: entity.on_bridge(),
-            in_tube: entity.active_tube().is_some(),
+            in_tube: self.substrate.active_tube(id).is_some(),
             special_type: object.movement_zone == MovementZone::Subterranean
                 || entity.category() == EntityCategory::Aircraft
                 || (entity.category() == EntityCategory::Infantry && object.jumpjet),

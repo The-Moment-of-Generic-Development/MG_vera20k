@@ -652,7 +652,11 @@ impl ObjectRecord {
                 on: entity.building.repairing.is_on(),
             },
             lifecycle: entity.lifecycle,
-            in_tube: entity.low_bridge_tube_state.is_some(),
+            in_tube: at
+                .sim
+                .substrate()
+                .low_bridge_tube(entity.stable_id())
+                .is_some(),
             locomotor: entity.locomotor.as_ref().map(|locomotor| {
                 LocomotorView::of(locomotor, || {
                     let type_name = at.sim.interner().resolve(entity.type_ref());

@@ -27,13 +27,13 @@ fn radar_fog_cell_from_leptons(x: i32, y: i32) -> Option<(u16, u16)> {
     (x >= 0 && y >= 0).then_some((x as u16, y as u16))
 }
 
-fn enemy_sensed_prefilter(entity: &crate::sim::game_entity::GameEntity) -> bool {
+fn enemy_sensed_prefilter(entity: &crate::sim::game_entity::GameEntity, in_tube: bool) -> bool {
     if entity.category() == EntityCategory::Structure {
         true
     } else if entity.category() == EntityCategory::Aircraft {
         entity.ammo().is_none_or(|ammo| (ammo.current() as i8) < 0)
     } else {
-        entity.active_tube().is_none()
+        !in_tube
     }
 }
 
@@ -513,28 +513,22 @@ mod tests {
     fn enemy_sensed_prefilter_maps_native_foot_signed_684() {
         let mut entity =
             crate::sim::game_entity::GameEntity::test_default(1, "MTNK", "Soviet", 4, 5);
-        assert!(enemy_sensed_prefilter(&entity));
-        entity.low_bridge_tube_state = Some(LowBridgeTubeMovementState::for_test(
-            TubeId(2),
-            0,
-            DriveCoord { x: 0, y: 0, z: 0 },
-        ));
-        assert!(!enemy_sensed_prefilter(&entity));
+        assert!(enemy_sensed_prefilter(&entity, false));
+        assert!(!enemy_sensed_prefilter(&entity, true));
 
         entity.set_category_for_test(EntityCategory::Aircraft);
-        entity.low_bridge_tube_state = None;
         entity.install_ammo_for_test(Some(TechnoAmmo::new(3)));
-        assert!(!enemy_sensed_prefilter(&entity));
+        assert!(!enemy_sensed_prefilter(&entity, false));
         entity.install_ammo_for_test(None);
         assert!(
-            enemy_sensed_prefilter(&entity),
+            enemy_sensed_prefilter(&entity, false),
             "Ammo=-1 keeps the signed byte negative"
         );
 
         entity.set_category_for_test(EntityCategory::Structure);
         entity.install_ammo_for_test(Some(TechnoAmmo::new(3)));
         assert!(
-            enemy_sensed_prefilter(&entity),
+            enemy_sensed_prefilter(&entity, false),
             "Building lacks AbstractFlags IsFoot"
         );
     }
@@ -1244,7 +1238,10 @@ impl RadarFacts {
         observer: Option<InternedId>,
     ) -> Self {
         Self {
-            enemy_sensed_prefilter: enemy_sensed_prefilter(entity),
+            enemy_sensed_prefilter: enemy_sensed_prefilter(
+                entity,
+                sim.substrate().active_tube(entity.stable_id()).is_some(),
+            ),
             foundation: (entity.category() == EntityCategory::Structure)
                 .then(|| parse_foundation_size(entity.seldom.type_facts.foundation())),
             location: [location.x, location.y, location.z],
@@ -1253,6 +1250,7 @@ impl RadarFacts {
                     entity,
                     cells,
                     Some((rules, sim.interner())),
+                    sim.substrate().active_tube(entity.stable_id()).copied(),
                 )
                 .ok()
             }),

@@ -676,13 +676,20 @@ pub(crate) fn nav_target_coordinate(
         )
         .ok_or_else(|| format!("NavCom coordinate target {id} disappeared"));
     };
-    object_navigation_coordinate(entity, requester, terrain, rules, || {
-        let id = requester.expect("Bunker only reads a non-null requester");
-        let entity = entities
-            .get(id)
-            .ok_or_else(|| format!("Navigation requester {id} disappeared"))?;
-        Ok(super::ground_pose::object_get_coords(entity, terrain))
-    })
+    object_navigation_coordinate(
+        entity,
+        requester,
+        terrain,
+        rules,
+        || {
+            let id = requester.expect("Bunker only reads a non-null requester");
+            let entity = entities
+                .get(id)
+                .ok_or_else(|| format!("Navigation requester {id} disappeared"))?;
+            Ok(super::ground_pose::object_get_coords(entity, terrain))
+        },
+        world.substrate.active_tube(id).copied(),
+    )
 }
 
 /// A live object's virtual+4C coordinate: Building `0x00447E90` (its type's
@@ -697,6 +704,7 @@ pub(crate) fn object_navigation_coordinate(
         &crate::sim::intern::StringInterner,
     )>,
     requester_coordinate: impl FnOnce() -> Result<DriveCoord, String>,
+    tube: Option<super::tube_movement::LowBridgeTubeMovementState>,
 ) -> Result<DriveCoord, String> {
     let id = entity.stable_id();
     if entity.category() == crate::map::entities::EntityCategory::Structure {
@@ -714,7 +722,7 @@ pub(crate) fn object_navigation_coordinate(
             requester_coordinate,
         );
     }
-    super::foot_coordinate::navigation_coordinate(entity, terrain)
+    super::foot_coordinate::navigation_coordinate(entity, terrain, tube)
 }
 
 impl crate::sim::world::Simulation {

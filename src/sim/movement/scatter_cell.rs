@@ -141,7 +141,11 @@ impl Simulation {
         let Some(bounds) = self.playfield_bounds() else {
             return Ok(None);
         };
-        let navigation = super::foot_coordinate::navigation_coordinate(foot, Some(terrain))?;
+        let navigation = super::foot_coordinate::navigation_coordinate(
+            foot,
+            Some(terrain),
+            self.substrate.active_tube(id).copied(),
+        )?;
         let seed = ((navigation.x / 256) as i16, (navigation.y / 256) as i16);
         let on_bridge = foot.on_bridge();
         let destination = select_neighbor(seed, start, |candidate, direction| {

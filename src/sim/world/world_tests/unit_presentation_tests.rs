@@ -43,7 +43,14 @@ fn a_jumpjet_cruising_over_water_leaves_no_wake() {
         jumpjet, speed, 10
     ));
     assert_eq!(
-        super::wake_anchor_for(jumpjet, speed, false, sim.resolved_terrain.as_ref(), 10),
+        super::wake_anchor_for(
+            jumpjet,
+            speed,
+            false,
+            false,
+            sim.resolved_terrain.as_ref(),
+            10
+        ),
         None
     );
 }
@@ -219,17 +226,24 @@ fn a_drive_tube_turn_omits_the_wake_even_when_it_finishes_on_water() {
     ));
     crate::sim::arena_fixture::supply_native_map(&mut sim);
     sim.remove_entity_occupancy(id);
-    let actor = sim.substrate.entities.get_mut(id).unwrap();
-    actor.position.put_location(DriveCoord::cell(1, 0, 0));
-    actor.low_bridge_tube_state = Some(LowBridgeTubeMovementState::for_test(
-        TubeId(0),
-        1,
-        DriveCoord::cell(1, 0, 0),
-    ));
+    sim.substrate
+        .entities
+        .get_mut(id)
+        .unwrap()
+        .position
+        .put_location(DriveCoord::cell(1, 0, 0));
+    sim.substrate.install_low_bridge_tube(
+        id,
+        Some(LowBridgeTubeMovementState::for_test(
+            TubeId(0),
+            1,
+            DriveCoord::cell(1, 0, 0),
+        )),
+    );
     sim.session.set_binary_frame_for_test(10);
     sim.advance_tick(&[], Some(&rules), None, Some(rules.overlay_registry()), 33);
     assert!(
-        sim.entities().get(id).unwrap().active_tube().is_none(),
+        sim.substrate.active_tube(id).is_none(),
         "the unit completed its exit"
     );
     assert!(

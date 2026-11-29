@@ -630,7 +630,9 @@ fn builtin_probe(module: BuiltinModule) -> AttachedFn {
         BuiltinModule::Invulnerability => |e| e.invulnerability.is_some(),
         BuiltinModule::Rocking => |e| e.rocking.is_some(),
         BuiltinModule::Locomotor => |e| e.locomotor.is_some(),
-        BuiltinModule::LowBridgeTube => |e| e.low_bridge_tube_state.is_some(),
+        BuiltinModule::LowBridgeTube => {
+            |e| e.modules.contains(BuiltinModule::LowBridgeTube.index())
+        }
         BuiltinModule::AresSuper => |e| e.modules.contains(BuiltinModule::AresSuper.index()),
         BuiltinModule::Disguise => |e| e.seldom.disguise.is_some(),
         BuiltinModule::Ammo => |e| e.seldom.ammo.is_some(),
@@ -802,8 +804,9 @@ fn type_declared(
 ///
 /// Every module whose payload moved to the module table (§2.5.1) is checked
 /// here too: a row must belong to a live entity that carries its bit. Today
-/// that is `behind_anim` (E30), `ares_super` (E31), `voxel_recoil` (E32) and
-/// `damage_fires` (E34); the check grows with each moved module.
+/// that is `behind_anim` (E30), `ares_super` (E31), `voxel_recoil` (E32),
+/// `damage_fires` (E34) and `low_bridge_tube` (E35); the check grows with each
+/// moved module.
 #[cfg(debug_assertions)]
 pub(crate) fn debug_check_module_rows(
     entities: &crate::sim::entity_store::EntityStore,
@@ -865,6 +868,18 @@ pub(crate) fn debug_check_module_rows(
         assert!(
             entity.modules.contains(damage_fires),
             "entity {id} carries a damage-fire row but no damage-fire module bit (§2.5.5: bit 0, row 1 is forbidden)"
+        );
+    }
+    let tube = BuiltinModule::LowBridgeTube.index();
+    for id in module_rows.low_bridge_tube.ids() {
+        let entity = entities.get(id).unwrap_or_else(|| {
+            panic!(
+                "foot tube row for entity {id} outlives its entity (§2.5.5: a row belongs to a live entity)"
+            )
+        });
+        assert!(
+            entity.modules.contains(tube),
+            "entity {id} carries a foot tube row but no foot tube module bit (§2.5.5: bit 0, row 1 is forbidden)"
         );
     }
     let recoil = BuiltinModule::VoxelRecoil.index();

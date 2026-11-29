@@ -1100,7 +1100,7 @@ impl Simulation {
                     if !matches!(
                         entity.category(),
                         EntityCategory::Unit | EntityCategory::Infantry | EntityCategory::Aircraft
-                    ) || entity.active_tube().is_some()
+                    ) || self.substrate.active_tube(entity_id).is_some()
                     {
                         continue;
                     }

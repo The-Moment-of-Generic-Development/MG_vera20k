@@ -1232,13 +1232,15 @@ fn hut_queries_pending_uninit_and_active_tube_exit_before_other_gates() {
         terrain.cells().to_vec(),
         vec![TubeFact::explicit((15, 15), (u16::MAX, 2), 0, vec![0])],
     ));
-    let e = sim.substrate.entities.get_mut(id).unwrap();
-    e.low_bridge_tube_state = Some(LowBridgeTubeMovementState::for_test(
-        TubeId(0),
-        0,
-        DriveCoord::cell(7, 8, 999),
-    ));
-    e.locomotor = None;
+    sim.substrate.install_low_bridge_tube(
+        id,
+        Some(LowBridgeTubeMovementState::for_test(
+            TubeId(0),
+            0,
+            DriveCoord::cell(7, 8, 999),
+        )),
+    );
+    sim.substrate.entities.get_mut(id).unwrap().locomotor = None;
     let coord = sim.foot_navigation_coordinate(id).unwrap();
     assert_eq!(
         serde_json::json!([coord.x, coord.y, coord.z]),
