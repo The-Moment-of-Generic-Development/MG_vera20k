@@ -669,7 +669,35 @@ impl ProcessAssets {
             bytes.extend_from_slice(b"map additions\0");
             bytes.extend_from_slice(additions.digest().as_bytes());
         }
+        // VERA: and the module chain this match declares ([ExternalModules]).
+        // The digested INIs hold the declarations as bytes; the order the
+        // modules update in is what plays, so it enters the agreement by name
+        // (§2.5.4). A rules file that declares none adds nothing, so a stock
+        // game's agreement keeps the form it had.
+        let chain = self.match_module_chain(rules, assets, Some(mode))?;
+        write_module_chain_digest(&mut bytes, &chain);
         Ok(crate::util::sha256::sha256_hex(&bytes))
+    }
+
+    /// The update chain one mode declares (§2.5.4): the rules root first, then
+    /// the mode INI layered over it, where a later section replaces the same
+    /// entry in place.
+    fn match_module_chain(
+        &self,
+        rules: &crate::rules::process_owner::NativeRulesProcessOwner,
+        assets: &AssetManager,
+        mode: Option<&str>,
+    ) -> Result<Vec<(String, Option<String>)>, String> {
+        let mut declared =
+            crate::rules::external_module::parse_external_modules(rules.selected_rules_root());
+        if let Some(mode) = mode
+            && let Some(ini) = crate::rules::retail_sources::select_mode_ini(assets, Some(mode))?
+        {
+            declared =
+                declared.layered_over(crate::rules::external_module::parse_external_modules(&ini));
+        }
+        crate::sim::external_modules::declared_module_chain(&declared)
+            .map_err(|reason| format!("module assembly refused: {reason}"))
     }
 
     fn rules_and_sources(
@@ -890,6 +918,15 @@ impl ProcessAssets {
                 None
             }
         });
+        // VERA: the module chain each mode declares, named per part as the
+        // digest compares it (§2.5.4); empty leaves the part out.
+        let modules_by_mode: Vec<Vec<String>> = modes
+            .iter()
+            .map(|mode| {
+                self.match_module_chain(rules, assets, Some(mode))
+                    .map(|chain| chain.into_iter().map(|(entry, _after)| entry).collect())
+            })
+            .collect::<Result<_, _>>()?;
         // Where each component comes from, read once for every mode.
         let shipped = ShippedInis::new(assets);
         let mut read: std::collections::HashMap<String, RulesFile> = Default::default();
@@ -929,7 +966,8 @@ impl ProcessAssets {
         let additions = self.map_additions(assets)?;
         self.agreed_inis(rules, assets, modes, false)?
             .into_iter()
-            .map(|inis| {
+            .enumerate()
+            .map(|(at, inis)| {
                 let mut files: Vec<RulesFile> = inis
                     .into_iter()
                     .filter(|ini| !ini.optional || ini.digest.is_some())
@@ -973,7 +1011,12 @@ impl ProcessAssets {
                         sections_more: None,
                     });
                 }
-                Ok(RulesParts::new(files, settings.clone(), mod_check.clone()))
+                Ok(RulesParts::new(
+                    files,
+                    settings.clone(),
+                    mod_check.clone(),
+                    modules_by_mode[at].clone(),
+                ))
             })
             .collect()
     }
@@ -1273,6 +1316,31 @@ impl ProcessAssets {
     /// the loss itself is the caller's anomaly to log.
     pub(crate) fn note_lease_ended_without_return(&mut self) {
         self.leased = false;
+    }
+}
+
+/// Write the module chain's segment of the rules digest (§2.5.4).
+///
+/// The chain matches anchors case-insensitively, so two rules sets that differ
+/// only in case play the same chain; lowercased names keep them from refusing
+/// each other over a difference nothing plays. An empty chain writes nothing,
+/// so a stock game's agreement keeps the form it had.
+fn write_module_chain_digest(bytes: &mut Vec<u8>, chain: &[(String, Option<String>)]) {
+    if chain.is_empty() {
+        return;
+    }
+    bytes.extend_from_slice(b"module chain\0");
+    for (entry, after) in chain {
+        bytes.extend_from_slice(entry.to_ascii_lowercase().as_bytes());
+        bytes.push(0);
+        bytes.extend_from_slice(
+            after
+                .as_deref()
+                .map(|after| after.to_ascii_lowercase())
+                .unwrap_or_default()
+                .as_bytes(),
+        );
+        bytes.push(0);
     }
 }
 
@@ -1729,6 +1797,117 @@ mod tests {
         assert_eq!(deformed["files"], stock["files"]);
         assert_eq!(deformed["settings"]["terrain_deformation"], true);
         assert_ne!(deformed["digest"], stock["digest"]);
+    }
+
+    /// VERA: two rules sets whose module chain differs only in case play the
+    /// same chain, so their agreement must not differ either (§2.5.4).
+    #[test]
+    fn a_module_chain_digest_folds_case_but_not_order() {
+        let lower = [
+            ("shield".to_string(), Some("bomb".to_string())),
+            ("ares".to_string(), None),
+        ];
+        let upper = [
+            ("Shield".to_string(), Some("BomB".to_string())),
+            ("ARES".to_string(), None),
+        ];
+        let reversed = [upper[1].clone(), upper[0].clone()];
+        let (mut a, mut b, mut c) = (Vec::new(), Vec::new(), Vec::new());
+        super::write_module_chain_digest(&mut a, &lower);
+        super::write_module_chain_digest(&mut b, &upper);
+        super::write_module_chain_digest(&mut c, &reversed);
+        assert_eq!(a, b, "names that differ only in case digest the same chain");
+        assert_ne!(a, c, "the chain order still enters the digest");
+    }
+
+    /// VERA: a match that declares external modules names their update chain in
+    /// its parts, in the order it runs, and the chain enters the digest; a game
+    /// that declares none keeps the parts and agreement it had (§2.5.4).
+    #[test]
+    fn a_declared_module_chain_is_named_in_the_rules_parts() {
+        use crate::map::source::test_support::make_new_format_mix_bytes;
+        let dir =
+            crate::assets::asset_manager::test_support::audio_test_install("module-chain-parts");
+        let local = make_new_format_mix_bytes(&[
+            ("rulesmd.ini", b"[General]\nBuildSpeed=.7\n"),
+            ("artmd.ini", b"[UNIT]\nVoxel=yes\n"),
+            ("aimd.ini", b"[AI]\nValue=1\n"),
+        ]);
+        std::fs::remove_file(dir.path().join("localmd.mix")).unwrap();
+        std::fs::write(
+            dir.path().join("ra2md.mix"),
+            make_new_format_mix_bytes(&[("localmd.mix", &local)]),
+        )
+        .unwrap();
+        let parts = |rulesmd: &str| {
+            std::fs::write(dir.path().join("rulesmd.ini"), rulesmd).unwrap();
+            let mut process = ProcessAssets::new(MediaArchiveMode::STOCK_DIGITAL, false);
+            let assets = AssetManager::new(dir.path(), MediaArchiveMode::STOCK_DIGITAL).unwrap();
+            process.initialize_sources_if_needed(&assets).unwrap();
+            process.return_from_loading(assets);
+            let digest = process.multiplayer_rules_digest("").unwrap();
+            let parts = process.multiplayer_rules_parts(&[""]).unwrap().remove(0);
+            (
+                digest,
+                serde_json::from_str::<serde_json::Value>(&parts.json()).unwrap(),
+            )
+        };
+        let declared_rulesmd =
+            "[General]\nBuildSpeed=.8\n[ShieldPack]\nEntry=shield\nUpdate.After=bomb\n";
+        let (stock_digest, stock) = parts("[General]\nBuildSpeed=.8\n");
+        assert!(stock.get("modules").is_none(), "{stock}");
+        let (first, declared) = parts(declared_rulesmd);
+        assert_eq!(declared["modules"], serde_json::json!(["shield"]));
+        let (again, _) = parts(declared_rulesmd);
+        assert_eq!(first, again, "the declared chain digests the same twice");
+        assert_ne!(first, stock_digest);
+    }
+
+    /// VERA: a mode INI layer replaces the rules root's declaration for the
+    /// same entry, so the update chain the room agrees on follows the mode.
+    #[test]
+    fn a_mode_ini_reanchors_a_declared_module() {
+        use crate::map::source::test_support::make_new_format_mix_bytes;
+        let dir =
+            crate::assets::asset_manager::test_support::audio_test_install("module-chain-mode");
+        let local = make_new_format_mix_bytes(&[
+            (
+                "rulesmd.ini",
+                b"[General]\nBuildSpeed=.7\n[ShieldPack]\nEntry=shield\nUpdate.After=miner\n",
+            ),
+            ("artmd.ini", b"[UNIT]\nVoxel=yes\n"),
+            ("aimd.ini", b"[AI]\nValue=1\n"),
+        ]);
+        std::fs::remove_file(dir.path().join("localmd.mix")).unwrap();
+        std::fs::write(
+            dir.path().join("ra2md.mix"),
+            make_new_format_mix_bytes(&[("localmd.mix", &local)]),
+        )
+        .unwrap();
+        let digest = |mode: &str| {
+            let mut process = ProcessAssets::new(MediaArchiveMode::STOCK_DIGITAL, false);
+            let assets = AssetManager::new(dir.path(), MediaArchiveMode::STOCK_DIGITAL).unwrap();
+            process.initialize_sources_if_needed(&assets).unwrap();
+            process.return_from_loading(assets);
+            let digest = process.multiplayer_rules_digest(mode).unwrap();
+            let parts = process.multiplayer_rules_parts(&[mode]).unwrap().remove(0);
+            (
+                digest,
+                serde_json::from_str::<serde_json::Value>(&parts.json()).unwrap(),
+            )
+        };
+        let (base, base_parts) = digest("");
+        std::fs::write(
+            dir.path().join("reanchormode.ini"),
+            "[ModePack]\nEntry=shield\nUpdate.After=infantry\n",
+        )
+        .unwrap();
+        let (reanchored, reanchored_parts) = digest("reanchormode.ini");
+        assert_ne!(base, reanchored, "the anchor the mode names is agreed on");
+        assert_eq!(
+            base_parts["modules"], reanchored_parts["modules"],
+            "the entry list is unchanged; only the anchor moved"
+        );
     }
 
     #[test]

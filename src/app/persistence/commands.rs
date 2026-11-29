@@ -626,6 +626,7 @@ fn log_prepared_load_error(
             log::error!("Load: restoration validation failed: {source}")
         }
         PreparedLoadError::Resources(_)
+        | PreparedLoadError::ModuleAssembly(_)
         | PreparedLoadError::Rules(_)
         | PreparedLoadError::Terrain(_)
         | PreparedLoadError::RadarEvents(_)

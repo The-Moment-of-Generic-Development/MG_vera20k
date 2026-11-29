@@ -127,6 +127,7 @@ impl Simulation {
             techno_ctor_random_word,
         );
 
+        let assembly = self.module_assembly();
         Self::install_techno_components(
             &mut self.interner,
             &self.session,
@@ -136,6 +137,7 @@ impl Simulation {
             rules,
             ComponentOrigin::Runtime,
             &mut self.substrate.miner_store,
+            &assembly,
         );
         // The Ares runtime tail (academy 10020750, InitialPayload marker
         // 1004A530). The module itself owns every rule gate; a non-Ares
@@ -147,9 +149,9 @@ impl Simulation {
     /// Install every enabled module state onto a constructed Techno shell.
     /// One pass over [`super::construction_phases::INSTALL_PHASES`] in the
     /// retail native construction order, then the external modules'
-    /// construct hooks (module catalog, registration order), then the
-    /// module-bit sync. Adding a module means registering a hook, not a new
-    /// branch here.
+    /// construct hooks in this match's update-chain order, then the module-bit
+    /// sync against this match's catalog. Adding a module means registering a
+    /// hook, not a new branch here.
     pub(super) fn install_techno_components(
         interner: &mut StringInterner,
         session: &crate::sim::scenario_session::ScenarioSession,
@@ -159,6 +161,7 @@ impl Simulation {
         rules: &RuleSet,
         origin: ComponentOrigin,
         miner_store: &mut crate::sim::miner::MinerStore,
+        assembly: &crate::sim::module_assembly::ModuleAssembly,
     ) {
         let mut ctx = super::install_ctx::InstallCtx {
             interner,
@@ -174,10 +177,13 @@ impl Simulation {
             phase(&mut ctx);
         }
         // External modules' construct hooks, merged in the SDK lifecycle
-        // table (registration order = catalog order). M0: this replaces the
-        // catalog's own hook iteration; the driver never names a module.
-        crate::sim::sdk::sdk_tables().run_construction(&mut ctx);
-        ctx.ge.sync_module_bits();
+        // table. M0: this replaces the catalog's own hook iteration; the driver
+        // never names a module. The table is this match's assembly (§2.5.4),
+        // not the process default.
+        assembly.sdk().run_construction(&mut ctx);
+        // Bits are the type's declaration (§2.5.5) read against this match's
+        // table, so the stamp takes both the type and the catalog.
+        ctx.ge.sync_module_bits(ctx.obj, assembly.catalog());
     }
 }
 

@@ -203,6 +203,35 @@ impl GameEntity {
     }
 }
 
+impl GameEntity {
+    /// Install the foot tube row and record its module bit (§2.5.5).
+    ///
+    /// A foot enters a tube after the construction stamp (`walk_tube_head`,
+    /// Drive's track arm), so the installer names the `LowBridgeTube` bit itself.
+    /// `None` is the out-of-range arm of [`LowBridgeTubeMovementState::entered`]:
+    /// no row, so the bit goes too.
+    pub(crate) fn install_low_bridge_tube(&mut self, state: Option<LowBridgeTubeMovementState>) {
+        match state {
+            Some(state) => {
+                self.low_bridge_tube_state = Some(state);
+                self.note_module(
+                    crate::sim::entity_layout::BuiltinModule::LowBridgeTube,
+                    true,
+                );
+            }
+            None => self.retire_low_bridge_tube(),
+        }
+    }
+
+    /// Drop the tube row and its module bit: the foot left the tube.
+    pub(crate) fn retire_low_bridge_tube(&mut self) {
+        self.low_bridge_tube_state = None;
+        self.note_module(
+            crate::sim::entity_layout::BuiltinModule::LowBridgeTube,
+            false,
+        );
+    }
+}
 impl Simulation {
     /// Walk's fresh-head tube check (`0x0075B302..0x0075B599`), ahead of the
     /// admission the Process resumes at `0x0075B59C`
@@ -322,7 +351,7 @@ impl Simulation {
         } else {
             queue.consume(1);
         }
-        actor.low_bridge_tube_state = LowBridgeTubeMovementState::entered(tube_id, target);
+        actor.install_low_bridge_tube(LowBridgeTubeMovementState::entered(tube_id, target));
         Ok(TubeEntry::Entered)
     }
 
@@ -408,17 +437,21 @@ impl Simulation {
         let mut progress = locomotor
             .track_progress(family)
             .ok_or("Drive tube entry lost its track state")?;
+        let mut entered = None;
         match entry {
             Some((tube_id, head, target)) => {
                 locomotor.store_track_head(family, Some(head));
                 actor.navigation.path_replay_mut().consume(1);
-                actor.low_bridge_tube_state = LowBridgeTubeMovementState::entered(tube_id, target);
                 locomotor.store_track_valid(family, true);
+                entered = Some((tube_id, target));
             }
             None => actor.navigation.path_replay_mut().clear_live_head(),
         }
         progress.retire_selector();
         locomotor.store_track_progress(family, progress);
+        if let Some((tube_id, target)) = entered {
+            actor.install_low_bridge_tube(LowBridgeTubeMovementState::entered(tube_id, target));
+        }
         Ok(true)
     }
 }
@@ -701,7 +734,7 @@ impl Simulation {
             // VERA's level cache follows the Location.
             let on_bridge = actor.on_bridge();
             actor.position.store_cell_level(level, on_bridge);
-            actor.low_bridge_tube_state = None;
+            actor.retire_low_bridge_tube();
         }
         self.foot_mark_put(id, rules, registry, effects);
         let navcom_names_cell = self.substrate.entities.get(id).is_some_and(|actor| {
@@ -886,7 +919,7 @@ impl Simulation {
             actor.foot_speed.set_speed_fraction(SIM_ONE);
         }
         if let Some(actor) = self.substrate.entities.get_mut(id) {
-            actor.low_bridge_tube_state = None;
+            actor.retire_low_bridge_tube();
             actor.seldom.runtime_bridge_transition.latch();
         }
         bridge_state_changed |= self
@@ -1296,6 +1329,29 @@ mod tests {
         assert_eq!(exit_bits(&sim), 1 << 3, "the centre's bit is released");
     }
 
+    /// Entering a tube installs the `LowBridgeTube` row, and the installer
+    /// records the module bit (§2.5.5): the construction stamp runs first.
+    #[test]
+    fn a_tube_entry_records_the_low_bridge_tube_module_bit() {
+        let (mut sim, rules) = infantry_walking_into(0);
+        let bits = |sim: &Simulation| {
+            sim.substrate
+                .entities
+                .get(1)
+                .unwrap()
+                .modules
+                .contains(crate::sim::entity_layout::BuiltinModule::LowBridgeTube.index())
+        };
+        assert!(!bits(&sim), "no row, so no bit before the entry");
+        sim.process_ground_locomotor_for_test(1, Some(&rules), None, None)
+            .expect("Walk Process");
+        let infantry = sim.substrate.entities.get(1).unwrap();
+        assert!(
+            infantry.low_bridge_tube_state.is_some(),
+            "the entry installed the row"
+        );
+        assert!(bits(&sim), "the entry recorded the module bit");
+    }
     /// A head of 8 at a Cell without a tube takes the out-of-range arm
     /// (`0x0075B551..0x0075B599`): the head word clears, Walk's Stop_Moving
     /// drops its destination and the class setter's null destination its
@@ -1557,6 +1613,12 @@ mod tests {
             );
             let unit = sim.substrate.entities.get(1).unwrap();
             assert_eq!(unit.low_bridge_tube_state.map(|s| s.tube_id.0), retained);
+            assert_eq!(
+                unit.modules
+                    .contains(crate::sim::entity_layout::BuiltinModule::LowBridgeTube.index()),
+                retained.is_some(),
+                "the drive entry records the module bit with its row"
+            );
             assert_eq!(unit.navigation.path_replay().remaining_directions(), [2]);
             let before = ground_pose::position_world_coord(&unit.position);
             sim.tube_object_turn(1, &rules, None, &mut effects).unwrap();

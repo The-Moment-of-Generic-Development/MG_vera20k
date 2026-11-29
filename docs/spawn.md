@@ -100,6 +100,13 @@ agree.
   `requires_ares`, `roots` (Rules, Art, AI, sound, EVA, theme, campaign, mission, map selection,
   mode and map catalog) and `archives` (expansion and map prefixes, multiplayer and theme
   archives, movie prefix); otherwise it is left out.
+- `modules`: the external modules the match declares, in the order their updates run — the loaded
+  rules' `[ExternalModules]` entries, where a later layer (the selected mode INI) overrides one
+  entry in place. The part carries the names only; `Update.After` and `Update.Priority` decide
+  that order, and a pack with no anchor runs after the builtin stages. Left out when the match
+  declares none, so a stock game's parts stay the shape they had before modules were named. The
+  same chain enters `rules_digest`, so two games with different modules never agree; the launcher
+  needs a `modules` row in its `rulesDiff.ts` to name them.
 - `mod_check`: with a mod that carries a `mod-files.txt`, where its files part from that list
   (`changed`, `missing`, `extra`, at most 20 paths each); otherwise null.
 

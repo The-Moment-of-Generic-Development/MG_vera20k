@@ -33,6 +33,11 @@ pub(crate) struct RulesParts {
     files: Vec<RulesFile>,
     settings: RulesSettings,
     mod_check: Option<ModCheck>,
+    /// The module chain this mode declares ([ExternalModules]): entry names in
+    /// run order. Left out while empty, so a game with no declarations has the
+    /// parts it had before the chain was named here.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    modules: Vec<String>,
 }
 
 /// One component of the rules digest.
@@ -135,6 +140,7 @@ impl RulesParts {
         files: Vec<RulesFile>,
         settings: RulesSettings,
         mod_check: Option<ModCheck>,
+        modules: Vec<String>,
     ) -> Self {
         let mut parts = Self {
             v: VERSION,
@@ -142,6 +148,7 @@ impl RulesParts {
             files,
             settings,
             mod_check,
+            modules,
         };
         // The cap cuts lists first, shorter each time, till the object fits;
         // then the free text (names, the mod's title and version, the selected
@@ -209,6 +216,7 @@ impl RulesParts {
                 mod_in_use: None,
             },
             None,
+            Vec::new(),
         )
     }
 
@@ -229,6 +237,7 @@ impl RulesParts {
                 sections.truncate(limit);
             }
         }
+        self.modules.truncate(limit);
         if let Some(check) = &mut self.mod_check {
             for list in [&mut check.changed, &mut check.missing, &mut check.extra] {
                 list.truncate(limit);
@@ -261,7 +270,7 @@ mod tests {
     /// byte: other platforms and the browser give the same.
     #[test]
     fn the_digest_hashes_the_canonical_form_without_itself() {
-        let parts = RulesParts::new(vec![file("rules", false)], settings(), None);
+        let parts = RulesParts::new(vec![file("rules", false)], settings(), None, Vec::new());
         let canonical = r#"{"v":1,"files":[{"id":"rules","name":"rulesmd.ini","digest":"0123456789abcdef","source":"retail","changed":false}],"settings":{"terrain_deformation":false,"superweapon_limit":0,"ares":"auto","ares_mix":false,"ini_roots_stock":true,"mod":null},"mod_check":null}"#;
         assert_eq!(
             parts.digest,
@@ -278,12 +287,12 @@ mod tests {
         let mut deformation = settings();
         deformation.terrain_deformation = true;
         assert_ne!(
-            RulesParts::new(vec![file("rules", false)], deformation, None).digest,
+            RulesParts::new(vec![file("rules", false)], deformation, None, Vec::new()).digest,
             parts.digest
         );
         let mut queue = settings();
         queue.building_production_queue = true;
-        let queue = RulesParts::new(vec![file("rules", false)], queue, None);
+        let queue = RulesParts::new(vec![file("rules", false)], queue, None, Vec::new());
         assert_ne!(queue.digest, parts.digest);
         assert!(queue.json().contains(r#""superweapon_limit":0,"building_production_queue":true,"#));
     }
@@ -315,7 +324,7 @@ mod tests {
     fn lists_are_cut_to_twenty_names_and_then_to_the_size_cap() {
         let mut changed = file("art", true);
         changed.set_sections((0..25).map(|index| format!("Section{index:02}")).collect());
-        let parts = RulesParts::new(vec![changed.clone()], settings(), None);
+        let parts = RulesParts::new(vec![changed.clone()], settings(), None, Vec::new());
         let value: serde_json::Value = serde_json::from_str(&parts.json()).unwrap();
         assert_eq!(value["files"][0]["sections"].as_array().unwrap().len(), 20);
         assert_eq!(value["files"][0]["sections"][19], "Section19");
@@ -332,7 +341,7 @@ mod tests {
             missing: long("Maps"),
             extra: long("Notes"),
         };
-        let parts = RulesParts::new(vec![changed], settings(), Some(check));
+        let parts = RulesParts::new(vec![changed], settings(), Some(check), Vec::new());
         let json = parts.json();
         assert!(json.len() <= MAX_BYTES, "{}", json.len());
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
@@ -358,7 +367,7 @@ mod tests {
         });
         let mut additions = file("map_additions", true);
         additions.name = long("Additions");
-        let parts = RulesParts::new(vec![additions], settings.clone(), None);
+        let parts = RulesParts::new(vec![additions], settings.clone(), None, Vec::new());
         let value: serde_json::Value = serde_json::from_str(&parts.json()).unwrap();
         assert_eq!(value["files"].as_array().unwrap().len(), 1);
         assert_eq!(
@@ -377,7 +386,7 @@ mod tests {
         let files: Vec<RulesFile> = (0..200)
             .map(|index| file(&format!("theater:{index}"), false))
             .collect();
-        let parts = RulesParts::new(files, settings, None);
+        let parts = RulesParts::new(files, settings, None, Vec::new());
         let json = parts.json();
         assert!(json.len() <= MAX_BYTES, "{}", json.len());
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();

@@ -264,6 +264,78 @@ pub struct SavedTacticalView {
     pub last_ai_frame: u32,
 }
 
+/// The module table a save was written with (Plan §2.5.5): the ordered entry
+/// names plus the API hash of the writing build. Module bits and indices are
+/// per-build values, so a save carries this manifest instead of a bitmap, and a
+/// load refuses a table it cannot rebuild exactly.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct SavedModuleManifest {
+    /// Module entry names in index order: the builtin set, then the external packs.
+    pub entries: Vec<String>,
+    /// `ApiSnapshot::hash` of the writing build.
+    pub hash: u64,
+}
+
+impl SavedModuleManifest {
+    /// This build's table, from the SDK projection.
+    ///
+    /// The manifest states what the *binary* can host, not which subset this
+    /// match's rules declared: a save is admitted by a build that knows every
+    /// entry, and a narrowed per-match table (§2.5.4) still writes the build
+    /// set so another player on the same build can read it.
+    pub fn current() -> Self {
+        let snapshot = crate::sim::sdk::sdk_tables().snapshot();
+        Self {
+            entries: snapshot
+                .modules()
+                .iter()
+                .map(|row| row.name.to_string())
+                .collect(),
+            hash: snapshot.hash(),
+        }
+    }
+
+    /// Entries the save names but this build lacks, and the reverse.
+    pub fn diff(&self, current: &Self) -> (Vec<String>, Vec<String>) {
+        let missing = self
+            .entries
+            .iter()
+            .filter(|name| !current.entries.contains(name))
+            .cloned()
+            .collect();
+        let extra = current
+            .entries
+            .iter()
+            .filter(|name| !self.entries.contains(name))
+            .cloned()
+            .collect();
+        (missing, extra)
+    }
+
+    /// Admit only an identical table. A missing entry refuses the load by name
+    /// rather than leaving module bits at zero.
+    fn admits(&self, current: &Self) -> Result<(), SnapshotError> {
+        if self.hash == current.hash && self.entries == current.entries {
+            return Ok(());
+        }
+        if self.entries == current.entries {
+            // Same names, different claims: the list has nothing to name, so say
+            // what actually differs rather than print two empty lists.
+            return Err(SnapshotError::ModuleCapabilitiesMismatch {
+                expected_hash: current.hash,
+                found_hash: self.hash,
+            });
+        }
+        let (missing, extra) = self.diff(current);
+        Err(SnapshotError::ModuleManifestMismatch {
+            expected_hash: current.hash,
+            found_hash: self.hash,
+            missing,
+            extra,
+        })
+    }
+}
+
 /// Binary snapshot envelope — wraps the full `Simulation` state plus
 /// compatibility hashes for the map and rules that were active at save time.
 #[derive(Serialize, Deserialize)]
@@ -288,6 +360,8 @@ pub struct GameSnapshot {
     pub map_name: String,
     /// Capability of the retained Rules owner, or this build for synthetic saves.
     compatibility: RulesCompatibility,
+    /// Module table of the writing build; a load rebuilds its bits from it.
+    pub modules: SavedModuleManifest,
     /// Decoded world. Its skipped caches and live process state need restoration.
     #[cfg(not(any(test, feature = "test-support")))]
     #[serde(deserialize_with = "deserialize_simulation")]
@@ -354,6 +428,7 @@ pub struct GameSnapshotHeader {
     pub save_timestamp: u64,
     pub map_name: String,
     compatibility: RulesCompatibility,
+    pub modules: SavedModuleManifest,
 }
 
 /// The metadata prefix used before the capability marker. An incompatible
@@ -395,6 +470,19 @@ pub enum SnapshotError {
     EnvelopeVersionMismatch { expected: u32, found: u32 },
     #[error("save layout {found:#010x} does not match this build's {expected:#010x}")]
     LayoutMismatch { expected: u32, found: u32 },
+    #[error(
+        "save module table {found_hash:#018x} is not this build's {expected_hash:#018x} (missing modules: {missing:?}, unknown to the save: {extra:?})"
+    )]
+    ModuleManifestMismatch {
+        expected_hash: u64,
+        found_hash: u64,
+        missing: Vec<String>,
+        extra: Vec<String>,
+    },
+    #[error(
+        "save module table has the same modules with different capabilities ({found_hash:#018x}, this build {expected_hash:#018x})"
+    )]
+    ModuleCapabilitiesMismatch { expected_hash: u64, found_hash: u64 },
     #[error("snapshot capability {found:?} does not match this build's {expected:?}")]
     CapabilityMismatch {
         expected: RulesCompatibility,
@@ -711,6 +799,7 @@ struct GameSnapshotRef<'a> {
     save_timestamp: u64,
     map_name: String,
     compatibility: RulesCompatibility,
+    modules: SavedModuleManifest,
     sim: &'a Simulation,
     sinking_waterlines: &'a [(u64, i16)],
     anim_intensities: &'a [(u64, i32)],
@@ -759,6 +848,7 @@ impl GameSnapshot {
                 .map_or_else(RulesCompatibility::default, |resources| {
                     resources.compatibility()
                 }),
+            modules: SavedModuleManifest::current(),
             sim,
             sinking_waterlines,
             anim_intensities,
@@ -1077,6 +1167,7 @@ impl GameSnapshot {
 
     fn deserialize_admitted(bytes: &[u8]) -> Result<GameSnapshot, SnapshotError> {
         let mut snapshot: GameSnapshot = save_codec::deserialize(bytes)?;
+        snapshot.modules.admits(&SavedModuleManifest::current())?;
         if snapshot.tick != snapshot.sim.session.tick() {
             return Err(SnapshotError::TickMetadataMismatch {
                 header_tick: snapshot.tick,
@@ -1157,6 +1248,8 @@ impl GameSnapshot {
                 // The schema mismatch always rejects this row. The old format
                 // did not record a capability and cannot certify either mode.
                 compatibility: RulesCompatibility::Retail,
+                // Nor a module table: the layout check refuses this row anyway.
+                modules: SavedModuleManifest::default(),
             });
         }
         Ok(save_codec::deserialize(bytes)?)
@@ -1229,6 +1322,8 @@ impl GameSnapshotHeader {
         self.envelope_version == SNAPSHOT_ENVELOPE_VERSION
             && self.layout == snapshot_layout()
             && self.compatibility.matches_build()
+            && self.modules.entries == SavedModuleManifest::current().entries
+            && self.modules.hash == SavedModuleManifest::current().hash
     }
 }
 

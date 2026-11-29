@@ -103,7 +103,9 @@ impl Simulation {
 
             self.run_represented_uninit_pre_hook(stable_id);
             #[cfg(feature = "phobos")]
-            self.phobos_tracking_begin_uninit(stable_id);
+            crate::sim::world::release::isolate_extension("phobos tracking begin uninit", || {
+                self.phobos_tracking_begin_uninit(stable_id)
+            });
             // `ObjectClass::UnInit` kills a Techno's passengers with no attacker
             // (`0x005F660D`).
             self.kill_passengers(stable_id, None, context.reborrow());
@@ -182,7 +184,9 @@ impl Simulation {
         self.trace_lifecycle_for_test(LifecycleTestEvent::PendingDeleteQueued { stable_id });
         #[cfg(feature = "phobos")]
         if kind == ObjectKind::Entity {
-            self.phobos_tracking_end_uninit();
+            crate::sim::world::release::isolate_extension("phobos tracking end uninit", || {
+                self.phobos_tracking_end_uninit()
+            });
         }
     }
 
@@ -354,6 +358,24 @@ impl Simulation {
             return;
         }
         self.destroy_spotlight_for_parent(stable_id, context.reborrow());
+        let starts_release = kind == Some(ObjectKind::Entity)
+            && matches!(
+                self.substrate.entities.begin_release(stable_id),
+                crate::sim::entity_store::ReleaseStart::Started
+            );
+        if starts_release {
+            // §2.5.3: an entity's release begins here and ends at the removal
+            // tail, which takes the row out only through the consuming handle.
+            // Only a slot this call moved from `Alive` (`ReleaseStart::Started`)
+            // runs hooks: `AlreadyReleasing` and `Released` skip them, so a second
+            // finalize never reruns a release.
+            // Modules undo their own state first, while the row is still
+            // `Releasing`; the engine owns the cascade, and a panicking hook is
+            // isolated so the remaining modules still release.
+            let assembly = self.module_assembly();
+            let mut release = crate::sim::sdk::ReleaseCtx::new(&mut self.substrate, stable_id);
+            assembly.sdk().run_release(&mut release);
+        }
         let foot = self
             .substrate
             .entities
@@ -763,10 +785,30 @@ impl Simulation {
         self.unregister_logic_object(stable_id);
         let removed = match kind {
             Some(ObjectKind::Entity) => {
-                let entity = self.substrate.entities.remove(stable_id);
-                // The miner module table row dies with its entity
-                // (the store is the readers' authority, P1 slice 2).
-                self.substrate.miner_store.remove(stable_id);
+                // §2.5.3: the row leaves through the consuming handle the
+                // release began with; a second release inside this funnel
+                // would find the slot already Releasing and take nothing.
+                let released = self
+                    .substrate
+                    .entities
+                    .release_entity(stable_id)
+                    .and_then(|release| release.into_entity());
+                // Only an id in no slot at all falls back to the direct removal;
+                // a slot still in the store must leave through its handle.
+                let entity = released.or_else(|| {
+                    if self.substrate.entities.slot_state(stable_id).is_none() {
+                        self.substrate.entities.remove(stable_id)
+                    } else {
+                        None
+                    }
+                });
+                // §2.5.3: the miner module owns its row, so it removed it in
+                // its release hook. A row that survives here would name an
+                // entity the store no longer holds.
+                debug_assert!(
+                    self.substrate.miner_store.get(stable_id).is_none(),
+                    "miner row {stable_id} outlived its release hook"
+                );
                 if entity
                     .as_ref()
                     .is_some_and(|entity| entity.category() == EntityCategory::Structure)

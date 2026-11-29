@@ -3,6 +3,7 @@
 //! factory roles, extension keys), plus the projections `RuleSet` stamps in.
 
 use crate::rules::ini_parser::{IniSection, is_native_none_type_name};
+use crate::map::entities::EntityCategory;
 use crate::rules::sound_ini::SoundRegistry;
 use crate::util::native_x87::NativeF64Bits;
 
@@ -52,6 +53,23 @@ impl ObjectType {
         offsets: &crate::rules::weapon_offsets::WeaponOffsets,
     ) {
         self.weapon_offsets = offsets.clone();
+    }
+
+    /// Whether the constructor installs a locomotor for this type: the same
+    /// test the spawn install phase applies (`should_construct_locomotor`).
+    /// Any type with `Speed=` above zero has one, every infantry has one even
+    /// at `Speed=0` (a Foot builds its locomotor in
+    /// `InfantryClass::Constructor @ 0x00517A50`), and a vehicle or aircraft
+    /// needs `Locomotor=` to be Drive or Ship.
+    pub(crate) fn declares_locomotor(&self, category: EntityCategory) -> bool {
+        self.speed > 0
+            || category == EntityCategory::Infantry
+            || (matches!(category, EntityCategory::Unit | EntityCategory::Aircraft)
+                && matches!(
+                    self.locomotor,
+                    crate::rules::locomotor_type::LocomotorKind::Drive
+                        | crate::rules::locomotor_type::LocomotorKind::Ship
+                ))
     }
 
     /// GetFLH6F3B28 after GetWeapon has qualified the base or elite record.

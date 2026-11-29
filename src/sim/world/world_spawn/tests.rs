@@ -590,6 +590,7 @@ fn building_contact_constructor_matches_original_slots_before_hello() {
                 "index_b":view.index_b,"state":view.words})
         };
         assert_eq!(rng(), row["after_radio_constructor"]["scenario_rng"]);
+        let assembly = sim.module_assembly();
         Simulation::install_techno_components(
             &mut sim.interner,
             &sim.session,
@@ -599,6 +600,7 @@ fn building_contact_constructor_matches_original_slots_before_hello() {
             &rules,
             construction::ComponentOrigin::Runtime,
             &mut sim.substrate.miner_store,
+            &assembly,
         );
         check(&entity);
         let view = sim.scenario_rng.logical_view();
@@ -3541,4 +3543,52 @@ fn ares_turret_rot_sets_the_secondary_rate() {
     let rate = |rot| crate::sim::movement::FacingClass::new(0, rot).rot_per_frame();
     assert_eq!(entity.barrel_facing.unwrap().rot_per_frame(), rate(2));
     assert_eq!(entity.body_facing.rot_per_frame(), rate(5));
+}
+
+/// A cloak grant is an installation, so the module bit follows the row.
+///
+/// `Cloakable=yes` only seeds the constructor's `Techno+0x3D2` copy; the runtime
+/// row appears at Unlimbo (`0x00737BA0`), after construction stamped the bits.
+/// §2.5.5 forbids a row without its bit, so the installer records it.
+#[test]
+fn a_constructor_cloak_row_carries_its_module_bit() {
+    use crate::sim::entity_layout::BuiltinModule;
+
+    let rules = RuleSet::from_ini(&IniFile::from_str(
+        "[VehicleTypes]
+0=SUB
+1=MTNK
+
+         [SUB]
+Strength=200
+Speed=6
+Cloakable=yes
+
+         [MTNK]
+Strength=300
+Speed=6
+",
+    ))
+    .unwrap();
+    let mut sim = Simulation::with_seed(0xC10A_0001);
+    install_constructor_test_playfield(&mut sim);
+    install_constructor_flat_terrain(&mut sim);
+
+    let sub = sim
+        .spawn_object("SUB", "Americans", 6, 5, 0, &rules)
+        .expect("cloakable Unit");
+    let cloaked = sim.substrate.entities.get(sub).unwrap();
+    assert!(cloaked.cloak.is_some(), "Unlimbo installs the runtime row");
+    assert!(
+        cloaked.modules.contains(BuiltinModule::Cloak.index()),
+        "the row carries its bit: {:?}",
+        cloaked.modules
+    );
+
+    let tank = sim
+        .spawn_object("MTNK", "Americans", 7, 5, 0, &rules)
+        .expect("plain Unit");
+    let plain = sim.substrate.entities.get(tank).unwrap();
+    assert!(plain.cloak.is_none());
+    assert!(!plain.modules.contains(BuiltinModule::Cloak.index()));
 }

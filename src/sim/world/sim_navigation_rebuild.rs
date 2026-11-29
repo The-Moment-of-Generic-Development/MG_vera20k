@@ -68,6 +68,24 @@ impl Simulation {
         self.resolved_terrain = Some(resolved_terrain);
         self.terrain_speed_config = terrain_speed_config;
         self.resolve_rule_animation_lists(rules);
+        self.restamp_module_bits(rules);
+    }
+
+    /// A save carries the module table, never an object's bits (Plan §2.5.5).
+    /// Bits are a declaration of the saved type plus that table, so they are
+    /// recomputed here, where the rules that name the saved type are bound.
+    pub(crate) fn restamp_module_bits(&mut self, rules: &RuleSet) {
+        let assembly = self.module_assembly();
+        let catalog = assembly.catalog();
+        let interner = &self.interner;
+        for entity in self.substrate.entities.values_mut() {
+            // A fixture may build an entity against another interner; such an
+            // entity keeps the installed-probe bits instead of a type gate.
+            let object = interner
+                .try_resolve(entity.type_ref())
+                .and_then(|name| rules.object(name));
+            entity.sync_module_bits(object, catalog);
+        }
     }
 
     /// Rebuild LogicClass membership flags from the restored active order.

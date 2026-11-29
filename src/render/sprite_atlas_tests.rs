@@ -3999,7 +3999,7 @@ fn the_atlas_check_asks_for_the_full_check_only_for_an_uncovered_look() {
     check.checked(&sim, &colors);
 
     let second = spawn(&mut sim, 11);
-    assert!(sim.entities_mut_for_test().remove(second).is_some());
+    assert!(sim.entities_mut_for_test().remove_for_test(second).is_some());
     check.note(sim.take_looks());
     assert!(!finds_miss(&check, &sim, &colors));
     check.checked(&sim, &colors);

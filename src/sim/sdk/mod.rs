@@ -8,8 +8,8 @@
 //!   (construction / update) and named capabilities
 //!   ([`ModuleRegistrar::provide`]). The engine merges the claims into
 //!   [`LifecycleTable`] and [`CallTable`].
-//! - **Hot path**: the master frame drives one update slot per catalog module
-//!   in registration order (M3); unclaimed slots are skipped. A capability
+//! - **Hot path**: the master frame drives the update batch in chain order
+//!   (§2.5.4); unclaimed slots are skipped. A capability
 //!   call resolves its name in
 //!   [`CallTable`], builds the [`StoreSet`] boundary, then calls the `fn`
 //!   pointer. No `Any`, no downcast, no manager lookup on the way.
@@ -36,9 +36,11 @@ use std::sync::OnceLock;
 use crate::sim::entity_layout::ModuleIndex;
 use crate::sim::world::{InstallCtx, ObjectSubstrate};
 
+mod api_snapshot;
 pub mod reflection;
 pub mod store_set;
 
+pub use api_snapshot::{ApiSnapshot, CapabilityRow, ModuleRow, UpdateRow};
 pub use reflection::{ReflectValue, Reflected};
 pub use store_set::StoreSet;
 
@@ -46,6 +48,10 @@ pub use store_set::StoreSet;
 pub type ConstructHook = fn(&mut InstallCtx<'_>);
 /// Update-hook ABI: one frame-step batch (`LifecycleCtx` in the proposal).
 pub type UpdateHook = fn(&mut UpdateCtx<'_>);
+/// Release-hook ABI: the object entered `Releasing`; the hook undoes the
+/// module's own state for it and returns. It never fails: a panic is isolated
+/// and logged, and the chain continues (§2.5.3).
+pub type ReleaseHook = fn(&mut ReleaseCtx<'_>);
 
 /// Arguments of one capability call.
 ///
@@ -134,8 +140,11 @@ pub struct CallEntry {
 pub struct LifecycleCaps {
     /// Runs once per object construction, after the native phases.
     pub construction: Option<ConstructHook>,
-    /// Runs once per frame, in registration order.
+    /// Runs once per frame, in the match's update-chain order (§2.5.4).
     pub update: Option<UpdateHook>,
+    /// Runs once when the object is released. A module that owns state which
+    /// outlives the entity (a store row, a queue entry) implements this.
+    pub release: Option<ReleaseHook>,
 }
 
 impl LifecycleCaps {
@@ -144,6 +153,7 @@ impl LifecycleCaps {
         Self {
             construction: Some(hook),
             update: None,
+            release: None,
         }
     }
 
@@ -152,6 +162,16 @@ impl LifecycleCaps {
         Self {
             construction: None,
             update: Some(hook),
+            release: None,
+        }
+    }
+
+    /// Claims a release hook only.
+    pub fn release(hook: ReleaseHook) -> Self {
+        Self {
+            construction: None,
+            update: None,
+            release: Some(hook),
         }
     }
 }
@@ -324,7 +344,7 @@ impl<'a> ModuleRegistrar<'a> {
 
 /// One module's reserved row in the update batch.
 ///
-/// Every catalog module owns a row, in registration order, so a module's
+/// Every catalog module owns a row, in chain order (§2.5.4), so a module's
 /// position never depends on whether it has claimed its hook yet. A module
 /// that claims nothing leaves `hook: None`: the slot is a placeholder, and
 /// the batch skips it.
@@ -345,15 +365,41 @@ impl UpdateSlot {
     }
 }
 
-/// Merged lifecycle claims (proposal §2's `LifecycleTable`). Construction and
-/// update order is catalog registration order until a system table re-orders
-/// them (P5).
+/// One module's reserved row in the release batch.
+///
+/// The row is reserved for the same reason as an update row: a module's
+/// identity never depends on whether it has something to release yet. A
+/// module that owns no state beyond its entity leaves `hook: None`.
+#[derive(Debug, Clone, Copy)]
+pub struct ReleaseSlot {
+    /// The module this row belongs to.
+    pub module: ModuleIndex,
+    /// The module's catalog name.
+    pub name: &'static str,
+    /// The module's claimed hook; `None` while the slot is a placeholder.
+    pub hook: Option<ReleaseHook>,
+}
+
+impl ReleaseSlot {
+    /// Whether the module has claimed this slot.
+    pub fn is_claimed(&self) -> bool {
+        self.hook.is_some()
+    }
+}
+
+/// Merged lifecycle claims (proposal §2's `LifecycleTable`). Construction hooks
+/// run in claim order; update and release rows follow this match's declared
+/// chain (§2.5.4), which is catalog order when no pack names an anchor.
 #[derive(Debug, Default, Clone)]
 pub struct LifecycleTable {
-    /// Construction hooks, in registration order.
+    /// Construction hooks, in claim order.
     pub construction: Vec<ConstructHook>,
-    /// One reserved row per registered module, in registration order.
+    /// One reserved row per registered module, in update-chain order.
     pub update: Vec<UpdateSlot>,
+    /// One reserved row per registered module, in the same chain order.
+    /// Release runs in that order until §2.5.3's cascade order is pinned by a
+    /// golden trace.
+    pub release: Vec<ReleaseSlot>,
 }
 
 impl LifecycleTable {
@@ -361,6 +407,11 @@ impl LifecycleTable {
     /// runs.
     pub fn claimed_updates(&self) -> usize {
         self.update.iter().filter(|slot| slot.is_claimed()).count()
+    }
+
+    /// How many modules have claimed their release slot.
+    pub fn claimed_releases(&self) -> usize {
+        self.release.iter().filter(|slot| slot.is_claimed()).count()
     }
 }
 
@@ -411,12 +462,20 @@ pub struct SdkTables {
     /// Merged lifecycle claims.
     pub lifecycle: LifecycleTable,
     calls: CallTable,
+    snapshot: ApiSnapshot,
 }
 
 impl SdkTables {
     /// The capability table.
     pub fn calls(&self) -> &CallTable {
         &self.calls
+    }
+
+    /// The frozen projection of these tables: modules, capabilities, claims
+    /// and one hash. What a save manifest, the rules digest or a modder-facing
+    /// listing reads instead of the function pointers.
+    pub fn snapshot(&self) -> &ApiSnapshot {
+        &self.snapshot
     }
 
     /// Dispatch one named capability: resolve the row, then call its `fn`
@@ -431,16 +490,16 @@ impl SdkTables {
         }
     }
 
-    /// The construction batch: every claimed construction hook in registration
-    /// order, after the native phases (proposal §2's driving order).
+    /// The construction batch: every claimed construction hook in claim order,
+    /// after the native phases (proposal §2's driving order).
     pub fn run_construction(&self, ctx: &mut InstallCtx<'_>) {
         for hook in &self.lifecycle.construction {
             hook(ctx);
         }
     }
 
-    /// The update batch: every claimed slot in registration order, skipping
-    /// the placeholders. Returns how many hooks ran (0 keeps the call cheap
+    /// The update batch: every claimed slot in update-chain order (§2.5.4),
+    /// skipping the placeholders. Returns how many hooks ran (0 keeps the call cheap
     /// for a binary with no module updates).
     pub fn run_update(&self, ctx: &mut UpdateCtx<'_>) -> usize {
         let mut ran = 0;
@@ -448,7 +507,28 @@ impl SdkTables {
             let Some(hook) = slot.hook else {
                 continue;
             };
+            ctx.enter_module(slot.module);
             hook(ctx);
+            ctx.leave_module();
+            ran += 1;
+        }
+        ran
+    }
+
+    /// The release batch: every claimed release hook in chain order (§2.5.3).
+    ///
+    /// Each hook runs inside the isolation layer, so a panicking module is
+    /// logged and the remaining modules still release. Returns how many hooks
+    /// were attempted, panics included: the chain always walks every row.
+    pub fn run_release(&self, ctx: &mut ReleaseCtx<'_>) -> usize {
+        let mut ran = 0;
+        for slot in &self.lifecycle.release {
+            let Some(hook) = slot.hook else {
+                continue;
+            };
+            ctx.enter_module(slot.module);
+            crate::sim::world::release::isolate_extension(slot.name, || hook(ctx));
+            ctx.leave_module();
             ran += 1;
         }
         ran
@@ -461,13 +541,108 @@ impl SdkTables {
 /// it does not carry the world, because an update hook is a module-batch step,
 /// not a second master frame.
 pub struct UpdateCtx<'a> {
-    /// The substrate owning the module stores.
-    pub substrate: &'a mut ObjectSubstrate,
-    /// The binary frame every step of this master frame observes.
-    pub frame: u32,
+    substrate: &'a mut ObjectSubstrate,
+    frame: u32,
+    /// The chain row this step runs (§2.5.4): the batch sets it before each
+    /// hook, so a module can walk the entities that declare it.
+    module: Option<ModuleIndex>,
 }
 
-impl UpdateCtx<'_> {
+impl<'a> UpdateCtx<'a> {
+    /// Build the context for one batch step.
+    pub(crate) fn new(substrate: &'a mut ObjectSubstrate, frame: u32) -> Self {
+        Self {
+            substrate,
+            frame,
+            module: None,
+        }
+    }
+
+    /// The binary frame every step of this master frame observes.
+    pub fn frame(&self) -> u32 {
+        self.frame
+    }
+
+    /// The module whose hook is running, or `None` outside a batch step. The
+    /// batch sets it before the row's hook and clears it after, so a step never
+    /// sees another row's identity.
+    pub fn module(&self) -> Option<ModuleIndex> {
+        self.module
+    }
+
+    /// The ids of the entities that declare **this step's** module, ascending
+    /// (§2.5.1, §2.5.5), or `None` outside a batch step.
+    ///
+    /// There is no way to ask for another module's rows: the answer is the
+    /// chain row's own set. The walk is a filter over the store today (the
+    /// per-module dense side table of §2.5.1 is not built yet), so it is O(all
+    /// entities) per call; modules should call it once per step, not per entity.
+    pub fn own_entity_ids(&self) -> Option<Vec<u64>> {
+        self.module
+            .map(|module| self.substrate.entities.ids_with_module(module))
+    }
+
+    /// Enter one chain row; the batch calls this before the row's hook.
+    pub(crate) fn enter_module(&mut self, module: ModuleIndex) {
+        self.module = Some(module);
+    }
+
+    /// Leave the row; the batch calls this after the row's hook returns.
+    pub(crate) fn leave_module(&mut self) {
+        self.module = None;
+    }
+
+    /// The miner store, for the module that owns it. A module reaches its own
+    /// store through an accessor, never the substrate as a whole (§2.5.3).
+    pub fn miner_store(&mut self) -> &mut crate::sim::miner::MinerStore {
+        &mut self.substrate.miner_store
+    }
+}
+
+/// The context a release hook receives (proposal §3.3).
+///
+/// It carries the substrate and the id being released, and nothing else: the
+/// hook undoes its own module's state for that one object, while the object is
+/// still `Releasing` and its row is present. Cascading to other objects is the
+/// engine's job, not the module's (§2.5.3).
+pub struct ReleaseCtx<'a> {
+    substrate: &'a mut ObjectSubstrate,
+    stable_id: u64,
+    /// The chain row this step runs (§2.5.3), set before the hook and cleared
+    /// after it, symmetrically to the update batch.
+    module: Option<ModuleIndex>,
+}
+
+impl<'a> ReleaseCtx<'a> {
+    /// Build the context for one released object.
+    pub(crate) fn new(substrate: &'a mut ObjectSubstrate, stable_id: u64) -> Self {
+        Self {
+            substrate,
+            stable_id,
+            module: None,
+        }
+    }
+
+    /// The object whose release is running.
+    pub fn stable_id(&self) -> u64 {
+        self.stable_id
+    }
+
+    /// The module whose release hook is running, or `None` outside a step.
+    pub fn module(&self) -> Option<ModuleIndex> {
+        self.module
+    }
+
+    /// Enter one chain row; the batch calls this before the row's hook.
+    pub(crate) fn enter_module(&mut self, module: ModuleIndex) {
+        self.module = Some(module);
+    }
+
+    /// Leave the row; the batch calls this after the row's hook returns.
+    pub(crate) fn leave_module(&mut self) {
+        self.module = None;
+    }
+
     /// The miner store, for the module that owns it.
     pub fn miner_store(&mut self) -> &mut crate::sim::miner::MinerStore {
         &mut self.substrate.miner_store
@@ -490,20 +665,70 @@ pub fn sdk_tables() -> &'static SdkTables {
 /// Cold-path build: register every catalog module through the fixed entry and
 /// merge the claims. Pure over the catalog, so tests exercise it directly.
 fn build_sdk_tables() -> Result<SdkTables, SdkErrors> {
-    let catalog = crate::sim::external_modules::table();
-    merge_claims(catalog.iter().map(|module| {
+    tables_for_catalog(crate::sim::external_modules::table())
+}
+
+/// Build the merged tables for any catalog, not only the process-wide one: the
+/// per-match assembly (§2.5.4) builds its own, and a test can build one without
+/// touching the singleton.
+pub(crate) fn tables_for_catalog(
+    catalog: &crate::sim::external_modules::ModuleCatalog,
+) -> Result<SdkTables, SdkErrors> {
+    tables_for_catalog_ordered(catalog, &[])
+}
+
+/// Build the merged tables with the update chain in `order` (§2.5.4).
+///
+/// `order` lists the modules in the sequence their update hooks run; a module
+/// it omits keeps its catalog position after every ranked row. The catalog
+/// still fixes identity (index = bitmap bit); this only permutes rows.
+pub(crate) fn tables_for_catalog_ordered(
+    catalog: &crate::sim::external_modules::ModuleCatalog,
+    order: &[ModuleIndex],
+) -> Result<SdkTables, SdkErrors> {
+    let claims = catalog.iter().map(|module| {
         let mut registrar = ModuleRegistrar::for_module(module.index, module.name);
         if let Some(register) = module.sdk_register {
             register(&mut registrar);
         }
         registrar.take()
-    }))
+    });
+    merge_claims_in_order(claims, order)
+}
+
+/// Stable sort of lifecycle rows into the declared chain: ranked rows first in
+/// `order`'s sequence, unranked rows after them in claim order. Used for both
+/// the update and release batches so they share one chain (§2.5.4).
+fn order_chain<T>(
+    mut rows: Vec<T>,
+    order: &[ModuleIndex],
+    module: impl Fn(&T) -> ModuleIndex,
+) -> Vec<T> {
+    if order.is_empty() {
+        return rows;
+    }
+    let rank = |row: &T| {
+        order
+            .iter()
+            .position(|index| *index == module(row))
+            .unwrap_or(usize::MAX)
+    };
+    rows.sort_by_key(rank);
+    rows
 }
 
 /// Merge module claims into the engine tables. Every refusal is collected
 /// rather than thrown, so one build reports all of them.
 pub fn merge_claims(
     claims: impl IntoIterator<Item = ModuleClaims>,
+) -> Result<SdkTables, SdkErrors> {
+    merge_claims_in_order(claims, &[])
+}
+
+/// [`merge_claims`] with the update chain permuted into `order` (§2.5.4).
+pub(crate) fn merge_claims_in_order(
+    claims: impl IntoIterator<Item = ModuleClaims>,
+    order: &[ModuleIndex],
 ) -> Result<SdkTables, SdkErrors> {
     let mut errors = Vec::new();
     let mut lifecycle = LifecycleTable::default();
@@ -519,6 +744,11 @@ pub fn merge_claims(
             name: claim.name,
             hook: claim.lifecycle.update,
         });
+        lifecycle.release.push(ReleaseSlot {
+            module: claim.module,
+            name: claim.name,
+            hook: claim.lifecycle.release,
+        });
         for entry in claim.provides {
             if !calls.insert(entry) {
                 errors.push(RegisterError::DuplicateName { name: entry.name });
@@ -526,8 +756,15 @@ pub fn merge_claims(
         }
     }
 
+    lifecycle.update = order_chain(lifecycle.update, order, |row| row.module);
+    lifecycle.release = order_chain(lifecycle.release, order, |row| row.module);
     if errors.is_empty() {
-        Ok(SdkTables { lifecycle, calls })
+        let snapshot = api_snapshot::project(&lifecycle, &calls);
+        Ok(SdkTables {
+            lifecycle,
+            calls,
+            snapshot,
+        })
     } else {
         Err(SdkErrors { errors })
     }

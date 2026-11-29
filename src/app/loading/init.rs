@@ -156,7 +156,8 @@ mod map_wall_owner_candidate_tests {
             EntityCategory::Structure,
         );
         entity
-            .seldom.type_facts
+            .seldom
+            .type_facts
             .set_foundation_for_test(foundation.to_string().into());
         entity.lifecycle.set_object_alive_for_test(true);
         entity.lifecycle.set_cell_marked_for_test(true);
@@ -741,7 +742,7 @@ mod map_wall_owner_candidate_tests {
         sim.lighting_sources_mut_for_test()
             .destroy_building_light(41);
         sim.entities_mut_for_test()
-            .remove(41)
+            .remove_for_test(41)
             .expect("remove live lamp");
         lights.refresh(&terrain, &sim, 2);
         let rebuilt =
@@ -3303,14 +3304,17 @@ fn load_map_first_step(
                                 bootstrap_rng.install_process_mapgen_continuation(continuation);
                             }
                             let authored_campaign = startup.authored_campaign();
-                            let campaign_game_options = if let Some(game_speed) = startup.authored_campaign_speed() {
-                                Some(crate::sim::game_options::GameOptions {
-                                    game_speed,
-                                    ..Default::default()
-                                })
-                            } else {
-                                campaign.as_ref().and_then(|campaign| campaign.game_options())
-                            };
+                            let campaign_game_options =
+                                if let Some(game_speed) = startup.authored_campaign_speed() {
+                                    Some(crate::sim::game_options::GameOptions {
+                                        game_speed,
+                                        ..Default::default()
+                                    })
+                                } else {
+                                    campaign
+                                        .as_ref()
+                                        .and_then(|campaign| campaign.game_options())
+                                };
                             let fresh_prefix = if let Some(plan) = scenario_prefix_plan {
                                 FreshScenarioPrefix::StockOffline(
                                     plan.bind_native_rules_receipt(
@@ -3332,7 +3336,8 @@ fn load_map_first_step(
                                     house_roster: &house_roster,
                                     game_options: campaign_game_options.as_ref(),
                                     campaign_index: 0,
-                                    restart_carry_over: crate::sim::campaign_carry_over::CampaignCarryOver::CLEARED,
+                                    restart_carry_over:
+                                        crate::sim::campaign_carry_over::CampaignCarryOver::CLEARED,
                                 }
                             } else {
                                 let campaign = campaign
@@ -4117,6 +4122,23 @@ fn load_map_first_step(
                                                                     // Move fields out of map_data (last use) instead of cloning.
                                                                     let theater_name =
                                                                         map_data.header.theater;
+                                                                    // §2.5.4: the match runs the module chain its rules declared,
+                                                                    // not the build's default pack set. A refused declaration fails
+                                                                    // the load here, where the player is still being told what went
+                                                                    // wrong, instead of at the first update.
+                                                                    if let Some(simulation) = simulation.as_mut() {
+                                                                        simulation
+                                                                            .install_module_assembly(&rules)
+                                                                            .map_err(|errors| {
+                                                                                anyhow::anyhow!(
+                                                                                    "refused external module declarations: {errors}"
+                                                                                )
+                                                                            })?;
+                                                                    } else {
+                                                                        anyhow::bail!(
+                                                                            "no simulation to install the module declarations into"
+                                                                        );
+                                                                    }
                                                                     Ok(FreshMapLoadStep::Complete(Box::new(MapLoadResult {
         pending_atlases,
         scenario: ScenarioLoadInputs {

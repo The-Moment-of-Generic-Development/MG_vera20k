@@ -23,7 +23,7 @@ fn with_record<R>(
         resources: runtime.resources.clone(),
     };
     let store = world.simulation.entities_mut_for_test();
-    store.remove(entity.stable_id());
+    store.remove_for_test(entity.stable_id());
     store.insert(entity.clone());
     let frame = PresentationFrame::capture(&world, &Default::default(), false);
     let record = frame.object(entity.stable_id()).expect("a record");

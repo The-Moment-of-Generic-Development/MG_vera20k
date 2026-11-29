@@ -769,19 +769,17 @@ impl Simulation {
         }
 
         // Module update batch (ModuleTrail v2, M3): one reserved slot per
-        // catalog module, in system-table order (registration order until P5
-        // re-orders it). It runs on frame N's live set, before the frame commit
+        // catalog module, in this match's update-chain order (§2.5.4). It runs
+        // on frame N's live set, before the frame commit
         // and before the pending-delete drain, so a hook never observes an
         // entity this frame's death sweep removed. Slots no module has claimed
         // are skipped, so a binary with no module updates pays one length check.
         {
             let frame = self.session.binary_frame();
-            let tables = crate::sim::sdk::sdk_tables();
+            let assembly = self.module_assembly();
+            let tables = assembly.sdk();
             if tables.lifecycle.claimed_updates() > 0 {
-                let mut ctx = crate::sim::sdk::UpdateCtx {
-                    substrate: &mut self.substrate,
-                    frame,
-                };
+                let mut ctx = crate::sim::sdk::UpdateCtx::new(&mut self.substrate, frame);
                 tables.run_update(&mut ctx);
             }
         }
@@ -806,8 +804,18 @@ impl Simulation {
         // mutation (dispatch commits, dock latch writes, pip-fill adds,
         // unload clears) lands here without a per-write sync point. The
         // store becomes the readers' authority in a later slice.
+        let assembly = self.module_assembly();
         let substrate = &mut self.substrate;
         substrate.miner_store.sync_miner_store(&substrate.entities);
+        // §2.5.5 gate, after the last store write of the frame: every miner row
+        // must carry its declaration bit, and every bit must name a row of this
+        // match's table. Debug only; one lookup per entity.
+        #[cfg(debug_assertions)]
+        crate::sim::external_modules::debug_check_module_rows(
+            &substrate.entities,
+            &substrate.miner_store,
+            assembly.catalog(),
+        );
 
         // MainTick55DEA4 follows Frame++ and ProcessPendingDelete725C70.
         // Network waits and terminal transitions never enter this tail.

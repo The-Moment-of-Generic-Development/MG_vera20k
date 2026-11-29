@@ -12,8 +12,13 @@ impl GameEntity {
     }
 
     /// UpdateBehindIndicator (`0x0070F257`) retains the constructed Anim.
+    ///
+    /// The row is installed after the construction stamp, so the installer names
+    /// the `BehindAnim` module bit and the two removals below clear it again
+    /// (§2.5.5: a bit names a row this match has).
     pub(crate) fn retain_behind_anim(&mut self, anim: AnimId) {
         self.behind_anim = Some(anim);
+        self.note_module(crate::sim::entity_layout::BuiltinModule::BehindAnim, true);
     }
 
     /// `TechnoClass::Detach @ 0x00710410` (`0x00710415..0x00710421`) clears
@@ -21,13 +26,18 @@ impl GameEntity {
     pub(crate) fn expire_behind_anim(&mut self, anim: AnimId) {
         if self.behind_anim == Some(anim) {
             self.behind_anim = None;
+            self.note_module(crate::sim::entity_layout::BuiltinModule::BehindAnim, false);
         }
     }
 
     /// The AI's removal (`0x006FA2F8..0x006FA306`) and the Techno destructor
     /// (`0x006F4667..0x006F4679`) take the Anim for UnInit.
     pub(crate) fn take_behind_anim(&mut self) -> Option<AnimId> {
-        self.behind_anim.take()
+        let anim = self.behind_anim.take();
+        if anim.is_some() {
+            self.note_module(crate::sim::entity_layout::BuiltinModule::BehindAnim, false);
+        }
+        anim
     }
 
     /// Folded only while held, so objects without one keep their hash.

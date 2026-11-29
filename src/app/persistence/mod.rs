@@ -126,6 +126,8 @@ pub(crate) enum PreparedLoadError {
     TacticalView(String),
     #[error("saved game resources are unavailable: {0}")]
     Resources(String),
+    #[error("could not build this game's external module list: {0}")]
+    ModuleAssembly(String),
     #[error(transparent)]
     Rules(#[from] crate::rules::error::RulesError),
     #[error(transparent)]
@@ -291,13 +293,18 @@ impl PreparedLoad {
         }
         let mut sinking_waterlines = std::mem::take(&mut snapshot.sinking_waterlines);
         let mut anim_intensities = std::mem::take(&mut snapshot.anim_intensities);
-        let (simulation, map_restore) = snapshot.restore_player_world(
+        let (mut simulation, map_restore) = snapshot.restore_player_world(
             process,
             rules,
             terrain_template,
             terrain_speed_config,
             cells,
         )?;
+        // §2.5.4: a restored match runs the same declared chain a fresh load
+        // would; the save's manifest already admitted this build's module set.
+        simulation
+            .install_module_assembly(rules)
+            .map_err(|errors| PreparedLoadError::ModuleAssembly(errors.to_string()))?;
 
         // A render cache can retain an outgoing ID until its next sweep. Only
         // restored entity identities may re-enter the new presentation owner;

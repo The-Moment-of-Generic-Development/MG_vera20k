@@ -47,8 +47,7 @@ fn has_stealth_ability(
         entity.category(),
         object,
         ares,
-    ))
-        || entity.phobos_cloakable()
+    )) || entity.phobos_cloakable()
 }
 
 /// `FootClass::IsCloakable @ 0x004DBDA0` (vtable +0x288) while Ares plays:
@@ -149,7 +148,8 @@ fn stock_cloak_tick_facts(
     let sonar_active = rules.ares()
         && entity.seldom.ares.sonar_timer.start_frame() != -1
         && entity
-            .seldom.ares
+            .seldom
+            .ares
             .sonar_timer
             .remaining(sim.session.binary_frame() as i32)
             > 0;
@@ -170,7 +170,8 @@ fn stock_cloak_tick_facts(
     // resolving to a WeaponsFactory building (naval-yard repair contact), not
     // an arbitrary movement destination.
     let destination_is_weapons_factory = entity
-        .seldom.radio_contacts
+        .seldom
+        .radio_contacts
         .slot(0)
         .is_some_and(|contact| sim.is_weapons_factory(contact, rules));
     let current_frame = sim.session.binary_frame() as i32;
@@ -927,16 +928,14 @@ pub(crate) fn cloak_producer_ticks(
         entity.category(),
         object,
         ares,
-    ))
-        || has_weapon_ability(
-            rank_from_u16(entity.veterancy.rank()),
-            object,
-            Ability::Cloak,
-        )
-        || entity
-            .cloak
-            .as_ref()
-            .is_some_and(|cloak| cloak.state() != 0)
+    )) || has_weapon_ability(
+        rank_from_u16(entity.veterancy.rank()),
+        object,
+        Ability::Cloak,
+    ) || entity
+        .cloak
+        .as_ref()
+        .is_some_and(|cloak| cloak.state() != 0)
         || entity.phobos_cloakable()
 }
 
@@ -973,7 +972,7 @@ pub(super) fn tick_stock_cloak_producer(
 
     let frame = sim.session.binary_frame() as i32;
     if let Some(entity) = sim.substrate.entities.get_mut(id) {
-        crate::sim::cloak_disguise::CloakRuntime::install_if_absent(&mut entity.cloak, frame);
+        entity.install_cloak_if_absent(frame);
     }
     if category == EntityCategory::Structure {
         tick_building_cloak(sim, id, rules, registry, effects);

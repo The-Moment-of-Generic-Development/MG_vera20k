@@ -12,9 +12,10 @@
 //! called by name with a plain `fn` pointer. No `Any` and no manager table:
 //! the answer's type crosses the boundary as a [`MinerStatusView`].
 //!
-//! Determinism: `BTreeMap` iteration is id-ordered; writes never draw.
-
-use std::collections::BTreeMap;
+//! Storage is the shared dense pool (§2.5.1): rows sit in one array, lookups
+//! go through the id table, and freeing a row lets the next insert reuse its
+//! slot under a fresh generation. Slot order is not authority — the frame
+//! reaches rows by id — and writes never draw.
 
 use crate::sim::miner::{Miner, MinerKind, MinerState};
 use crate::sim::sdk::{CallResult, Callee, ModuleRegistrar, QueryCtx, ReflectValue, Reflected};
@@ -61,9 +62,19 @@ fn miner_status(ctx: QueryCtx<'_>) -> CallResult {
     }))
 }
 
-/// The miner module's cold-path registration: one named capability.
+/// The miner module's cold-path registration: one named capability and the
+/// release hook that drops the row (§2.5.3).
 pub(crate) fn register_miner_sdk(reg: &mut ModuleRegistrar<'_>) {
     reg.provide(STATUS_CAPABILITY, Callee::Query(miner_status));
+    reg.lifecycle(crate::sim::sdk::LifecycleCaps::release(release_miner));
+}
+
+/// Release hook: the entity is `Releasing` and its row still exists, so drop
+/// the row before the entity leaves the store. The per-frame rebuild is only a
+/// fallback for rows restored from a save, never the release path.
+pub(crate) fn release_miner(ctx: &mut crate::sim::sdk::ReleaseCtx<'_>) {
+    let stable_id = ctx.stable_id();
+    ctx.miner_store().remove(stable_id);
 }
 
 /// `stable_id → Miner` rows. Only entities with a miner row hold one.
@@ -74,7 +85,7 @@ pub(crate) fn register_miner_sdk(reg: &mut ModuleRegistrar<'_>) {
 /// substrate face; mutation stays crate-internal.
 #[derive(Debug, Default, Clone)]
 pub struct MinerStore {
-    rows: BTreeMap<u64, Miner>,
+    rows: crate::sim::module_pool::ModulePool<Miner>,
 }
 
 impl MinerStore {
@@ -85,17 +96,22 @@ impl MinerStore {
 
     /// Remove one entity's row. Dropping the entity drops its row with it.
     pub(crate) fn remove(&mut self, stable_id: u64) {
-        self.rows.remove(&stable_id);
+        self.rows.remove(stable_id);
+    }
+
+    /// Row ids, for the §2.5.5 declaration gate.
+    pub(crate) fn ids(&self) -> impl Iterator<Item = u64> + '_ {
+        self.rows.ids()
     }
 
     /// Read one entity's miner state.
     pub fn get(&self, stable_id: u64) -> Option<&Miner> {
-        self.rows.get(&stable_id)
+        self.rows.get(stable_id)
     }
 
     /// Mutate one entity's miner state.
     pub(crate) fn get_mut(&mut self, stable_id: u64) -> Option<&mut Miner> {
-        self.rows.get_mut(&stable_id)
+        self.rows.get_mut(stable_id)
     }
 
     /// Dual-track rebuild: mirror the authoritative entity fields into rows.

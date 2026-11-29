@@ -827,6 +827,10 @@ pub struct RuleSet {
     /// Empty for every rules set without that section — which is all retail
     /// data — and an empty catalog is what keeps the feature entirely inert.
     personalities: crate::rules::personality::PersonalityCatalog,
+    /// External module declarations from sections carrying `Entry=`
+    /// (§2.5.4/§2.5.5). Read once with the rules; the per-match module table is
+    /// built from this list.
+    external_modules: crate::rules::external_module::ExternalModuleCatalog,
     /// `[CommanderFeedback]`: the talking-head layer's own switches, next to
     /// the personalities they govern.
     commander_feedback: crate::rules::personality::CommanderFeedbackRules,
@@ -1238,3 +1242,11 @@ mod global_promotion_tests;
 #[cfg(all(test, tests_rules_o_z))]
 #[path = "ares_script_conversion_tests.rs"]
 mod ares_script_conversion_tests;
+
+impl RuleSet {
+    /// External module declarations from the loaded rules (§2.5.4/§2.5.5):
+    /// every section that carried `Entry=`, in section order.
+    pub fn external_modules(&self) -> &crate::rules::external_module::ExternalModuleCatalog {
+        &self.external_modules
+    }
+}

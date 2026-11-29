@@ -110,6 +110,7 @@ ManagerTable     name → store 访问 + 查询/命令 fn   // 状态查询入�
 - 池 = 稠密数组 + 编号→槽位的代数表（generation 抓过期句柄），不用裸指针、不做链表；模块位集用位图 + 稠密侧表。
 - 从属实体的行按父连续追加，父遍历子时顺序访问。存档按编号写，槽位顺序不是权威。
 - 一次 update 只扫装了这个模块的实体，工作集正比于该模块实体数。
+- 落地（2026-11-29，E23）：位图已是可行走源——`EntityStore::ids_with_module` 升序交出声明了某模块的编号；更新批在调用每个认领钩子前把链行的模块号设进 `UpdateCtx`，模块用 `ctx.module()` + `ctx.ids_with_module(module)` 只走自己的对象。行不参与判断：声明了没行合法，有行没位由帧末闸门抓。回归 1 条（三个实体、两个模块，各步只看到自己的编号）。
 
 ### 3.2 从属实体是关系，不是新种类（定案）
 
@@ -119,12 +120,13 @@ RA2 的大量「附加」（附着效果、子机、奴隶、乘客、炮塔）�
 - 升级门槛四条全满足：能单独选中 / 能单独打死 / 要单独存读 / 会被别的系统按编号查到。
 - 父子链接归实体图（`ParentIndex`），模块只读；子读父可以，父不读子的内部字段。
 - 子编号必须可推导（父编号 + 槽位）或按确定的创建序分配，否则联机错位、存档读不回。
+- 状态（2026-11-29）：`ParentIndex` 尚未落地，且**不应**先建空索引——附着效果按门槛仍是附庸（父模块内数组），spawn / slave 子对象用原生 `SpawnOwner` / `Slave owner` 并由 `pointer_expiry` 清链；等第一个满足四条门槛的子对象出现时再引入索引（BTreeMap 保证确定性）并改写清链。
 - 更新数据由父写进子行，子模块只扫子池，不跨两级池同时可变借用。
 
 ### 3.3 释放协议（定案：自实现、不允许失败）
 
 ```text
-槽位状态： Vacant → Alive → Releasing → Released → Vacant
+槽位状态： Alive → Releasing → Released（槽位不在数组里就是空；复用槽位回 Alive）
 ```
 
 - 释放**不是** `Drop`：`Drop` 拿不到世界、不能失败、不能等待。取实体返回消费式句柄，唯一出路是 `release()`；漏释放由状态机在 debug 下断言抓住。
@@ -141,6 +143,33 @@ RA2 的大量「附加」（附着效果、子机、奴隶、乘客、炮塔）�
 - 位宽：`ModuleBits(u64)` ⇒ 上限 64；超限开局拒绝，不截断。扩宽（`u128` / `[u64; 2]`）时存档不迁移。
 - 存档/manifest 只存有序 entry 清单 + 哈希，位图读档重建；缺 entry 拒开局并点名，不按位补 0。
 - 闸门：位 1 行 0 合法（声明了、本局没装）；位 0 行 1 禁止（store 有行必须有位）。
+  落地（2026-11-28，E2）：`declared_bits(object, entity)` 先在构造末尾与类型转换两处盖章，7 个模块已按类型门声明（miner / locomotor / infantry / building / ammo / voxel_recoil / disguise，见 `external_modules::type_declared`；E19 又加 spawn / slave / bomb），其余 10 个安装由运行期事件触发（capture 缺 rules 输入、cloak 的安装含实体级授予），仍需先改成「构造时安装空状态」；`debug_check_module_rows` 在帧末最后一次 store 写之后检查「miner 行必须有实体带位」（其余模块的行是实体自己的字段，由盖章路径保证），debug only。其余 10 个模块的位仍来自安装探针。
+- 落地（2026-11-28，E4）：表由「声明集合」构建——`EXTERNAL_PACKS`（entry → 注册函数）是编译期目录，`build_catalog_with(&[entry])` 只装声明了的包、未知 entry 与重复 entry 分别报 `CatalogError::UnknownPack` / `DuplicatePack`，与其它 catalog 拒绝一起汇总返回；`build_catalog()` 今天用 `default_external_declarations()`（全部已链接包）。读 INI 与每局实例分别由 E5 / E5b 接上。
+- 落地（2026-11-28，E5）：rules 侧已能读出声明——`src/rules/external_module.rs` 扫描每个带 `Entry=` 的段，`ExternalModuleCatalog { decls, rejected }` 挂到 `RuleSet::external_modules()`，四个键（`Entry` / `Name` / `Update.After` / `Update.Priority`）都走原生 reader，重复 entry 折叠大小写后拒绝并保留第一份；编号不在 rules 层定（仍归 catalog 的 `BUILTIN_COUNT + 名序 rank`）。桥 `catalog_for_rules(&RuleSet)` 把声明喂给 `build_catalog_with`：无声明段保留全部已链接包，未链接 entry 报 `UnknownDeclaredPack { section, entry }`。
+- 审计修正（2026-11-29，E17）：声明合并统一为 `ExternalModuleCatalog::upsert`（同名后层覆盖），`parse_external_modules` 对合成后的场景根也按这一条解释，因此模式/地图改锚在对局中生效且不再因重复声明拒绝整局；新增 `an_overridden_declaration_installs_and_reanchors` 走 `install_module_assembly`。
+- 落地（2026-11-29，E16）：链的输入分层——`ExternalModuleCatalog::layered_over` 按 entry 名叠后层（同名改锚点/优先级、新 entry 追加），`ProcessAssets::match_module_chain` 先读 rules 根再用 `select_mode_ini` 叠模式层，`multiplayer_rules_digest` 与每个 mode 的 `multiplayer_rules_parts` 共用这一份链；回归 `a_later_layer_overrides_one_entry_and_appends_the_rest` 与 `a_mode_ini_reanchors_a_declared_module`。
+- 落地（2026-11-29，E6）：更新链有唯一规划器 `plan_update_order(catalog, decls)`（`src/sim/module_assembly.rs`）——builtin 按目录序、外部按 `Update.After` 锚点深度优先插入、同锚点按 `Update.Priority` 再按 entry 名、无锚点排最后；未知锚点与 `Update.After` 成环各自拒绝并一次报全。`tables_for_catalog_ordered` 按链重排 `lifecycle.update` 行，`run_update` 行序即链序，编号与位图不动。构造期 `install_techno_components` 现在收本局 `&SdkTables`（5 处调用点）。4 条回归测试。锚点词表当时仍是模块名而非 20 个「阶段名」，E21 已把它定案为模块名本身（不再另造映射）。
+- 审计修正（2026-11-29，E11）：位只认本局 catalog——`sync_bits` / `declared_bits` / `debug_check_module_rows` 收 `&ModuleCatalog`，构造、类型转换、读档、换表四处盖章；`install_module_assembly` 换表后对现有实体重盖章；`sync_module_bits` 写点 debug 断言位 ⊆ 本局表（`mask_to_registry`），帧末闸门同时查「位在本局表内」；`GameEntity.modules` 收 `pub(crate)`。
+- 落地（2026-11-29，E10）：`src/sim/module_pool.rs` 的 `ModulePool<T>` 是「稠密槽位数组 + 编号→(槽位, 代数) 表 + 空闲槽表」；`PoolHandle` 记录代数，槽位被复用后旧句柄解析为 `None`。`MinerStore` 从 `BTreeMap` 迁入该池，对外 API 不变、存档权威仍是实体字段（读档 `sync_miner_store` 重建）。`ids()` 是槽位序，文档写明槽位序不是权威。回归 3 条；全量 9435 通过 / 1 基线。
+- 审计修正（2026-11-29，E11）：`release_entity` 只对 `Releasing` 槽发句柄，`Alive` 槽必须先 `begin_release`，中间态不可跳过；新增回归 `an_alive_slot_does_not_hand_out_a_release_handle`。
+- 审计修正（2026-11-29，E13）：`UpdateCtx` / `ReleaseCtx` 的 substrate 收成私有，只能经 `new` 构造，模块侧只剩 `frame()` / `stable_id()` / `miner_store()` 访问器，不再整块交出 `&mut ObjectSubstrate`。
+- 审计修正（2026-11-29，E15）：`begin_release` 的返回值成为跑钩子的前提（`Released` 槽不重跑）；删除漏斗不再直接删 miner 行，行只归模块钩子，末尾改为 debug 断言；删除不可达的 `SlotState::Vacant`；`ApiSnapshot` 混入 release 行（index/claimed/name）而非只混计数；`ModulePool` 句柄 API 收成 `#[cfg(test)]`；miner 回归改走真实删除漏斗。
+- 落地（2026-11-29，E14）：miner 成为 release 钩子的第一个 builtin 消费者——`register_miner_sdk` 认领 `LifecycleCaps::release(release_miner)`，钩子在实体仍 `Releasing` 时 `ctx.miner_store().remove(ctx.stable_id())`，删除漏斗不再自己动这张表（每帧末 `sync_miner_store` 仍是双轨重建，权威迁移后才退为读档兜底）；回归 `the_miner_module_releases_its_row_through_the_sdk_hook`，`sim::miner::` 29 通过。
+- 落地（2026-11-29，E12）：模块 release 钩子成为 SDK 的一部分——`ReleaseHook = fn(&mut ReleaseCtx)`、`LifecycleCaps::release(hook)`、`ReleaseCtx { substrate, stable_id }`；`LifecycleTable.release` 与 update 行同链序（`merge_claims_in_order` 共用 `order_chain`），`SdkTables::run_release` 逐行经隔离层调用，panic 只记账不中断，返回尝试过的钩子数。生产调用点在 `finalize_and_remove_common` 的 `begin_release` 之后（行仍在、状态 `Releasing`），模块只撤自己的状态，级联归引擎；`ApiSnapshot` 增加 `release_hooks()` 并进 hash。仍缺：其余 builtin 尚无钩子（miner 已由 E14 认领），死亡 phase 表与统一级联队列未抽。
+- 落地（2026-11-29，E19）：又移植 3 个类型门，都有原生依据——`spawn` ← `Spawns=` 且有 `SpawnsNumber>0`（`TechnoClass::Init_Managers @ 0x006F3F40` 的 spawn 描述符，`SpawnManagerClass` 构造 0x006B6C90）、`slave` ← `Enslaves=`（`TechnoClass+0x2D8` 的 `SlaveManagerClass`）、`bomb` ← 四个 Techno 分类（`BombListClass::Attach @ 0x00438E70` 只检查目标没有炸弹，不测联盟/`Bombable=`/血量）。`capture`（要读 `GetWeapon(0)` 的 warhead，缺 rules）与 `cloak` 留在安装探针：cloak 的安装除类型种子 `Cloakable=` 外还有实体级授予（rank 武器的 `Ability=Cloak`、拾箱的 `StealthAbility`、Ares attached effect），类型门会在运行中的行上清位，等声明与授予分开再做。回归 1 条经生产盖章 `sync_module_bits`，`sim::game_entity::external_modules::` 18 通过。
+- 审计修正（2026-11-29，E22，按 design-auditor-7）：`install_techno_components` 改收 `&ModuleAssembly`，表与目录来自同一份装配（5 个调用点）；`declared_chain` 遇到链上缺行返回 `UpdatePlanError::MissingCatalogRow`，release 下不再静默丢包；补 `an_external_entry_is_a_legal_anchor`；`sdk` 与 `rules/external_module.rs` 的「registration order / builtin 阶段」注释改链序与「本局表里的模块名」；`docs/spawn.md` 的 `modules` 段改为只带名字。
+- 落地（2026-11-29，E21：阶段名词表冻结）：§2.5.4 的「阶段」定案为 builtin 模块名本身——模块 update 由帧末一条批走链，`LOGIC_STEPS` 是 20 个帧步骤、与模块阶段不同层，故不另造映射。`Update.After=` 的合法锚点 = 本局表的模块名（builtin 名 + external entry，大小写折叠）；`the_builtin_stage_vocabulary_is_frozen` 按枚举序钉住 20 个名字，`an_anchor_matches_a_stage_name_in_any_case` 钉住 `Update.After=MineR` 等价于 `miner`，`an_external_entry_is_a_legal_anchor` 钉住外部 entry 也能当锚点（后两条走 `ModuleAssembly::from_rules`）。
+- 审计修正（2026-11-29，E20）：`cloak` 退回安装探针（rank 武器 / 拾箱 / Ares attached effect 都是实体级授予，类型门会清掉运行中的位）；`sync_bits` / `declared_bits` / `debug_check_module_rows` 收 `pub(crate)`；闸门只承诺 miner 侧表；E19 测试改为只经 `sync_module_bits` 断言；计数改「10 已做 / 10 剩余」，状态图三态。
+- 落地（2026-11-29，E26）：cloak 的安装点改由实体 owner 记位——`GameEntity::install_cloak` / `install_cloak_if_absent` 在装好 `CloakRuntime` 行后写入 `Cloak` 位，分别替换 `initialize_cloak_after_unlimbo` 与 `techno_ai_cloak` 的直接 `CloakRuntime::install*` 调用（未修时该行的位为 0，违反「位 0 行 1 禁止」）。E19/E20 的结论不变：类型门写不出实体级授予，cloak 仍用安装探针，但「安装即记位」把行与位重新绑在一起；回归 `a_constructor_cloak_row_carries_its_module_bit`（撤回修复即失败），`sim::world::world_spawn::` 59 passed、全量 9451 passed / 1 基线。
+- 落地（2026-11-29，E27）：与 E26 同一模式的另外三处授予——`apply_invulnerability` 经 `GameEntity::install_invulnerability` 记 `Invulnerability` 位（curtain 行随实体存活，位只增不清），`set_ares_super_weapon` / `attach_ares_super_target` 记 `AresSuper` 位，`retain_behind_anim` 记 `BehindAnim` 位并在 `expire` / `take` 时清掉；回归 3 条，`sim::superweapon::invulnerability::` 7 passed、`sim::game_entity::` 93 passed、全量 9448 passed / 1 基线。
+- 落地（2026-11-29，E28）：foot tube 也按 E26/E27 记位——`GameEntity::install_low_bridge_tube` / `retire_low_bridge_tube`（`src/sim/movement/tube_movement.rs`）在写 `low_bridge_tube_state` 的同时加/清 `LowBridgeTube` 位，替换进入管道与两处出口的直接赋值；回归 `a_tube_entry_records_the_low_bridge_tube_module_bit`（撤回修复即失败），`sim::movement::tube_movement` 10 passed。
+- 审计修正（2026-11-29，E29，按终审报告）：①位的写入收成两个入口——stamp 的 `sync_module_bits` 与新增的 `GameEntity::note_module(module, installed)`，五个安装器不再直接写 `modules`；②`begin_release` 返回 `ReleaseStart { Started, AlreadyReleasing, Absent }`，只有 `Started` 跑 release 钩子；③`ids_with_module` 只吐 `Alive` 槽；④digest 的 `module chain` 段写小写 entry 名与锚点，只差大小写的两套规则不再假拒绝；⑤`EntityStore::remove` 收窄为 `pub(crate)`（E18 的可见性），app 侧四处测试改走 `remove_for_test`（`foot_depth_tests.rs:26` 是第四处）；digest 折叠大小写而 rules parts 保留原名，Phobos 幕布拷贝也经 `install_invulnerability`；⑥修正 disguise / behind_anim / miner 的行号与 `ModuleAssembly` / hash 口径。
+- 落地（2026-11-29，E9）：状态机与消费式句柄。`EntityStore` 现在并列一份 `states: Vec<SlotState>`（`Alive` / `Releasing` / `Released`，不存档、读档一律 `Alive`）；`insert` 置 `Alive`、`remove` 只接受 `Alive|Releasing` 并落 `Released`、`compact` 随槽位走。生产删除只剩 `release_entity(id)` 交出的消费式句柄，`EntityRelease::into_entity(self)` 是唯一终点；漏调时 `Drop` 只做 debug 断言与一条日志。`finalize_and_remove_common` 开头 `begin_release`，删除尾走句柄。失败隔离层 `src/sim/world/release.rs::isolate_extension` 用 `catch_unwind` 包住扩展步骤（今天接 phobos 的 begin/end uninit），炸了记录后链继续。5 条回归测试；`sim::entity_store::` 18、`sim::world::lifecycle::` 14、全量 9432 通过 / 1 基线。
+- 落地（2026-11-29，E8）：app 两侧都装**本局**装配。`Simulation::install_module_assembly` 返回公开的 `sim::world::ModuleAssemblyRefusal`（结构化 SDK 错误仍 `pub(crate)`）；新鲜加载在 `src/app/loading/init.rs` 交付 `MapLoadResult` 之前调用，读档在 `src/app/persistence/mod.rs` 的 `PreparedLoad::prepare` 里 `restore_player_world` 之后调用并走新变体 `PreparedLoadError::ModuleAssembly(String)`；`src/app/persistence/commands.rs` 日志收录。sim 9 passed、app persistence 137 passed。
+- 落地（2026-11-29，E7）：模块链进 rules 协议。`multiplayer_rules_digest` 读选中 rules 根的 `[ExternalModules]` 声明（`parse_external_modules`），经 `external_modules::declared_module_chain` 得链名序，非空时写 `"module chain\0"` 段（entry + 0 + 锚点 + 0），无声明一个字节都不写，纯原版数据的房间与旧构建仍对得上；`RulesParts` 新增 `modules`（空则省略、`VERSION` 仍为 1、受 8192 字节上限裁剪），玩家看到的是模块名。链以声明目录为输入而不是 `RuleSet`：digest 在 `ProcessAssets` 里算，那里拿不到本局 `RuleSet`。3 条回归测试（链名序、parts 命名、无声明旧形态）。仍缺：模式 INI 与地图层声明未进链、锚点仍是模块名。
+- 落地（2026-11-28，E5b）：每局实例就位——`src/sim/module_assembly.rs` 的 `ModuleAssembly { catalog, sdk }` 由 `from_rules(&RuleSet)` 构建（`catalog_for_rules` → `tables_for_catalog`），`SdkTables` 的构造已从进程单例拆出；`Simulation` 用 `#[serde(skip)] OnceLock<Arc<ModuleAssembly>>` 持有本局实例，`install_module_assembly` 开局一次，帧末 update 批与 `miner_status` 已改用实例。排 `Update.After`/`Priority`、digest 与 rules parts、app 侧调用分别由 E6 / E7 / E8 接上。
+- 落地（2026-11-28，E3）：位不再上盘（`GameEntity.modules` 是 `#[serde(skip)]`）；快照信封存 `SavedModuleManifest { entries, hash }`，hash 与 `ApiSnapshot` 同口径；`deserialize_admitted` 比对失败即点名缺哪些模块并拒绝读档（`SnapshotError::ModuleManifestMismatch`）；位在 `rebuild_caches_after_load` 里按已绑定的 rules 重算（`restamp_module_bits`），因为 `restore_after_snapshot_load` 拿不到 RuleSet。每局 `[ExternalModules]` 装配表仍在。
+- 落地（2026-11-28，E1）：`BuiltinModule`（`#[repr(u8)]` 显式判别值 + `ALL`/`name()`/`index()`）；`ModuleRegistry` 只接收已定序行（不再按调用序分配）；catalog 两段式（声明 → `finish()` 编号 + 校验，错误汇总 `CatalogErrors`）；external = `BUILTIN_COUNT + 名序 rank`。位 = 声明、闸门、存档清单仍未落。
 
 ## 4. 「可用 API」如何被发现
 
@@ -274,7 +303,7 @@ External 的 construction/update 与 builtin 的 miner 安装/每帧逻辑在调
 | **M4** | Manager 契约文档化（无状态、状态在 store、`ManagerTable` 不存 `dyn Any`）；MinerStore 升格为正式 Manager；池布局与释放协议按 §3.1–§3.3，释放不允许失败 |
 | **M5** | （可选）dylib 目录加载同一 `vera_module_register` |
 
-当前进度（2026-11-28，M1 + M2 + M3 占位落地后）：
+当前进度（2026-11-28，M1 + M2 + M3 占位 + ApiSnapshot 落地后）：表之外多了一份冻结投影 `ApiSnapshot`（`sim/sdk/api_snapshot.rs`）：`modules()` / `capabilities()` / `update_rows()` / `hash()`，hash = FNV-1a 64，覆盖模块行、能力行、构造钩子数、释放钩子数、释放行与更新行（释放行在更新行之前）；它只含名字与数字，是存档 manifest / rules digest / modder 清单的读入口，不是第二份权威。
 
 ```mermaid
 flowchart TD
@@ -336,7 +365,36 @@ M1 已落地：catalog 的 pack 集合只剩 `register_packs` 一处，三个 pa
 | 2026-11-28 | 冷路径复用 INI `[external_module]`；明确不需要 JIT；Any 性能：一次 downcast 后直调 |
 | 2026-11-28 | **v3 定案**：callee = 名字 + 纯函数指针，取消 Any/downcast；管理器无状态、状态在 store；死亡改为引擎 phase 表（无 `on_uninit`）；Ares 暂留 builtin；external 由 INI 定序并进 digest/manifest；调度 module-major |
 | 2026-11-28 | **v4 定案（§3.1–§3.3）**：一个模块一个池（否决一实体一簇）；从属实体是关系不是新种类（附庸 vs 从属、四条升级门槛、编号确定性）；释放自实现且不允许失败（状态机 + 消费式句柄、`Drop` 只回收内存、级联后序/迭代/幂等）；builtin 阶段名显式化 + external `Update.After`/`Priority` 插入，链进 digest |
+| 2026-11-28 | **E2 落地（§3.4）**：`declared_bits` 在构造与类型转换两处盖章，miner 按类型声明；`debug_check_module_rows` 帧末闸门（debug），2 条测试 |
+| 2026-11-28 | **E1 落地（§3.4）**：`BuiltinModule` repr(u8) 显式编号 + `ModuleRegistry::from_rows` + catalog 两段式 `finish()`（规范序、`CatalogErrors`）；`external_modules_tests` 5 条 |
 | 2026-11-28 | **M1 落地**：`external_entries()` 手写 fn 表删除，改 `register_packs` 单一汇聚；Ares / `phobos_attach_effect` / `shield` 在所有构建里同样 `declare_external_sdk`，注册面无 `cfg(feature = "phobos")`（构建分支只留在探针与 `on_construct` 内部）；模块是否 live 只由游戏数据决定 |
 | 2026-11-28 | **M2 落地**：`sdk/` 目录（`mod`/只读 `reflection`/`store_set`）；`Callee::Query(QueryFn)` 单变体 + `QueryCtx{stores,args}` + `CallResult{Ok\|Value\|UnknownName\|Declined}`；注册错误走 `Result`；试点 `miner.status` 直达 `Simulation::miner_status` |
 | 2026-11-28 | **v5 定案（§3.4）**：编号 = 位图位号 = 表下标；builtin `#[repr(u8)]` 判别值；external = `BUILTIN_COUNT + 规范序`（与更新顺序解耦）；位宽 `u64` 上限 64；存档只存 entry 清单 + 哈希，禁止按位补 0；位 1 行 0 合法、位 0 行 1 禁止 |
+| 2026-11-29 | **v9 落地（§3.4，E6）**：更新链规划器 `plan_update_order`（锚点 + priority，未知锚点/成环拒绝）、`tables_for_catalog_ordered` 重排行、构造期收本局表；4 条测试 |
+| 2026-11-29 | **v31 落地（§3.4，E29 按终审报告修正）**：位写入收成 `sync_module_bits` + `GameEntity::note_module`（Phobos 幕布拷贝同路）；`ReleaseStart` 三值取消重入；`ids_with_module` 只认 `Alive`；digest 小写化（parts 保留原名）并补折叠用例；app 侧四处测试走 `remove_for_test` |
+| 2026-11-29 | **v30 落地（§3.4，E28 foot tube 授予即记位）**：`install_low_bridge_tube` / `retire_low_bridge_tube` 装行记位、清行清位；回归 1 条（撤回修复即失败） |
+| 2026-11-29 | **v29 落地（§3.4，E27 授予即记位）**：invulnerability / ares_super / behind_anim 三处安装点由 `GameEntity` 的 owner 方法记位，behind_anim 在行消失时清位；回归 3 条 |
+| 2026-11-29 | **v28 落地（§3.4，E26 授予即记位）**：cloak 的两个安装点改走 `GameEntity::install_cloak` / `install_cloak_if_absent`，装行同时记 `Cloak` 位；回归 1 条（撤回修复即失败），world_spawn 59 passed、全量 9451 passed / 1 基线 |
+| 2026-11-29 | **v27 审计修正（§3.1/§3.3/§3.4，E25）**：行走入口收窄为「只能问自己这一行」（`own_entity_ids`），update 与 release 两批都在钩子后清空身份；`ids_with_module` 的 doc 改成 O(全部实体) 过滤并收 `pub(crate)`；探针/闸门 doc 与 `disguise` 行号真值修正 |
+| 2026-11-29 | **v26 审计发现（§3.1/§3.4，E24）**：安装探针不统一——容器字段（`disguise`）让通用「有状态即有声明位」断言在 42 个 `world_spawn` 测试上失败；结论记入 `sync_bits` doc 与 Plan §2.5.4，闸门保持按模块 |
+| 2026-11-29 | **v25 落地（§3.1，E23 位图行走）**：`EntityStore::ids_with_module` + `UpdateCtx::module()`/`ids_with_module`，批在每行前设模块号；回归 1 条，`sim::sdk_tests::` 15 passed |
+| 2026-11-29 | **v24 落地（§3.4，E22 审计修正）**：装配作为单一参数传入构造、链缺行改为拒绝、外部 entry 锚点回归、注释与 spawn.md 口径修正；`sim::module_assembly::` 13 passed |
+| 2026-11-29 | **v23 落地（§3.4，E21 阶段名词表冻结）**：阶段 = builtin 模块名，`Update.After` 走大小写折叠；三个回归钉词表、大小写与外部 entry 锚点，`sim::module_assembly::` 13 passed；清掉两处过期 `allow(dead_code)`（`CatalogModule::kind` 实际在用、`miner_store_mut` 无调用者）；§2.5.6 第 1 条定案 |
+| 2026-11-29 | **v22 落地（§3.3/§3.4，E20 审计修正）**：cloak 退回探针、位 API 收窄、闸门措辞限定、测试去镜像、文档计数与三态修正；18 passed / 9445 / check Finished |
+| 2026-11-29 | **v21 落地（§3.4，E19 三个管理器的类型门）**：`spawn` ← `Spawns=`+`SpawnsNumber>0`、`slave` ← `Enslaves=`、`bomb` ← 四类 Techno，全部有原生地址；`capture`（缺 rules）与 `cloak`（实体级授予）留在探针；回归 1 条 |
+| 2026-11-29 | **v20 落地（§3.3/§3.4，E18 审计修正）**：模块索引与注册表不变量在 release 也成立，名序大小写折叠，释放中槽位拒绝复活，同名不同 claims 的存档拒绝单独命名，shield claims 跨构建一致 |
+| 2026-11-29 | **v19 落地（§3.4，E17 审计修正）**：声明合并单一 owner `upsert`，重复 entry 为后层覆盖，模式改锚经 `install_module_assembly` 真正生效 |
+| 2026-11-29 | **v18 落地（§3.4，E16 模式 INI 分层）**：`layered_over` 按 entry 名叠加规则根与选中模式 INI，改锚/追加都进同一条 `declared_module_chain`，digest 与每个模式的 parts 一致 |
+| 2026-11-29 | **v17 落地（§3.3，E15 审计修正）**：release 钩子只在 `begin_release` 为真时跑、miner 行只由钩子删除、删除 `SlotState::Vacant`、release 行进 snapshot hash、句柄 API 仅测试、funnel 驱动回归 |
+| 2026-11-29 | **v16 落地（§3.3，E14 首个 release 钩子消费者）**：miner 认领 `LifecycleCaps::release`，在实体仍 `Releasing` 时删除 `MinerStore` 行，每帧同步退为读档兜底。1 条回归 |
+| 2026-11-29 | **v15 落地（§3.3，E12 模块 release 钩子）**：`ReleaseHook` / `ReleaseCtx` / `LifecycleCaps::release` 进 SDK，`LifecycleTable.release` 与 update 同链序，`run_release` 经隔离层逐行调用（panic 不中断），生产调用点在 `begin_release` 之后；`ApiSnapshot::release_hooks` 进 hash。2 条回归 |
+| 2026-11-29 | **v14 落地（§3.3–§3.4，E11 审计修正）**：位只认本局 catalog（构造 / 类型转换 / 读档 / 换表四处盖章，换表后重盖章）、闸门双向（写点 subset + 帧末行与位）、`modules` 收 `pub(crate)`；`release_entity` 只接受 `Releasing`；链序测试改走 `merge_claims_in_order` 并新增锚点顺序断言 |
+| 2026-11-29 | **v13 落地（§3.1，E10）**：`ModulePool<T>` 稠密池 + `PoolHandle` 代数校验，`MinerStore` 迁入；池的对外 API 与存档权威不变，3 条回归 |
+| 2026-11-29 | **v12 落地（§3.3，E9）**：`SlotState` 状态机 + `EntityRelease` 消费式句柄（唯一终点 `into_entity`）+ `isolate_extension` 隔离层；生产删除漏斗走句柄，5 条回归测试，全量 9432 通过 / 1 基线 |
+| 2026-11-29 | **v11 落地（§3.4，E8）**：app 开局与读档都调用 `install_module_assembly`，拒绝在加载期报出；公开 `ModuleAssemblyRefusal` 不扩大 SDK 公开面；sim 9 passed、app persistence 137 passed |
+| 2026-11-29 | **v10 落地（§3.4，E7）**：模块链进 `rules_digest`（`module chain` 段，无声明不写字节）与 `RulesParts.modules`（空则省略、`VERSION` 仍 1）；`declared_module_chain` 以声明目录为输入；3 条回归测试 |
+| 2026-11-28 | **v8 落地（§3.4，E5b）**：每局 `ModuleAssembly`（catalog + SDK 表）随 rules 构建，`tables_for_catalog` 与进程单例解耦；`Simulation` 持 `OnceLock<Arc<_>>`（不存盘），update 批与 `miner_status` 改用实例；3 条测试 |
+| 2026-11-28 | **v7 落地（§3.4，E5）**：rules 侧外部模块声明（`Entry` / `Name` / `Update.After` / `Update.Priority`，走原生 reader），`RuleSet::external_modules()` 挂 `ExternalModuleCatalog`；重复 entry 拒绝保留第一份；编号仍归 catalog；3 条回归测试 |
+| 2026-11-28 | **v6 落地（§3.4，E3）**：位不上盘；信封存 `SavedModuleManifest`（名序 + ApiSnapshot hash）；读档点名拒绝缺模块；`rebuild_caches_after_load` 重算位图 |
+| 2026-11-28 | **ApiSnapshot 落地**：`sim/sdk/api_snapshot.rs` 从 `SdkTables` 派生只读投影（modules / capabilities / update rows / hash）；hash 口径冻结为 FNV-1a 64；`sdk_tests` 新增 2 项（11 项通过） |
 | 2026-11-28 | **M3 占位落地**：`LifecycleTable.update` 每模块一行 `UpdateSlot`（`hook: Option<UpdateHook>`）；`run_update` 只跑已认领行；批位置由 pending-delete 之后移到 `commit_native_frame` 之前；`sdk_tests` 9 项通过 |

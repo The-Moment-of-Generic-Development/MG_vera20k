@@ -191,6 +191,7 @@ impl Simulation {
             terrain_objects: Default::default(),
             ore_growth_config: crate::sim::ore_growth::OreGrowthConfig::disabled(),
             ore_growth_state: crate::sim::ore_growth::OreGrowthState::new(0, 0),
+            module_assembly: Default::default(),
             session,
             #[cfg(feature = "debug-tools")]
             debug_tools: Default::default(),
@@ -355,7 +356,8 @@ impl Simulation {
     /// the entity is not a harvester (the callee declined) or the capability is
     /// not registered in this build.
     pub fn miner_status(&self, stable_id: u64) -> Option<crate::sim::miner::MinerStatusView> {
-        let result = crate::sim::sdk::sdk_tables().query(
+        let assembly = self.module_assembly();
+        let result = assembly.sdk().query(
             crate::sim::miner::STATUS_CAPABILITY,
             crate::sim::sdk::CallArgs { entity: stable_id },
             self.substrate.store_set(),

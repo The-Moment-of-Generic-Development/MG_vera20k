@@ -50,6 +50,30 @@ pub(crate) struct AirMembershipAuthority(());
 /// ([`EntityStore::write_held_anim`]).
 pub(super) struct AnimHolderAuthority(());
 
+/// §2.5.3: one slot's release state. A stored entity is `Alive`; the
+/// release funnel moves it to `Releasing`, the consuming handle takes the row
+/// out, and the slot stays `Released` until it is reused (`Alive`) or
+/// compaction drops it. There is no separate empty state: a slot that holds no
+/// id is simply absent from the arrays, which is what a fresh store starts as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SlotState {
+    Alive,
+    Releasing,
+    Released,
+}
+
+/// What [`EntityStore::begin_release`] did, so a caller runs a slot's release
+/// hooks once, on the transition (§2.5.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReleaseStart {
+    /// `Alive` → `Releasing`: this call starts the release.
+    Started,
+    /// The slot was already `Releasing`: its hooks ran, only removal is left.
+    AlreadyReleasing,
+    /// No slot holds the id, or its release already ended.
+    Absent,
+}
+
 /// Container for all game entities, keyed by stable_id.
 ///
 /// All iteration methods return entities in ascending stable_id order, which
@@ -103,6 +127,11 @@ pub struct EntityStore {
     /// quiet. Never saved or hashed: the save form and the state hash read a
     /// sleeping object as settled.
     sleep: Vec<SleepCell>,
+    /// §2.5.3: each slot's release state, beside the boxed entities so the
+    /// release funnel can tell an `Alive` slot from one already releasing.
+    /// Kept through compaction as `sleep` is; a load starts every slot
+    /// `Alive`. Never saved or hashed.
+    states: Vec<SlotState>,
     /// VERA-only: the stored ids of each owner's objects of each category,
     /// ascending ([`Self::owned_ids`]), for walks that want one house's
     /// objects of one class without loading the others. The entities' owners
@@ -209,6 +238,47 @@ impl TouchReader {
     const COUNT: usize = 2;
 }
 
+/// A consuming handle on a slot being released (§2.5.3).
+///
+/// Holding it means the slot is `Releasing`: a second
+/// [`EntityStore::release_entity`] for the same id answers `None`, so a
+/// double release cannot take the row twice. The only way to finish is
+/// [`Self::into_entity`]; dropping the handle unfinished leaves the slot
+/// `Releasing` and panics in debug builds, so a leaked release shows up in a
+/// test instead of a half-dead object in a match.
+pub(crate) struct EntityRelease<'a> {
+    store: &'a mut EntityStore,
+    stable_id: u64,
+    finished: bool,
+}
+
+impl EntityRelease<'_> {
+    /// Take the entity out of the store: the slot goes `Released` and stays
+    /// `Released` until an insert reuses it or compaction drops it.
+    pub(crate) fn into_entity(mut self) -> Option<GameEntity> {
+        self.finished = true;
+        self.store.remove(self.stable_id)
+    }
+}
+
+impl Drop for EntityRelease<'_> {
+    fn drop(&mut self) {
+        if self.finished {
+            return;
+        }
+        // §2.5.3: Drop only checks; it never does world work.
+        debug_assert!(
+            false,
+            "release handle for entity {} dropped without into_entity",
+            self.stable_id
+        );
+        log::error!(
+            "release handle for entity {} dropped without into_entity",
+            self.stable_id
+        );
+    }
+}
+
 impl Clone for EntityStore {
     /// A clone starts with an everything-touched log: whatever was derived
     /// from the original says nothing certain about the copy's future.
@@ -223,6 +293,7 @@ impl Clone for EntityStore {
             owners: self.owners.clone(),
             categories: self.categories.clone(),
             sleep: self.sleep.clone(),
+            states: self.states.clone(),
             owned: self.owned.clone(),
             infantry_registry: self.infantry_registry.clone(),
             foot_registry: self.foot_registry.clone(),
@@ -420,6 +491,7 @@ impl EntityStore {
             owners: Vec::new(),
             categories: Vec::new(),
             sleep: Vec::new(),
+            states: Vec::new(),
             owned: LookupMap::default(),
             infantry_registry: Vec::new(),
             foot_registry: Vec::new(),
@@ -485,10 +557,15 @@ impl EntityStore {
             .extend(entity.held_anims().map(|anim| (anim, id)));
         let entity = Some(Box::new(entity));
         if let Some(&slot) = self.slot_of.get(&id) {
+            debug_assert!(
+                !matches!(self.states[slot as usize], SlotState::Releasing),
+                "entity {id} inserted while its release was in flight"
+            );
             self.entities[slot as usize] = entity;
             self.owners[slot as usize] = owner;
             self.categories[slot as usize] = category;
             self.sleep[slot as usize] = SleepCell::default();
+            self.states[slot as usize] = SlotState::Alive;
         } else if self.ids.last().is_none_or(|&last| last < id) {
             self.slot_of.insert(id, self.ids.len() as u32);
             self.ids.push(id);
@@ -496,6 +573,7 @@ impl EntityStore {
             self.owners.push(owner);
             self.categories.push(category);
             self.sleep.push(SleepCell::default());
+            self.states.push(SlotState::Alive);
         } else {
             // An id below the newest: a fixture's, or a removed id stored again.
             let slot = self.ids.partition_point(|&stored| stored < id);
@@ -504,6 +582,7 @@ impl EntityStore {
                 self.owners[slot] = owner;
                 self.categories[slot] = category;
                 self.sleep[slot] = SleepCell::default();
+                self.states[slot] = SlotState::Alive;
                 self.slot_of.insert(id, slot as u32);
             } else {
                 self.ids.insert(slot, id);
@@ -511,6 +590,7 @@ impl EntityStore {
                 self.owners.insert(slot, owner);
                 self.categories.insert(slot, category);
                 self.sleep.insert(slot, SleepCell::default());
+                self.states.insert(slot, SlotState::Alive);
                 self.reindex_from(slot);
             }
         }
@@ -546,10 +626,27 @@ impl EntityStore {
         id
     }
 
+    /// Take a row out for a test that is not exercising the release funnel
+    /// (§2.5.3). Production removal goes through [`EntityRelease::into_entity`].
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn remove_for_test(&mut self, stable_id: u64) -> Option<GameEntity> {
+        self.remove(stable_id)
+    }
+
     /// Remove an entity by stable_id. Returns the removed entity if it existed.
-    pub fn remove(&mut self, stable_id: u64) -> Option<GameEntity> {
+    ///
+    /// §2.5.3: the row leaves from `Alive` (a fixture's direct removal) or
+    /// `Releasing` (the production funnel, through [`Self::release_entity`]);
+    /// the slot then reads `Released` until it is reused or compacted.
+    pub(crate) fn remove(&mut self, stable_id: u64) -> Option<GameEntity> {
         let slot = *self.slot_of.get(&stable_id)? as usize;
         self.wake_slot(slot);
+        debug_assert!(
+            matches!(self.states[slot], SlotState::Alive | SlotState::Releasing),
+            "entity {stable_id} leaves the store from {:?}, not from Alive or Releasing",
+            self.states[slot]
+        );
+        self.states[slot] = SlotState::Released;
         self.slot_of.remove(&stable_id);
         self.refocus();
         let removed = self.entities[slot].take().map(|entity| *entity);
@@ -582,6 +679,60 @@ impl EntityStore {
         removed
     }
 
+    /// Begin releasing `stable_id` (§2.5.3): `Alive` → `Releasing`.
+    ///
+    /// Answers what this call did, so a caller runs the slot's release hooks only
+    /// on [`ReleaseStart::Started`]: a second finalize on the same slot must not
+    /// rerun them. A second call on a releasing slot leaves it `Releasing`.
+    pub(crate) fn begin_release(&mut self, stable_id: u64) -> ReleaseStart {
+        let Some(slot) = self.slot(stable_id).map(|slot| slot as usize) else {
+            return ReleaseStart::Absent;
+        };
+        match self.states[slot] {
+            SlotState::Alive => {
+                self.states[slot] = SlotState::Releasing;
+                ReleaseStart::Started
+            }
+            SlotState::Releasing => ReleaseStart::AlreadyReleasing,
+            SlotState::Released => ReleaseStart::Absent,
+        }
+    }
+
+    /// Hand out the consuming release handle for `stable_id` (§2.5.3).
+    ///
+    /// This is the only route that takes a row out of the store in production:
+    /// [`EntityRelease::into_entity`] performs the removal, and dropping the
+    /// handle unfinished leaves the slot `Releasing`. Only a slot that
+    /// [`Self::begin_release`] already put into `Releasing` hands out the handle;
+    /// an `Alive` slot is refused, so no caller can skip the intermediate state.
+    pub(crate) fn release_entity(&mut self, stable_id: u64) -> Option<EntityRelease<'_>> {
+        let slot = self.slot(stable_id)? as usize;
+        if self.states[slot] != SlotState::Releasing {
+            return None;
+        }
+        Some(EntityRelease {
+            store: self,
+            stable_id,
+            finished: false,
+        })
+    }
+
+    /// The release state of `stable_id`'s slot, while the store still holds the id.
+    pub(crate) fn slot_state(&self, stable_id: u64) -> Option<SlotState> {
+        let slot = self.slot(stable_id)? as usize;
+        Some(self.states[slot])
+    }
+
+    /// Slots a release emptied and no insert has reused. A check for the
+    /// tests: a row that left a release funnel is `Released`, not `Vacant`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn released_rows(&self) -> usize {
+        self.states
+            .iter()
+            .filter(|state| **state == SlotState::Released)
+            .count()
+    }
+
     /// Drop the empty slots, keeping the order, and re-index.
     fn compact(&mut self) {
         let mut kept = 0;
@@ -592,6 +743,7 @@ impl EntityStore {
                 self.owners.swap(kept, slot);
                 self.categories.swap(kept, slot);
                 self.sleep.swap(kept, slot);
+                self.states.swap(kept, slot);
                 kept += 1;
             }
         }
@@ -600,6 +752,7 @@ impl EntityStore {
         self.owners.truncate(kept);
         self.categories.truncate(kept);
         self.sleep.truncate(kept);
+        self.states.truncate(kept);
         self.reindex_from(0);
     }
 
@@ -874,6 +1027,34 @@ impl EntityStore {
     /// [`Self::descending_ids`]; both copy no ids.
     pub fn keys_sorted(&self) -> Vec<u64> {
         self.stored().map(|(id, _)| id).collect()
+    }
+
+    /// The ids of the entities that declare `module`, ascending (§2.5.1,
+    /// §2.5.5).
+    ///
+    /// The bitmap decides membership, never a module's rows: a declared module
+    /// may have no row yet, while a row without its bit is a defect
+    /// ([crate::sim::external_modules::debug_check_module_rows]). This is a
+    /// filter over the store today — the per-module dense side table §2.5.1
+    /// asks for is not built, so a call is O(all entities).
+    pub(crate) fn ids_with_module(
+        &self,
+        module: crate::sim::entity_layout::ModuleIndex,
+    ) -> Vec<u64> {
+        let mut ids = Vec::new();
+        for (id, entity) in self.stored() {
+            if !entity.modules.contains(module) {
+                continue;
+            }
+            // A slot whose release began is no longer an entity to walk: it is
+            // leaving the store, and its hooks have already run (§2.5.3).
+            if let Some(slot) = self.slot(id) {
+                if self.states[slot as usize] == SlotState::Alive {
+                    ids.push(id);
+                }
+            }
+        }
+        ids
     }
 
     /// A walk of the stored ids whose category `keep` selects, from the
@@ -1482,6 +1663,7 @@ impl<'de> serde::Deserialize<'de> for EntityStore {
             store.owners.push(entity.owner());
             store.categories.push(entity.category());
             store.sleep.push(SleepCell::default());
+            store.states.push(SlotState::Alive);
             store.entities.push(Some(entity));
         }
         store.refocus();
@@ -1504,6 +1686,10 @@ fn airborne_entry(entity: &GameEntity) -> Option<(u16, u64, u64)> {
         .air_spatial_bucket()
         .map(|bucket| (bucket, entity.air_spatial_enter_order(), entity.stable_id()))
 }
+
+#[cfg(all(test, tests_sim_c_g))]
+#[path = "entity_store_release_tests.rs"]
+mod release_tests;
 
 #[cfg(all(test, tests_sim_c_g))]
 mod tests {

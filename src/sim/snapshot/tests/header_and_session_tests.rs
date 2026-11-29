@@ -129,6 +129,7 @@ fn current_header_with_missing_body_reports_deserialization_failure() {
         save_timestamp: 4,
         map_name: "current-layout".to_string(),
         compatibility: RulesCompatibility::default(),
+        modules: SavedModuleManifest::current(),
     })
     .expect("serialize current header only");
 

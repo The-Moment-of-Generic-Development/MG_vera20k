@@ -139,9 +139,12 @@ pub struct GameEntity {
     /// Independent, serialized ObjectClass lifecycle facts, an [`ObjectLifecycle`] that; native notes: docs/zh-CN/game-entity-native-notes.md §lifecycle
     #[serde(default)]
     pub lifecycle: ObjectLifecycle,
-    /// Module enable mask; state still in `Option`/`Sparse` until stores migrate.
-    #[serde(default)]
-    pub modules: crate::sim::entity_layout::ModuleBits,
+    /// Module declaration mask (§2.5.5: bit = declaration, row = state). Not
+    /// saved: a load re-derives it from the saved type and the per-match module
+    /// table, and the save carries that table as a name manifest instead
+    /// (`GameSnapshot::modules`). State still lives in `Option`/`Sparse`.
+    #[serde(skip, default)]
+    pub(crate) modules: crate::sim::entity_layout::ModuleBits,
     /// The playfield membership (`TechnoClass+0x3D5`), a [`PlayfieldMembership`] that; native notes: docs/zh-CN/game-entity-native-notes.md §in_playfield
     #[serde(default)]
     pub(crate) in_playfield: crate::sim::world::PlayfieldMembership,
@@ -707,9 +710,69 @@ fn a_stock_game_rejects_saved_delivery_base_override_and_keeps_base_space() {
 }
 
 impl GameEntity {
-    /// Refresh [`Self::modules`] from the external-module catalog (core + features).
-    pub fn sync_module_bits(&mut self) {
-        self.modules = external_modules::sync_bits(self);
+    /// Stamp the module bits from the object's declaration (§2.5.5).
+    ///
+    /// `object` is the type this entity carries now: construction passes it, and a
+    /// type conversion passes the destination, because that is when the declared
+    /// set changes.
+    pub(crate) fn sync_module_bits(
+        &mut self,
+        object: Option<&crate::rules::object_type::ObjectType>,
+        catalog: &external_modules::ModuleCatalog,
+    ) {
+        let bits = external_modules::declared_bits(object, self, catalog);
+        // §2.5.5 gate at the only write point: a bit must name a row of this
+        // match's table. The frame-end check closes the other direction (row
+        // without its bit).
+        let mut hosted = bits;
+        hosted.mask_to_registry(catalog.registry());
+        debug_assert_eq!(
+            hosted,
+            bits,
+            "entity {} was stamped with a module bit this match does not host",
+            self.stable_id()
+        );
+        self.modules = bits;
+    }
+
+    /// Record that `module`'s row is installed (`true`) or gone (`false`) (§2.5.5).
+    ///
+    /// [`Self::sync_module_bits`] writes the whole mask from the declaration at a
+    /// stamp; every installer that runs after a stamp names its bit through here,
+    /// so a runtime bit write has one path. The bit must still name a row of this
+    /// match's table, and the stamp plus the frame-end gate refuse one that does not.
+    pub(crate) fn note_module(
+        &mut self,
+        module: crate::sim::entity_layout::BuiltinModule,
+        installed: bool,
+    ) {
+        if installed {
+            self.modules.insert(module.index());
+        } else {
+            self.modules.remove(module.index());
+        }
+    }
+
+    /// Install the constructor/unlimbo cloak row and record its module bit.
+    ///
+    /// A grant is an installation: [`Self::modules`] bits mean
+    /// declared-or-installed, and the frame-end gate (§2.5.5) refuses a row whose
+    /// bit is missing. The construction stamp runs before Unlimbo installs this
+    /// row, so the row's installer is the one that names the bit.
+    pub(crate) fn install_cloak(&mut self, current_frame: i32, fully_cloaked: bool) {
+        crate::sim::cloak_disguise::CloakRuntime::install(
+            &mut self.cloak,
+            current_frame,
+            fully_cloaked,
+        );
+        self.note_module(crate::sim::entity_layout::BuiltinModule::Cloak, true);
+    }
+
+    /// The cloak AI's install for a row gained after construction (rank, crate or
+    /// Ares attached effect), recorded in [`Self::modules`] like [`Self::install_cloak`].
+    pub(crate) fn install_cloak_if_absent(&mut self, current_frame: i32) {
+        crate::sim::cloak_disguise::CloakRuntime::install_if_absent(&mut self.cloak, current_frame);
+        self.note_module(crate::sim::entity_layout::BuiltinModule::Cloak, true);
     }
 
     /// Read-only Phobos shield state for presentation; native notes: docs/zh-CN/game-entity-native-notes.md §shield
@@ -790,11 +853,16 @@ impl GameEntity {
         self.ares_super_weapon
     }
 
+    /// Install the attached-super row and record its module bit (§2.5.5).
+    ///
+    /// Like the cloak row, this row lands after the construction stamp, so its
+    /// installer names the bit.
     pub(crate) fn set_ares_super_weapon(
         &mut self,
         origin: crate::sim::hunter_seeker::AttachedSuper,
     ) {
         self.ares_super_weapon = Some(origin);
+        self.note_module(crate::sim::entity_layout::BuiltinModule::AresSuper, true);
     }
 
     pub(crate) fn ares_super_target(&self) -> Option<(u16, u16)> {
@@ -809,6 +877,7 @@ impl GameEntity {
     ) {
         self.ares_super_weapon = Some(origin);
         self.ares_super_target = target;
+        self.note_module(crate::sim::entity_layout::BuiltinModule::AresSuper, true);
     }
 
     /// Saved extension effects must be admitted by the game that resumes them: a game Ares; native notes: docs/zh-CN/game-entity-native-notes.md §validate_ares_compatibility
@@ -2508,6 +2577,28 @@ mod tests {
 
         contacted.clear_live_contact_with(100);
         assert!(!contacted.has_live_contact_with(100));
+    }
+
+    /// The Behind Anim row lands and leaves after the construction stamp, so its
+    /// owner keeps the module bit with the row (§2.5.5; UpdateBehindIndicator
+    /// 0x0070F257 installs, TechnoClass::Detach 0x00710410 removes).
+    #[test]
+    fn the_behind_anim_keeps_its_module_bit_with_its_row() {
+        use crate::sim::entity_layout::BuiltinModule;
+        let mut entity = GameEntity::test_default(1, "MTNK", "Americans", 10, 20);
+        assert!(!entity.modules.contains(BuiltinModule::BehindAnim.index()));
+        entity.retain_behind_anim(7);
+        assert_eq!(entity.behind_anim(), Some(7));
+        assert!(entity.modules.contains(BuiltinModule::BehindAnim.index()));
+        entity.expire_behind_anim(9);
+        assert_eq!(entity.behind_anim(), Some(7));
+        assert!(entity.modules.contains(BuiltinModule::BehindAnim.index()));
+        entity.expire_behind_anim(7);
+        assert_eq!(entity.behind_anim(), None);
+        assert!(!entity.modules.contains(BuiltinModule::BehindAnim.index()));
+        entity.retain_behind_anim(11);
+        assert_eq!(entity.take_behind_anim(), Some(11));
+        assert!(!entity.modules.contains(BuiltinModule::BehindAnim.index()));
     }
 }
 

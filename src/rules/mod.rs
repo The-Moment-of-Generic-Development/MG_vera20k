@@ -230,6 +230,7 @@ mod country_veterancy_tests;
 pub mod effect_asset_catalog;
 pub mod end_game;
 pub mod error;
+pub mod external_module;
 pub mod flh;
 pub mod foundation;
 pub mod gattling_type;

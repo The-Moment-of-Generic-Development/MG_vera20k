@@ -365,7 +365,7 @@ Buildable=yes
     #[test]
     fn anchor_must_still_be_the_live_local_structure() {
         let (mut sim, rules, grid, yard_id) = ready_fixture(24, 24, (10, 10));
-        sim.entities_mut_for_test().remove(yard_id);
+        sim.entities_mut_for_test().remove_for_test(yard_id);
         assert!(matches!(
             first_valid_placement(
                 &sim,

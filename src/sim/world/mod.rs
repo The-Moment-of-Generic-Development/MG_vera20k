@@ -117,6 +117,7 @@ mod fly_process;
 mod frame_error;
 mod lifecycle;
 mod master_frame;
+pub(crate) mod release;
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use master_frame::FrameStep;
 mod load_object_lifecycle;
@@ -625,6 +626,13 @@ pub struct Simulation {
     pub(crate) ore_growth_config: crate::sim::ore_growth::OreGrowthConfig,
     /// Per-TiberiumClass growth and spread queues, bitmaps and timers.
     pub(crate) ore_growth_state: crate::sim::ore_growth::OreGrowthState,
+    /// The module catalog and SDK tables this match declared (§2.5.4/§2.5.5).
+    /// Built from the match's rules at start-up; lazily from the build's default
+    /// pack set for a world no start-up path installed one on. Never saved or
+    /// hashed: a save stores the module manifest instead.
+    #[serde(skip)]
+    module_assembly:
+        std::sync::OnceLock<std::sync::Arc<crate::sim::module_assembly::ModuleAssembly>>,
     /// Session aggregate — scenario identity, seed, authoritative map
     /// bounds, MP start table, per-match options, and the frame clocks
     /// (`tick` plus the wrapping `binary_frame`, committed late at the end of
@@ -1078,6 +1086,59 @@ pub struct Simulation {
     /// Serialized map trigger state, initialized and mutated by trigger_runtime.
     /// Remains installed while actions call other Simulation mechanisms.
     pub(crate) trigger_runtime: TriggerRuntime,
+}
+
+/// Why a match's declared module chain could not be built (§2.5.4).
+///
+/// The SDK's structured errors stay crate-private; a caller outside the engine
+/// only needs the sentence it shows the player.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModuleAssemblyRefusal(String);
+
+impl std::fmt::Display for ModuleAssemblyRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ModuleAssemblyRefusal {}
+
+impl Simulation {
+    /// This match's module assembly, defaulting to the build's pack set.
+    ///
+    /// The `Arc` is cloned out so a caller can hold the tables while borrowing
+    /// the rest of the world mutably (the update batch does exactly that).
+    pub(crate) fn module_assembly(
+        &self,
+    ) -> std::sync::Arc<crate::sim::module_assembly::ModuleAssembly> {
+        std::sync::Arc::clone(self.module_assembly.get_or_init(|| {
+            std::sync::Arc::new(crate::sim::module_assembly::ModuleAssembly::default())
+        }))
+    }
+
+    /// Install the module assembly this match's rules declared (§2.5.4). Called
+    /// once at start-up, before the first frame; a catalog or SDK refusal names
+    /// every offending declaration.
+    pub fn install_module_assembly(
+        &mut self,
+        rules: &RuleSet,
+    ) -> Result<(), ModuleAssemblyRefusal> {
+        let assembly = std::sync::Arc::new(
+            crate::sim::module_assembly::ModuleAssembly::from_rules(rules)
+                .map_err(|errors| ModuleAssemblyRefusal(errors.to_string()))?,
+        );
+        match self.module_assembly.get_mut() {
+            Some(slot) => *slot = assembly,
+            None => {
+                let _ = self.module_assembly.set(assembly);
+            }
+        }
+        // Bits are a declaration against this table (§2.5.5), so swapping the
+        // table re-derives them; a load installs after the restore pass, and the
+        // entities already exist by then.
+        self.restamp_module_bits(rules);
+        Ok(())
+    }
 }
 
 #[cfg(any(test, feature = "test-support"))]

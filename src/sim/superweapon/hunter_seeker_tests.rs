@@ -217,11 +217,18 @@ fn hunter_seeker_acquisition_filters_ignored_types_and_does_not_redraw_held_targ
     let hunter = sim
         .spawn_object("FLYER", "Americans", 8, 8, 0, &rules)
         .unwrap();
-    sim.substrate
-        .entities
-        .get_mut(hunter)
-        .unwrap()
-        .set_ares_super_weapon(crate::sim::hunter_seeker::AttachedSuper { owner, sw_type });
+    let launched = sim.substrate.entities.get_mut(hunter).unwrap();
+    assert!(
+        !launched
+            .modules
+            .contains(crate::sim::entity_layout::BuiltinModule::AresSuper.index())
+    );
+    launched.set_ares_super_weapon(crate::sim::hunter_seeker::AttachedSuper { owner, sw_type });
+    assert!(
+        launched
+            .modules
+            .contains(crate::sim::entity_layout::BuiltinModule::AresSuper.index())
+    );
     sim.spawn_object("IGNORED", "Russians", 12, 12, 0, &rules)
         .unwrap();
     let target = sim

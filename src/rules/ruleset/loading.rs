@@ -1906,6 +1906,11 @@ impl RuleSet {
             &parse_registry(ini, "AIPersonalities"),
         );
 
+        // §2.5.4/§2.5.5: every section carrying `Entry=` declares one
+        // compiled-in external module. The declaration list enters the match's
+        // module table and its digest; unknown entries are the catalog's refusal.
+        let external_modules = crate::rules::external_module::parse_external_modules(ini);
+
         let mut rules = RuleSet {
             object_list,
             object_index,
@@ -1927,6 +1932,7 @@ impl RuleSet {
             country_indices: country_side_registry.country_indices,
             side_ids: country_side_registry.side_ids,
             personalities,
+            external_modules,
             commander_feedback: crate::rules::personality::parse_commander_feedback(ini),
             end_game_screens: crate::rules::end_game::parse_end_game_screens(
                 ini,

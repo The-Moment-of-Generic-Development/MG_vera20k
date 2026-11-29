@@ -592,6 +592,7 @@ impl Simulation {
                     follows.push(index);
                 }
 
+                let assembly = sim.module_assembly();
                 Self::install_techno_components(&mut sim.interner, &sim.session, &sim.houses,
                     &mut ge,
                     authored_health::map_object_type(map_ent.category, &map_ent.type_id, rules),
@@ -601,6 +602,7 @@ impl Simulation {
                         bridge_deck: bridge_spawn,
                     },
                     &mut sim.substrate.miner_store,
+                    &assembly,
                 );
                 // The line's AI Sellable and AI Repairable, written after the
                 // constructor and before the Unlimbo (`BuildingClass::ReadFromINI`
@@ -2439,11 +2441,7 @@ impl Simulation {
         // copied runtime Cloakable byte rather than rank-granted CLOAK.
         let fully_cloaked = category == EntityCategory::Unit && intrinsic_cloak && !in_playfield;
         if let Some(entity) = substrate.entities.get_mut(stable_id) {
-            crate::sim::cloak_disguise::CloakRuntime::install(
-                &mut entity.cloak,
-                frame,
-                fully_cloaked,
-            );
+            entity.install_cloak(frame, fully_cloaked);
         }
     }
 
@@ -2838,8 +2836,8 @@ impl Simulation {
         // here and ActuallyPlaced suppresses the real completion callback.
         converted_health.apply(&mut destination);
         #[cfg(feature = "phobos")]
-        {
-            destination.invulnerability = self.curtain_to_carry(stable_id, rules);
+        if let Some(curtain) = self.curtain_to_carry(stable_id, rules) {
+            destination.install_invulnerability(curtain);
         }
         // RESIDUAL: native Selects the placed building (vt+0x14C,
         // `0x007399D4`) after its Unlimbo with the voice latch cleared
@@ -3138,7 +3136,9 @@ impl Simulation {
         #[cfg(feature = "phobos")]
         let unit = {
             let mut unit = unit;
-            unit.invulnerability = self.curtain_to_carry(sid, rules);
+            if let Some(curtain) = self.curtain_to_carry(sid, rules) {
+                unit.install_invulnerability(curtain);
+            }
             unit
         };
         let (new_sid, position) = self.store_with_constructor_managers(unit, rules, frame_effects);
