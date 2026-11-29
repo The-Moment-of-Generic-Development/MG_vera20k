@@ -376,6 +376,8 @@ impl Simulation {
         if let Some(entity) = self.substrate.entities.get_mut(owner) {
             entity.attached_anim_expired(id);
         }
+        // The behind anim row is the module table's (E30).
+        self.substrate.expire_behind_anim(owner, id);
         self.set_anim_owner_object(id, None, rules);
         Some(owner)
     }
@@ -404,6 +406,8 @@ impl Simulation {
             if let Some(entity) = self.substrate.entities.get_mut(expired_id) {
                 entity.attached_anim_expired(id);
             }
+            // The behind anim row is the module table's (E30).
+            self.substrate.expire_behind_anim(expired_id, id);
             self.substrate.release_anim_owner_reference(id);
             self.substrate.mark_anim_display(id, false);
             if let Some(anim) = self.substrate.anims.get_mut(id) {

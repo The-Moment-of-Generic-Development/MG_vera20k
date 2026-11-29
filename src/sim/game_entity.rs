@@ -198,12 +198,6 @@ pub struct GameEntity {
     /// Per-instance Deliver.BaseNormal override, not a mutation of its type.
     #[serde(default)]
     unit_delivery_no_base: bool,
-    /// Ares TechnoExt::SuperWeapon (+0xA0), the Super attached to this Techno:; native notes: docs/zh-CN/game-entity-native-notes.md §ares_super_weapon
-    #[serde(default)]
-    ares_super_weapon: Option<crate::sim::hunter_seeker::AttachedSuper>,
-    /// Ares TechnoExt::SuperTarget (+0xA4): the cell SW_EMPulse::Activate (10071200) aims its; native notes: docs/zh-CN/game-entity-native-notes.md §ares_super_target
-    #[serde(default)]
-    ares_super_target: Option<(u16, u16)>,
     /// The damage-fire transition cache and its eight AnimClass slots (`BuildingClass+0x5E8`; native notes: docs/zh-CN/game-entity-native-notes.md §damage_fires
     #[serde(default)]
     pub(crate) damage_fires: Sparse<crate::sim::anim_class::DamageFires>,
@@ -275,8 +269,6 @@ pub struct GameEntity {
     /// Shared Techno+350 door; native notes: docs/zh-CN/game-entity-native-notes.md §door
     #[serde(default)]
     door: crate::sim::door::DoorClass,
-    /// The Behind indicator Anim (`TechnoClass+0x12C`) that `game_entity::behind_indicator`; native notes: docs/zh-CN/game-entity-native-notes.md §behind_anim
-    behind_anim: Option<crate::sim::anim_class::AnimId>,
     /// Infantry fear/prone runtime. `None` for non-infantry entities.
     #[serde(default)]
     pub(crate) infantry: Option<crate::sim::infantry::InfantryRuntime>,
@@ -683,7 +675,6 @@ impl crate::util::sparse::SparseDefault for AresPart {
     }
 }
 
-mod behind_indicator;
 mod construction_stage;
 mod gunner;
 mod simple_deploy;
@@ -700,11 +691,11 @@ fn a_stock_game_rejects_saved_delivery_base_override_and_keeps_base_space() {
         20,
         EntityCategory::Structure,
     );
-    assert!(entity.validate_ares_compatibility(false).is_ok());
+    assert!(entity.validate_ares_compatibility(false, false).is_ok());
     assert!(entity.unit_delivery_provides_base_space());
     entity.unit_delivery_no_base = true;
     assert_eq!(
-        entity.validate_ares_compatibility(false),
+        entity.validate_ares_compatibility(false, false),
         Err("delivery base overrides require a game Ares plays in")
     );
 }
@@ -849,43 +840,18 @@ impl GameEntity {
         self.unit_delivery_no_base = self.category() == EntityCategory::Structure && !base_normal;
     }
 
-    pub(crate) fn ares_super_weapon(&self) -> Option<crate::sim::hunter_seeker::AttachedSuper> {
-        self.ares_super_weapon
-    }
-
-    /// Install the attached-super row and record its module bit (§2.5.5).
-    ///
-    /// Like the cloak row, this row lands after the construction stamp, so its
-    /// installer names the bit.
-    pub(crate) fn set_ares_super_weapon(
-        &mut self,
-        origin: crate::sim::hunter_seeker::AttachedSuper,
-    ) {
-        self.ares_super_weapon = Some(origin);
-        self.note_module(crate::sim::entity_layout::BuiltinModule::AresSuper, true);
-    }
-
-    pub(crate) fn ares_super_target(&self) -> Option<(u16, u16)> {
-        self.ares_super_target
-    }
-
-    /// SW_EMPulse::Activate's two stores (10071245..1007126C).
-    pub(crate) fn attach_ares_super_target(
-        &mut self,
-        origin: crate::sim::hunter_seeker::AttachedSuper,
-        target: Option<(u16, u16)>,
-    ) {
-        self.ares_super_weapon = Some(origin);
-        self.ares_super_target = target;
-        self.note_module(crate::sim::entity_layout::BuiltinModule::AresSuper, true);
-    }
-
     /// Saved extension effects must be admitted by the game that resumes them: a game Ares; native notes: docs/zh-CN/game-entity-native-notes.md §validate_ares_compatibility
-    pub(crate) fn validate_ares_compatibility(&self, ares: bool) -> Result<(), &'static str> {
+    /// `attached_super` is the module row's presence, which the caller reads
+    /// from the substrate (the row is the module table's state, E31).
+    pub(crate) fn validate_ares_compatibility(
+        &self,
+        ares: bool,
+        attached_super: bool,
+    ) -> Result<(), &'static str> {
         if !ares && self.unit_delivery_no_base {
             return Err("delivery base overrides require a game Ares plays in");
         }
-        if !ares && (self.ares_super_weapon.is_some() || self.ares_super_target.is_some()) {
+        if !ares && attached_super {
             return Err("attached superweapons require a game Ares plays in");
         }
         Ok(())
@@ -1902,8 +1868,6 @@ impl GameEntity {
             },
             building_art: Default::default(),
             unit_delivery_no_base: false,
-            ares_super_weapon: None,
-            ares_super_target: None,
             damage_fires: Default::default(),
             on_bridge: Default::default(),
             animation: None,
@@ -1929,7 +1893,6 @@ impl GameEntity {
             passenger_role: PassengerRole::default(),
             bunker: Default::default(),
             door: crate::sim::door::DoorClass::at_frame(construction_frame),
-            behind_anim: None,
             infantry: if category == EntityCategory::Infantry {
                 Some(crate::sim::infantry::InfantryRuntime::new())
             } else {
@@ -2172,7 +2135,6 @@ impl GameEntity {
 
     /// Retail gamemd.exe TechnoClass::Detach710410, then ObjectClass::DetachParachute5F6DA0:; native notes: docs/zh-CN/game-entity-native-notes.md §attached_anim_expired
     pub(crate) fn attached_anim_expired(&mut self, animation: u64) {
-        self.expire_behind_anim(animation);
         self.drain.expire_anim(animation);
         self.seldom.mind_control.anim_pointer_expired(animation);
         self.expire_deploy_anim(animation);
@@ -2577,28 +2539,6 @@ mod tests {
 
         contacted.clear_live_contact_with(100);
         assert!(!contacted.has_live_contact_with(100));
-    }
-
-    /// The Behind Anim row lands and leaves after the construction stamp, so its
-    /// owner keeps the module bit with the row (§2.5.5; UpdateBehindIndicator
-    /// 0x0070F257 installs, TechnoClass::Detach 0x00710410 removes).
-    #[test]
-    fn the_behind_anim_keeps_its_module_bit_with_its_row() {
-        use crate::sim::entity_layout::BuiltinModule;
-        let mut entity = GameEntity::test_default(1, "MTNK", "Americans", 10, 20);
-        assert!(!entity.modules.contains(BuiltinModule::BehindAnim.index()));
-        entity.retain_behind_anim(7);
-        assert_eq!(entity.behind_anim(), Some(7));
-        assert!(entity.modules.contains(BuiltinModule::BehindAnim.index()));
-        entity.expire_behind_anim(9);
-        assert_eq!(entity.behind_anim(), Some(7));
-        assert!(entity.modules.contains(BuiltinModule::BehindAnim.index()));
-        entity.expire_behind_anim(7);
-        assert_eq!(entity.behind_anim(), None);
-        assert!(!entity.modules.contains(BuiltinModule::BehindAnim.index()));
-        entity.retain_behind_anim(11);
-        assert_eq!(entity.take_behind_anim(), Some(11));
-        assert!(!entity.modules.contains(BuiltinModule::BehindAnim.index()));
     }
 }
 

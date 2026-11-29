@@ -631,10 +631,10 @@ fn builtin_probe(module: BuiltinModule) -> AttachedFn {
         BuiltinModule::Rocking => |e| e.rocking.is_some(),
         BuiltinModule::Locomotor => |e| e.locomotor.is_some(),
         BuiltinModule::LowBridgeTube => |e| e.low_bridge_tube_state.is_some(),
-        BuiltinModule::AresSuper => |e| e.ares_super_weapon.is_some(),
+        BuiltinModule::AresSuper => |e| e.modules.contains(BuiltinModule::AresSuper.index()),
         BuiltinModule::Disguise => |e| e.seldom.disguise.is_some(),
         BuiltinModule::Ammo => |e| e.seldom.ammo.is_some(),
-        BuiltinModule::BehindAnim => |e| e.behind_anim.is_some(),
+        BuiltinModule::BehindAnim => |e| e.modules.contains(BuiltinModule::BehindAnim.index()),
     }
 }
 
@@ -662,11 +662,13 @@ pub fn table() -> &'static ModuleCatalog {
 /// so its bit means "installed at the last stamp". Rows installed after the
 /// stamp name their own bit through `GameEntity::note_module`: cloak
 /// (`install_cloak`, `install_cloak_if_absent`), invulnerability, Ares
-/// superweapons and behind anims (E27), and the foot tube row (E28). The rows
-/// whose installer still does not are the remaining stamping-time gap in
-/// §2.5.5: capture, damage fires, animation, rocking (production never installs
-/// it) and building art. Recorded in Plan §2.5.4's residual list, not a
-/// property of this probe.
+/// superweapons and behind anims (E27), and the foot tube row (E28). The
+/// behind anim now reports its bit from the module table's owner
+/// (`ObjectSubstrate::install_behind_anim`, E30), so this arm reads the bit
+/// instead of a field. The rows whose installer still does not name the bit are
+/// the remaining stamping-time gap in §2.5.5: capture, damage fires, animation,
+/// rocking (production never installs it) and building art. Recorded in Plan
+/// §2.5.4's residual list, not a property of this probe.
 pub(crate) fn sync_bits(entity: &GameEntity, catalog: &ModuleCatalog) -> ModuleBits {
     let mut bits = ModuleBits::empty();
     for module in catalog.iter() {
@@ -797,10 +799,16 @@ fn type_declared(
 /// Debug-only. `sync_module_bits` checks the other direction (a stamped bit
 /// must name a row of this match's table); this runs once after the frame's
 /// last store write. Cost is one hash lookup per row that exists.
+///
+/// Every module whose payload moved to the module table (§2.5.1) is checked
+/// here too: a row must belong to a live entity that carries its bit. Today
+/// that is `behind_anim` (E30) and `ares_super` (E31); the check grows with
+/// each moved module.
 #[cfg(debug_assertions)]
 pub(crate) fn debug_check_module_rows(
     entities: &crate::sim::entity_store::EntityStore,
     miners: &crate::sim::miner::MinerStore,
+    module_rows: &crate::sim::module_rows::ModuleRows,
     catalog: &ModuleCatalog,
 ) {
     for entity in entities.values() {
@@ -821,6 +829,30 @@ pub(crate) fn debug_check_module_rows(
         assert!(
             entity.modules.contains(miner),
             "entity {id} carries a miner row but no miner module bit (§2.5.5: bit 0, row 1 is forbidden)"
+        );
+    }
+    let behind_anim = BuiltinModule::BehindAnim.index();
+    for id in module_rows.behind_anim.ids() {
+        let entity = entities.get(id).unwrap_or_else(|| {
+            panic!(
+                "behind anim row for entity {id} outlives its entity (§2.5.5: a row belongs to a live entity)"
+            )
+        });
+        assert!(
+            entity.modules.contains(behind_anim),
+            "entity {id} carries a behind anim row but no behind anim module bit (§2.5.5: bit 0, row 1 is forbidden)"
+        );
+    }
+    let ares_super = BuiltinModule::AresSuper.index();
+    for id in module_rows.ares_super.ids() {
+        let entity = entities.get(id).unwrap_or_else(|| {
+            panic!(
+                "attached super row for entity {id} outlives its entity (§2.5.5: a row belongs to a live entity)"
+            )
+        });
+        assert!(
+            entity.modules.contains(ares_super),
+            "entity {id} carries an attached super row but no Ares super module bit (§2.5.5: bit 0, row 1 is forbidden)"
         );
     }
 }

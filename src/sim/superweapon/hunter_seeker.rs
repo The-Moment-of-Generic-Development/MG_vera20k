@@ -88,10 +88,7 @@ pub(super) fn launch(
             continue;
         };
         sim.substrate
-            .entities
-            .get_mut(id)
-            .expect("constructed hunter")
-            .set_ares_super_weapon(AttachedSuper { owner, sw_type });
+            .set_ares_super_weapon(id, AttachedSuper { owner, sw_type });
         // Cell2Coord, deliberately Z=0: Put owns floor/layer admission. Do not
         // replace this with UnitDelivery's finished-unit placement policy.
         if sim

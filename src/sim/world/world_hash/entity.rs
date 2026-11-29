@@ -96,12 +96,15 @@ fn hash_mission_leaf(leaf: &crate::sim::mission::MissionLeafState, hasher: &mut 
 /// `owed_visits` are the visits its sleep still owes it (`world::idle_sleep`).
 /// `miner_row` is the entity's miner module row from the substrate's module
 /// table (P1 slice 2: the store is the hash's read authority); `None` when
-/// the entity carries no miner bit.
+/// the entity carries no miner bit. `behind_anim` is the same for the
+/// behind-anim row (E30), and `ares_super` for the attached-super row (E31).
 pub(super) fn hash_entity_owed(
     entity: &GameEntity,
     frame: u32,
     owed_visits: u32,
     miner_row: Option<&crate::sim::miner::Miner>,
+    behind_anim: Option<crate::sim::anim_class::AnimId>,
+    ares_super: Option<crate::sim::module_rows::AresSuperRow>,
     hasher: &mut StateHasher,
 ) {
     entity.stable_id().hash(hasher);
@@ -409,14 +412,7 @@ pub(super) fn hash_entity_owed(
     if entity.ares_chronoshifting() {
         b"ares-building-chronoshift-v1".hash(hasher);
     }
-    if let Some(origin) = entity.ares_super_weapon() {
-        b"hunter-seeker-source-v1".hash(hasher);
-        origin.hash(hasher);
-    }
-    if let Some(target) = entity.ares_super_target() {
-        b"ares-super-target-v1".hash(hasher);
-        target.hash(hasher);
-    }
+    crate::sim::module_rows::hash_ares_super(ares_super, hasher);
     if let Some(pod) = entity.ares_drop_pod() {
         b"ares-drop-pod-v1".hash(hasher);
         pod.hash(hasher);
@@ -820,7 +816,7 @@ pub(super) fn hash_entity_owed(
         entity.seldom.mcv_deploy_pending.is_pending().hash(hasher);
     }
     entity.hash_deploy_attachment(hasher);
-    entity.hash_behind_anim(hasher);
+    crate::sim::module_rows::hash_behind_anim(behind_anim, hasher);
 
     if let Some(infantry) = entity.infantry {
         1u8.hash(hasher);

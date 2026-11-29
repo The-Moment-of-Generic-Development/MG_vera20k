@@ -451,7 +451,8 @@ impl Simulation {
         let infantry = entity.infantry.as_ref()?;
         let leaf = entity.mission_leaf.as_infantry()?;
         let health = entity.health.current();
-        let idle = infantry_rests(entity, object)
+        let behind_anim = self.substrate.behind_anim(id).is_some();
+        let idle = infantry_rests(entity, object, behind_anim)
             && matches!(
                 entity.mission.current().known(),
                 Some(MissionType::Guard | MissionType::AreaGuard)
@@ -516,7 +517,11 @@ impl Simulation {
 /// What a sleeping infantryman's turn finds off in its own state and type,
 /// as [`super::quiet_units::rests`] does for a Unit: no target or order, no
 /// idle frames, at Strength, nothing attached, no clock running.
-fn infantry_rests(entity: &crate::sim::game_entity::GameEntity, object: &ObjectType) -> bool {
+fn infantry_rests(
+    entity: &crate::sim::game_entity::GameEntity,
+    object: &ObjectType,
+    behind_anim: bool,
+) -> bool {
     object.idle_rate == 0
         && entity.attack_target.target().is_none()
         && entity.navigation.nav_com().is_none()
@@ -533,7 +538,7 @@ fn infantry_rests(entity: &crate::sim::game_entity::GameEntity, object: &ObjectT
         && entity.drain.is_idle()
         && !entity.veterancy.rank_changed()
         && !crate::sim::rocking::updates(entity)
-        && entity.behind_anim().is_none()
+        && !behind_anim
         && !entity.is_falling_down()
         && !entity.falling_edge_pending()
         && entity.bomb.is_none()

@@ -53,6 +53,43 @@ pub(crate) struct ModulePool<T> {
     free: Vec<u32>,
 }
 
+// A saved pool is its live rows by id, never its slots: slot numbers and
+// generations are bookkeeping that a load rebuilds (the doc above says slot
+// order is not authority). Writing rows sorted by id also keeps two runs that
+// reached the same rows byte-identical.
+impl<T: serde::Serialize> serde::Serialize for ModulePool<T> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
+        let mut rows: Vec<(u64, &T)> = self
+            .slot_of
+            .iter()
+            .filter_map(|(&id, &slot)| {
+                self.slots[slot as usize]
+                    .value
+                    .as_ref()
+                    .map(|value| (id, value))
+            })
+            .collect();
+        rows.sort_unstable_by_key(|&(id, _)| id);
+        let mut seq = serializer.serialize_seq(Some(rows.len()))?;
+        for row in rows {
+            seq.serialize_element(&row)?;
+        }
+        seq.end()
+    }
+}
+
+impl<'de, T: serde::Deserialize<'de>> serde::Deserialize<'de> for ModulePool<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let rows = <Vec<(u64, T)> as serde::Deserialize>::deserialize(deserializer)?;
+        let mut pool = Self::default();
+        for (id, value) in rows {
+            pool.insert(id, value);
+        }
+        Ok(pool)
+    }
+}
+
 impl<T> Default for ModulePool<T> {
     fn default() -> Self {
         Self {

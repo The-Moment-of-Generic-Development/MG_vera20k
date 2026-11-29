@@ -168,6 +168,7 @@ fn a_miner_row_without_its_bit_is_refused() {
     crate::sim::external_modules::debug_check_module_rows(
         &entities,
         &miners,
+        &crate::sim::module_rows::ModuleRows::default(),
         crate::sim::external_modules::table(),
     );
 }
@@ -182,6 +183,7 @@ fn a_miner_row_for_a_gone_entity_is_refused() {
     crate::sim::external_modules::debug_check_module_rows(
         &entities,
         &miners,
+        &crate::sim::module_rows::ModuleRows::default(),
         crate::sim::external_modules::table(),
     );
 }
@@ -438,5 +440,66 @@ fn manager_modules_follow_their_type_keys() {
     assert!(
         tank.modules.contains(BuiltinModule::Bomb.index()),
         "any techno can carry a planted bomb"
+    );
+}
+
+/// §2.5.5 + E30: the behind-anim row the module table owns and the bit in
+/// `modules` are one installation, so a probe, the frame gate and the saved
+/// manifest cannot answer differently about it.
+#[test]
+fn a_behind_anim_row_and_its_bit_move_together() {
+    let mut sim = crate::sim::world::Simulation::new();
+    sim.substrate
+        .entities
+        .insert(GameEntity::test_default(7, "MTNK", "Americans", 10, 10));
+    let index = BuiltinModule::BehindAnim.index();
+    sim.substrate.install_behind_anim(7, 42);
+    assert_eq!(sim.substrate.behind_anim(7), Some(42));
+    assert!(
+        sim.substrate
+            .entities
+            .get(7)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    crate::sim::external_modules::debug_check_module_rows(
+        &sim.substrate.entities,
+        &MinerStore::default(),
+        &sim.substrate.module_rows,
+        table(),
+    );
+    // A load re-stamps type declarations and then lets each moved row name its
+    // bit again (E30/E31); a stamp alone would leave bit 0, row 1.
+    sim.substrate
+        .entities
+        .get_mut(7)
+        .unwrap()
+        .note_module(BuiltinModule::BehindAnim, false);
+    sim.substrate.renote_moved_module_bits();
+    assert!(
+        sim.substrate
+            .entities
+            .get(7)
+            .unwrap()
+            .modules
+            .contains(index),
+        "the row re-names its bit after a declaration-only stamp"
+    );
+    sim.substrate.expire_behind_anim(7, 41);
+    assert_eq!(
+        sim.substrate.behind_anim(7),
+        Some(42),
+        "another anim's expiry leaves the row"
+    );
+    sim.substrate.expire_behind_anim(7, 42);
+    assert_eq!(sim.substrate.behind_anim(7), None);
+    assert!(
+        !sim.substrate
+            .entities
+            .get(7)
+            .unwrap()
+            .modules
+            .contains(index)
     );
 }

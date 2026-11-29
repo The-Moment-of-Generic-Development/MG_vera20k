@@ -101,14 +101,15 @@ pub(super) fn launch(
             sim.emp_cannon_detonate_self(id, rules, overlays, effects);
             continue;
         }
+        sim.substrate.attach_ares_super_target(
+            id,
+            AttachedSuper {
+                owner,
+                sw_type: sw_type_id,
+            },
+            super_target,
+        );
         if let Some(building) = sim.substrate.entities.get_mut(id) {
-            building.attach_ares_super_target(
-                AttachedSuper {
-                    owner,
-                    sw_type: sw_type_id,
-                },
-                super_target,
-            );
             building
                 .mission_leaf
                 .set_building_firing_super_weapon(firing_type);

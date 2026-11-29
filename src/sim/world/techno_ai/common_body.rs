@@ -1185,17 +1185,13 @@ pub(super) fn behind_indicator_step(sim: &mut Simulation, id: u64, rules: &RuleS
     if !hidden {
         // A quiet unit holds no Behind anim (`world::quiet_units`).
         if !sim.quiet(id)
-            && let Some(anim) = sim
-                .substrate
-                .entities
-                .get_mut_if(id, |entity| entity.behind_anim().is_some())
-                .and_then(|entity| entity.take_behind_anim())
+            && let Some(anim) = sim.substrate.take_behind_anim(id)
         {
             sim.destroy_anim(anim, rules);
         }
         return;
     }
-    if screen_visual_character(sim, entity, rules) != 0 || entity.behind_anim().is_some() {
+    if screen_visual_character(sim, entity, rules) != 0 || sim.substrate.behind_anim(id).is_some() {
         return;
     }
     let (Some(name), Some(coord)) = (rules.general.behind.as_deref(), coord) else {
@@ -1208,10 +1204,9 @@ pub(super) fn behind_indicator_step(sim: &mut Simulation, id: u64, rules: &RuleS
         owner: Some(id),
         ..AnimClassSpawnDescriptor::new(type_name, rx, ry, sub_x, sub_y, z)
     };
-    if let Ok(anim) = sim.spawn_anim_at_world(rules, descriptor, coord)
-        && let Some(entity) = sim.substrate.entities.get_mut(id)
-    {
-        entity.retain_behind_anim(anim);
+    if let Ok(anim) = sim.spawn_anim_at_world(rules, descriptor, coord) {
+        // The row and its bit belong to the module table, not the entity (§2.5.1).
+        sim.substrate.install_behind_anim(id, anim);
     }
 }
 

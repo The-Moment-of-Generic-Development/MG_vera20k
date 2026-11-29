@@ -140,10 +140,19 @@ fn hunter_seeker_launch_uses_side_and_global_fallbacks_and_normal_lifecycle() {
         "Drive Acquire is a no-op"
     );
     assert_eq!(
-        hunter.ares_super_weapon(),
+        sim.substrate.ares_super_weapon(hunter.stable_id()),
         Some(crate::sim::hunter_seeker::AttachedSuper { owner, sw_type })
     );
     let id = hunter.stable_id();
+    // E31: the row and the AresSuper bit are one installation.
+    assert!(
+        sim.substrate
+            .entities
+            .get(id)
+            .unwrap()
+            .modules
+            .contains(crate::sim::entity_layout::BuiltinModule::AresSuper.index())
+    );
     let bytes = crate::sim::snapshot::GameSnapshot::save(
         &sim,
         0,
@@ -151,12 +160,37 @@ fn hunter_seeker_launch_uses_side_and_global_fallbacks_and_normal_lifecycle() {
         "hunter-seeker",
         0,
     );
-    let restored = crate::sim::snapshot::GameSnapshot::load(&bytes)
+    let mut restored = crate::sim::snapshot::GameSnapshot::load(&bytes)
         .unwrap()
         .sim;
+    // A world load installs the match's module assembly afterwards
+    // (`app::persistence`), which re-stamps declarations and lets each moved
+    // row name its bit again.
+    restored
+        .install_module_assembly(&rules)
+        .expect("the saved match's assembly installs");
     assert_eq!(
-        restored.entities().get(id).unwrap().ares_super_weapon(),
+        restored.substrate.ares_super_weapon(id),
         Some(crate::sim::hunter_seeker::AttachedSuper { owner, sw_type })
+    );
+    assert!(
+        restored
+            .substrate
+            .entities
+            .get(id)
+            .unwrap()
+            .modules
+            .contains(crate::sim::entity_layout::BuiltinModule::AresSuper.index()),
+        "the load rebuilds the bit from the row it restored"
+    );
+    // The gate walks rows against bits: a stamp that forgot the row would
+    // leave bit 0, row 1 here (§2.5.5).
+    let assembly = restored.module_assembly();
+    crate::sim::external_modules::debug_check_module_rows(
+        &restored.substrate.entities,
+        &restored.substrate.miner_store,
+        &restored.substrate.module_rows,
+        assembly.catalog(),
     );
 }
 
@@ -217,15 +251,23 @@ fn hunter_seeker_acquisition_filters_ignored_types_and_does_not_redraw_held_targ
     let hunter = sim
         .spawn_object("FLYER", "Americans", 8, 8, 0, &rules)
         .unwrap();
-    let launched = sim.substrate.entities.get_mut(hunter).unwrap();
     assert!(
-        !launched
+        !sim.substrate
+            .entities
+            .get(hunter)
+            .unwrap()
             .modules
             .contains(crate::sim::entity_layout::BuiltinModule::AresSuper.index())
     );
-    launched.set_ares_super_weapon(crate::sim::hunter_seeker::AttachedSuper { owner, sw_type });
+    sim.substrate.set_ares_super_weapon(
+        hunter,
+        crate::sim::hunter_seeker::AttachedSuper { owner, sw_type },
+    );
     assert!(
-        launched
+        sim.substrate
+            .entities
+            .get(hunter)
+            .unwrap()
             .modules
             .contains(crate::sim::entity_layout::BuiltinModule::AresSuper.index())
     );
@@ -279,11 +321,10 @@ fn computer_hunter_seeker_designated_enemy_rule_controls_the_candidate_pool() {
         let hunter = sim
             .spawn_object("FLYER", "Americans", 8, 8, 0, &rules)
             .unwrap();
-        sim.substrate
-            .entities
-            .get_mut(hunter)
-            .unwrap()
-            .set_ares_super_weapon(crate::sim::hunter_seeker::AttachedSuper { owner, sw_type });
+        sim.substrate.set_ares_super_weapon(
+            hunter,
+            crate::sim::hunter_seeker::AttachedSuper { owner, sw_type },
+        );
         let target = sim
             .spawn_object("TARGET", "Other", 16, 16, 0, &rules)
             .unwrap();

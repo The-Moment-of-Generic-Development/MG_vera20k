@@ -115,6 +115,7 @@ pub mod scenario_session; // app->sim launch descriptor (per-match seed pipeline
 pub mod score;
 pub(crate) mod module_assembly; // per-match module catalog + SDK tables (§2.5.4)
 pub(crate) mod module_pool; // one dense pool per module state table (§2.5.1)
+pub(crate) mod module_rows; // builtin module rows: bit = index (§2.5.1)
 pub(crate) mod sdk; // module SDK: cold registration + lifecycle tables + hot routing
 #[cfg(all(test, tests_sim_p_s))]
 #[path = "sdk_tests.rs"]

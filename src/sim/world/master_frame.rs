@@ -814,6 +814,7 @@ impl Simulation {
         crate::sim::external_modules::debug_check_module_rows(
             &substrate.entities,
             &substrate.miner_store,
+            &substrate.module_rows,
             assembly.catalog(),
         );
 

@@ -33,8 +33,11 @@ impl Simulation {
         ares: bool,
     ) -> Result<(), SnapshotRestoreError> {
         for (_, entity) in self.substrate.entities.iter_sorted() {
+            // The row, not a field, says whether this Techno carries an
+            // attached Super (E31).
+            let attached_super = self.substrate.ares_super(entity.stable_id()).is_some();
             entity
-                .validate_ares_compatibility(ares)
+                .validate_ares_compatibility(ares, attached_super)
                 .map_err(SnapshotRestoreError::InvalidUnitDelivery)?;
         }
         self.unit_deliveries

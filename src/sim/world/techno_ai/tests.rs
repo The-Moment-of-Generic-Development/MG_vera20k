@@ -78,7 +78,11 @@ fn a_network_game_builds_no_behind_anim_for_the_local_players_lamp() {
         behind_indicator_step(&mut sim, lamp, &rules);
         let lamp = sim.substrate.entities.get(lamp).unwrap();
         assert!(lamp.seldom.discovery.owned_by_current_house());
-        assert_eq!(lamp.behind_anim().is_some(), takes_anim, "{mode:?}");
+        assert_eq!(
+            sim.substrate.behind_anim(lamp.stable_id()).is_some(),
+            takes_anim,
+            "{mode:?}"
+        );
     }
 }
 
@@ -115,13 +119,22 @@ fn a_tank_behind_a_building_takes_the_behind_anim_until_it_leaves() {
     let tank = sim
         .spawn_object("MTNK", "Americans", 10, 10, 0, &rules)
         .expect("retail MTNK spawns");
-    let behind = |sim: &Simulation| sim.substrate.entities.get(tank).unwrap().behind_anim();
+    let behind = |sim: &Simulation| sim.substrate.behind_anim(tank);
 
     behind_indicator_step(&mut sim, tank, &rules);
     assert_eq!(behind(&sim), None, "an open Cell");
     hide(&mut sim, true, (10, 10));
     behind_indicator_step(&mut sim, tank, &rules);
     let anim = behind(&sim).expect("the Behind anim");
+    // E30: the row is the module table's state, and the bit rides it.
+    assert!(
+        sim.substrate
+            .entities
+            .get(tank)
+            .unwrap()
+            .modules
+            .contains(crate::sim::entity_layout::BuiltinModule::BehindAnim.index())
+    );
     let object = sim.anim(anim).unwrap();
     assert_eq!(object.owner_entity(), Some(tank));
     assert!(
@@ -134,6 +147,14 @@ fn a_tank_behind_a_building_takes_the_behind_anim_until_it_leaves() {
     hide(&mut sim, false, (10, 10));
     behind_indicator_step(&mut sim, tank, &rules);
     assert_eq!(behind(&sim), None);
+    assert!(
+        !sim.substrate
+            .entities
+            .get(tank)
+            .unwrap()
+            .modules
+            .contains(crate::sim::entity_layout::BuiltinModule::BehindAnim.index())
+    );
     assert!(sim.substrate.pending_delete.contains_object(&anim));
 
     // An Aircraft never takes it.
@@ -142,10 +163,7 @@ fn a_tank_behind_a_building_takes_the_behind_anim_until_it_leaves() {
         .expect("retail ORCA spawns");
     hide(&mut sim, true, (14, 10));
     behind_indicator_step(&mut sim, orca, &rules);
-    assert_eq!(
-        sim.substrate.entities.get(orca).unwrap().behind_anim(),
-        None
-    );
+    assert_eq!(sim.substrate.behind_anim(orca), None);
 
     let power = sim
         .spawn_object("GAPOWR", "Americans", 20, 10, 0, &rules)
@@ -166,10 +184,7 @@ fn a_tank_behind_a_building_takes_the_behind_anim_until_it_leaves() {
     assert!(!rules.object("GAPOWR").unwrap().can_be_hidden);
     assert!(rules.object("GASPYSAT").unwrap().can_be_hidden);
     behind_indicator_step(&mut sim, power, &rules);
-    assert_eq!(
-        sim.substrate.entities.get(power).unwrap().behind_anim(),
-        None
-    );
+    assert_eq!(sim.substrate.behind_anim(power), None);
     let pillbox = sim
         .spawn_object("GAPILL", "Americans", 24, 10, 0, &rules)
         .expect("retail GAPILL spawns");
@@ -180,14 +195,7 @@ fn a_tank_behind_a_building_takes_the_behind_anim_until_it_leaves() {
     hide(&mut sim, true, (24, 10));
     assert!(sim.substrate.cell_hides_objects(24, 10));
     behind_indicator_step(&mut sim, pillbox, &rules);
-    assert!(
-        sim.substrate
-            .entities
-            .get(pillbox)
-            .unwrap()
-            .behind_anim()
-            .is_some()
-    );
+    assert!(sim.substrate.behind_anim(pillbox).is_some());
 }
 
 /// TechnoClass::AI's healer drops (`0x006FA9D8..0x006FAAEF`) in

@@ -61,7 +61,15 @@ impl Simulation {
                         .miner_store
                         .get(id)
                         .is_some_and(|miner| miner.harvesting());
-                    rests(entity, object, speed, frame, rules.ares(), miner_harvesting)
+                    rests(
+                        entity,
+                        object,
+                        speed,
+                        frame,
+                        rules.ares(),
+                        miner_harvesting,
+                        self.substrate.behind_anim(id).is_some(),
+                    )
                 })
         });
         if quiet {
@@ -92,7 +100,15 @@ impl Simulation {
             .get(id)
             .is_some_and(|miner| miner.harvesting());
         assert!(
-            rests(entity, object, speed, frame, rules.ares(), miner_harvesting),
+            rests(
+                entity,
+                object,
+                speed,
+                frame,
+                rules.ares(),
+                miner_harvesting,
+                self.substrate.behind_anim(id).is_some(),
+            ),
             "quiet unit {id} ({}) no longer rests on frame {frame}",
             self.interner.resolve(entity.type_ref())
         );
@@ -113,6 +129,7 @@ pub(crate) fn rests(
     frame: u32,
     ares: bool,
     miner_harvesting: bool,
+    behind_anim: bool,
 ) -> bool {
     entity.category() == EntityCategory::Unit
         // The fire visit (`UnitClass::AI @ 0x007365E1`, `0x007365E8`): no
@@ -155,8 +172,8 @@ pub(crate) fn rests(
         && !crate::sim::rocking::updates(entity)
         && !entity.voxel_recoil_moves()
         && entity.door_rests()
-        // The Behind indicator off a hiding cell.
-        && entity.behind_anim().is_none()
+        // The Behind indicator off a hiding cell (a module table row).
+        && !behind_anim
         // ObjectClass::AI's fall block, the locomotor's admission and
         // FootClass::AI's fall edge.
         && !entity.is_falling_down()

@@ -40,7 +40,7 @@ impl crate::sim::world::Simulation {
         {
             return false;
         }
-        let origin = hunter.ares_super_weapon();
+        let origin = self.substrate.ares_super_weapon(id);
         let source = origin.map_or(hunter.owner(), |origin| origin.owner);
         let Some(house) = self.houses.get(&source) else {
             return false;

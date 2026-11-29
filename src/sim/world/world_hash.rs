@@ -1246,16 +1246,43 @@ impl Simulation {
             .iter()
             .map(|&(entity, _)| self.substrate.miner_store.get(entity.stable_id()))
             .collect();
-        let rows: Vec<(&GameEntity, u32, Option<&crate::sim::miner::Miner>)> = entities
+        let behind_anims: Vec<Option<u64>> = entities
+            .iter()
+            .map(|&(entity, _)| self.substrate.behind_anim(entity.stable_id()))
+            .collect();
+        // The attached-super rows (Ares TechnoExt::SuperWeapon/SuperTarget).
+        let ares_supers: Vec<Option<crate::sim::module_rows::AresSuperRow>> = entities
+            .iter()
+            .map(|&(entity, _)| self.substrate.ares_super(entity.stable_id()))
+            .collect();
+        let rows: Vec<(
+            &GameEntity,
+            u32,
+            Option<&crate::sim::miner::Miner>,
+            Option<u64>,
+            Option<crate::sim::module_rows::AresSuperRow>,
+        )> = entities
             .into_iter()
             .zip(miner_rows)
-            .map(|((entity, owed), miner)| (entity, owed, miner))
+            .zip(behind_anims)
+            .zip(ares_supers)
+            .map(|((((entity, owed), miner), behind_anim), ares_super)| {
+                (entity, owed, miner, behind_anim, ares_super)
+            })
             .collect();
         digests(
             &rows,
             rows.len() >= 4096,
-            |&(entity, owed, miner_row), hasher| {
-                hash_entity_owed(entity, frame, owed, miner_row, hasher);
+            |&(entity, owed, miner_row, behind_anim, ares_super), hasher| {
+                hash_entity_owed(
+                    entity,
+                    frame,
+                    owed,
+                    miner_row,
+                    behind_anim,
+                    ares_super,
+                    hasher,
+                );
                 if network {
                     entity.seldom.discovery.hash_network(hasher);
                 }

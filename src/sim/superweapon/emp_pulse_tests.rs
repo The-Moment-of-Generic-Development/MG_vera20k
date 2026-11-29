@@ -186,7 +186,7 @@ fn ares_emp_pulse_sends_the_cannons_in_range_up_to_its_count() {
                 .firing_super_weapon(),
             0
         );
-        assert_eq!(entity.ares_super_target(), Some((26, 26)));
+        assert_eq!(sim.substrate.ares_super_target(id), Some((26, 26)));
     }
     for id in [depot, far, third] {
         assert_ne!(mission(&sim, id), Some(MissionType::Missile));

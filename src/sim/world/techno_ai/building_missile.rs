@@ -187,13 +187,14 @@ fn emp_cannon(
     };
     let cannon = object.emp_pulse_cannon;
     let owner = entity.owner();
+    let super_target = sim.substrate.ares_super_target(id);
+    let attached_super = sim.substrate.ares_super_weapon(id);
     let firing = entity
         .mission_leaf
         .as_building()
         .map_or(-1, |leaf| leaf.firing_super_weapon());
     if firing != -1 {
         if rules.ares() {
-            let super_target = entity.ares_super_target();
             if cannon {
                 if let Some(cell) = super_target
                     && let Some(house) = sim.houses.get_mut(&owner)
@@ -251,8 +252,7 @@ fn emp_cannon(
         }
         1 => {
             let (ball, delay) = if rules.ares() {
-                match entity
-                    .ares_super_weapon()
+                match attached_super
                     .and_then(|attached| {
                         rules.super_weapon_metadata(sim.interner.resolve(attached.sw_type))
                     })

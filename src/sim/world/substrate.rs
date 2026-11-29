@@ -479,6 +479,12 @@ pub struct ObjectSubstrate {
     /// Plain-struct entity storage (dense, in stable_id order, + infantry registry).
     /// The authoritative object store — serialized verbatim (NOT skipped).
     pub(in crate::sim) entities: EntityStore,
+    /// Plan §2.5.1 builtin module rows: the bit is the module's index and the
+    /// payload is a row here, keyed by entity id. Serialized verbatim: an
+    /// installed row is state (a behind animation is playing on the map), not
+    /// a cache rebuilt each frame. `behind_anim` is the first pool moved in.
+    #[serde(default)]
+    pub(crate) module_rows: crate::sim::module_rows::ModuleRows,
     /// Synchronous Phobos limbo hook controls; stable saves restore enabled/idle.
     #[cfg(feature = "phobos")]
     #[serde(skip)]
@@ -572,12 +578,14 @@ impl ObjectSubstrate {
     /// The whole bales in this object's Storage (Techno `+0x33C`): the
     /// Miner's hold, or, without one, the SlaveLink's.
     pub fn storage_bales(&self, id: u64) -> &[crate::sim::miner::CargoBale] {
-        self.miner_store
-            .get(id)
-            .map_or_else(
-                || self.entities.get(id).map_or(&[] as &[_], |entity| entity.seldom.slave.cargo()),
-                |miner| miner.cargo(),
-            )
+        self.miner_store.get(id).map_or_else(
+            || {
+                self.entities
+                    .get(id)
+                    .map_or(&[] as &[_], |entity| entity.seldom.slave.cargo())
+            },
+            |miner| miner.cargo(),
+        )
     }
 
     /// The miner module's table (typed manager face, ModuleTrail v2 §3).
@@ -608,6 +616,7 @@ impl ObjectSubstrate {
             air_slots: AirSlotGrid::default(),
             base_reservations: CellReservationGrid::new(),
             entities: EntityStore::new(),
+            module_rows: Default::default(),
             #[cfg(feature = "phobos")]
             phobos_limbo_control: Default::default(),
             anims: AnimStore::default(),

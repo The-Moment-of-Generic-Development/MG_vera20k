@@ -86,6 +86,9 @@ impl Simulation {
                 .and_then(|name| rules.object(name));
             entity.sync_module_bits(object, catalog);
         }
+        // Rows that moved to the module table are installations the type alone
+        // does not declare, so they re-name their bits after the stamp (E30/E31).
+        self.substrate.renote_moved_module_bits();
     }
 
     /// Rebuild LogicClass membership flags from the restored active order.
