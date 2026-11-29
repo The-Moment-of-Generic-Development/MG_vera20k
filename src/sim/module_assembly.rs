@@ -211,13 +211,17 @@ struct PendingUpdate<'a> {
     priority: i32,
 }
 
-/// Order the update chain (§2.5.4): builtin modules in native stage order, and
-/// every external pack emitted after the stage its `Update.After=` names —
+/// Order the update chain (§2.5.4), frozen: builtin modules in native stage
+/// order, and every external pack emitted after the stage its `Update.After=` names —
 /// packs that share an anchor in `Update.Priority` order (smaller first), then
 /// by entry name. A pack with no anchor runs after the builtin stages.
 ///
 /// The order is the chain the update batch walks; identity does not move, so a
 /// pack's bitmap bit and its catalog index are unchanged by where it runs.
+///
+/// The chain is frozen: builtin stages keep their numbering order and a pack
+/// only ever inserts itself after the stage it names, so changing this order
+/// changes both the chain a replay walks and the multiplayer rules digest.
 pub(crate) fn plan_update_order(
     catalog: &ModuleCatalog,
     decls: &[ExternalModuleDecl],
@@ -254,13 +258,30 @@ pub(crate) fn plan_update_order(
         return Err(UpdatePlanErrors { errors });
     }
 
+    // Frozen: the builtin stages run in their module numbering order, which is
+    // the native stage order `BuiltinModule` was laid down in. Sorting explicitly
+    // keeps a catalog built in another order from moving them, and the assertion
+    // makes an accidental renumbering fail every test instead of silently
+    // changing the chain a replay and the multiplayer digest cover.
+    let mut builtin: Vec<ModuleIndex> = catalog
+        .iter()
+        .filter(|module| module.kind == ModuleKind::Builtin)
+        .map(|module| module.index)
+        .collect();
+    builtin.sort_unstable_by_key(|index| index.get());
+    debug_assert!(
+        builtin
+            .iter()
+            .map(|index| usize::from(index.get()))
+            .eq(0..builtin.len()),
+        "builtin stages are numbered 0..BUILTIN_MODULE_COUNT, not {builtin:?}"
+    );
     let mut chain: Vec<ModuleIndex> = Vec::with_capacity(catalog.len());
-    for module in catalog.iter() {
-        if module.kind != ModuleKind::Builtin {
-            continue;
+    for index in builtin {
+        chain.push(index);
+        if let Some(module) = catalog.get(index) {
+            emit_anchored(Some(module.name), &pending, &mut chain);
         }
-        chain.push(module.index);
-        emit_anchored(Some(module.name), &pending, &mut chain);
     }
     emit_anchored(None, &pending, &mut chain);
     if chain.len() != catalog.len() {

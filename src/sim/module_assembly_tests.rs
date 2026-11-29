@@ -123,6 +123,52 @@ fn anchored_packs_run_in_priority_order() {
     assert_eq!(&names[bomb + 1..bomb + 3], ["shield", "ares"], "{names:?}");
 }
 
+/// The chain's builtin stages are frozen to the module numbering (§2.5.4):
+/// read as a subsequence they run `0..BUILTIN_MODULE_COUNT` in order, whatever
+/// the match declares. A declared pack inserts itself between two of them, so
+/// the numbering is the builtin order, not the whole chain's. Changing it
+/// changes the chain a replay walks and the multiplayer rules digest.
+#[test]
+fn the_builtin_stage_order_is_frozen_to_the_module_numbering() {
+    let builtin = usize::from(crate::sim::entity_layout::BUILTIN_MODULE_COUNT);
+    let numbered: Vec<usize> = (0..builtin).collect();
+    let stages = |assembly: &ModuleAssembly| -> Vec<usize> {
+        assembly
+            .update_order()
+            .iter()
+            .map(|index| usize::from(index.get()))
+            .filter(|index| *index < builtin)
+            .collect()
+    };
+
+    let plain = ModuleAssembly::from_rules(&rules("[General]\nName=Test\n")).expect("default set");
+    assert_eq!(
+        stages(&plain),
+        numbered,
+        "builtin stages run in their numbering order"
+    );
+
+    let declared = ModuleAssembly::from_rules(&rules(
+        "[A]\nEntry=ares\nUpdate.After=bomb\nUpdate.Priority=9\n\
+         [S]\nEntry=shield\nUpdate.After=miner\nUpdate.Priority=1\n",
+    ))
+    .expect("assembly");
+    assert_eq!(
+        stages(&declared),
+        numbered,
+        "no declaration moves a builtin stage"
+    );
+    // The packs are interleaved, not appended: the chain is longer than the
+    // builtin stages and every pack sits right after the stage it names.
+    let chain = chain(&declared);
+    assert_eq!(chain.len(), builtin + 2, "{chain:?}");
+    let miner = chain
+        .iter()
+        .position(|name| name == "miner")
+        .expect("miner");
+    assert_eq!(chain[miner + 1], "shield", "{chain:?}");
+}
+
 /// `Update.After=` naming a stage this match does not have refuses the
 /// assembly and names both sides of the edge.
 #[test]
