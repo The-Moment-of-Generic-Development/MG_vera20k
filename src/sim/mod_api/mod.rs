@@ -572,16 +572,32 @@ impl<'a> UpdateCtx<'a> {
         self.module
     }
 
-    /// The ids of the entities that declare **this step's** module, ascending
-    /// (§2.5.1, §2.5.5), or `None` outside a batch step.
+    /// The ids of the entities that declare **this step's** module, in storage
+    /// order `(class, slot)` (§2.5.1, §2.5.5, §2.5.7), or `None` outside a batch
+    /// step.
     ///
     /// There is no way to ask for another module's rows: the answer is the
-    /// chain row's own set. The walk reads the module's own dense id list
+    /// chain row's own set. The walk reads the module's own dense member table
     /// (§2.5.1), so it costs the step's own objects, not the store; modules
-    /// should still call it once per step, not per entity.
+    /// should still call it once per step, not per entity. The order is storage
+    /// order, not id order, so a step's rows come in the order the store keeps
+    /// them.
     pub fn own_entity_ids(&self) -> Option<Vec<u64>> {
         self.module
             .map(|module| self.substrate.ids_with_module(module))
+    }
+
+    /// The handles of the entities that declare **this step's** module, in
+    /// storage order `(class, slot)` (§2.5.7), or `None` outside a batch step.
+    ///
+    /// Same ownership rule as [`Self::own_entity_ids`]: the answer is the chain
+    /// row's own set. A handle names the row's slot and generation, so the step
+    /// reads it with the substrate's slot row instead of looking the id up
+    /// first; the generation is the store's, so a handle read here names the
+    /// row the walk will read.
+    pub fn own_handles(&self) -> Option<Vec<crate::sim::entity_layout_class::EntityHandle>> {
+        self.module
+            .map(|module| self.substrate.handles_with_module(module))
     }
 
     /// Enter one chain row; the batch calls this before the row's hook.

@@ -127,10 +127,11 @@ pub(crate) struct ModuleRows {
     /// Native notes: docs/zh-CN/game-entity-native-notes.md §miner
     #[serde(default)]
     pub(crate) miner: ModulePool<Miner>,
-    /// The dense side table of the bitmap (§2.5.1): per module, the ids that
-    /// carry its bit, ascending, so a step walks its own objects instead of
-    /// filtering the store. Derived from the entity bitmaps, never saved or
-    /// hashed — a load rebuilds it (`renote_moved_module_bits`).
+    /// The dense side table of the bitmap (§2.5.1, §2.5.7): per module, the
+    /// (slot, id) members that carry its bit, ascending by (class, slot), so a
+    /// step walks its own objects in storage order instead of filtering the
+    /// store. Derived from the entity bitmaps, never saved or hashed — a load
+    /// rebuilds it (`renote_moved_module_bits`).
     #[serde(skip)]
     pub(crate) members: crate::sim::module_members::ModuleMembers,
 }
@@ -212,7 +213,24 @@ impl ObjectSubstrate {
         if let Some(entity) = self.entities.get_mut(id) {
             entity.modules.set(module, present);
         }
+        // Keep the member table's slot in step with the bit and the store
+        // (§2.5.7). A stored entity answers its slot here; an id the store does
+        // not hold yet (a constructor stamps its local `GameEntity` before the
+        // insert) adopts `None`, so the note waits in the bucket's unplaced list
+        // instead of panicking, and a later `adopt_module_slots` places it.
+        self.adopt_module_slots(id);
         self.module_rows.members.note(id, module, present);
+    }
+
+    /// Place `id`'s existing memberships at the store's current slot (§2.5.7).
+    ///
+    /// A row installed after construction names its bit while the store already
+    /// holds the entity, so the door runs this before the installer's note; a
+    /// constructor's local entity has no row yet and adopts `None`, leaving the
+    /// membership unplaced until the storage calls this after inserting it.
+    pub(crate) fn adopt_module_slots(&mut self, id: u64) {
+        let slot = self.entities.slot_ref_of(id);
+        self.module_rows.members.adopt(id, slot);
     }
 
     fn note_behind_anim_row(&mut self, id: u64, installed: bool) {
@@ -286,6 +304,7 @@ impl ObjectSubstrate {
     /// InitManagers6F4277..6F42E3: the two native components exist exactly when
     /// the type enables them, so a disabled type carries no row and no bit.
     pub(crate) fn install_voxel_recoil(&mut self, id: u64, config: RecoilConfig) {
+        self.adopt_module_slots(id);
         let ObjectSubstrate {
             entities,
             module_rows,
@@ -387,6 +406,7 @@ impl ObjectSubstrate {
         id: u64,
         state: Option<LowBridgeTubeMovementState>,
     ) {
+        self.adopt_module_slots(id);
         let Some(entity) = self.entities.get_mut(id) else {
             return;
         };
@@ -477,6 +497,7 @@ impl ObjectSubstrate {
     /// installed (its timer says whether it still protects), so the bit stays
     /// too; there is no uninstall.
     pub(crate) fn install_invulnerability(&mut self, id: u64, state: InvulnerabilityState) {
+        self.adopt_module_slots(id);
         let ObjectSubstrate {
             entities,
             module_rows,
@@ -552,6 +573,7 @@ impl ObjectSubstrate {
     /// follows the row both ways. A replaced bomb keeps the bit (both are one
     /// installation).
     pub(crate) fn install_bomb(&mut self, id: u64, bomb: Option<Bomb>) {
+        self.adopt_module_slots(id);
         let ObjectSubstrate {
             entities,
             module_rows,
@@ -615,6 +637,7 @@ impl ObjectSubstrate {
         id: u64,
         manager: Option<CaptureManagerState>,
     ) {
+        self.adopt_module_slots(id);
         let ObjectSubstrate {
             entities,
             module_rows,
@@ -657,6 +680,7 @@ impl ObjectSubstrate {
     /// `None` clears both: a master that hands its manager to a refinery clears
     /// its own row, and the receiver installs the same manager.
     pub(crate) fn install_slave_manager(&mut self, id: u64, manager: Option<SlaveManager>) {
+        self.adopt_module_slots(id);
         let ObjectSubstrate {
             entities,
             module_rows,
@@ -704,6 +728,7 @@ impl ObjectSubstrate {
     /// only (`UnitClass::Unlimbo @ 0x00737BD7..0x00737BEB`), and re-installing
     /// never restarts the timers.
     pub(crate) fn install_cloak(&mut self, id: u64, current_frame: i32, fully_cloaked: bool) {
+        self.adopt_module_slots(id);
         let ObjectSubstrate {
             entities,
             module_rows,
@@ -726,6 +751,7 @@ impl ObjectSubstrate {
     /// The cloak AI's install for a row gained after construction (rank, crate or
     /// Ares attached effect): create it only when absent, and record the bit.
     pub(crate) fn install_cloak_if_absent(&mut self, id: u64, current_frame: i32) {
+        self.adopt_module_slots(id);
         let ObjectSubstrate {
             entities,
             module_rows,
@@ -745,6 +771,7 @@ impl ObjectSubstrate {
     /// Client tests install the row through the substrate: `None` clears it.
     #[cfg(any(test, feature = "test-support"))]
     pub fn install_cloak_for_test(&mut self, id: u64, cloak: Option<CloakRuntime>) {
+        self.adopt_module_slots(id);
         let ObjectSubstrate {
             entities,
             module_rows,
@@ -806,6 +833,7 @@ impl ObjectSubstrate {
     /// `None` clears both: a parent whose `Spawns=` type no longer resolves has
     /// no pool, and the construction stamp must not leave bit 0, row 1.
     pub(crate) fn install_spawn_manager(&mut self, id: u64, manager: Option<SpawnManagerState>) {
+        self.adopt_module_slots(id);
         let ObjectSubstrate {
             entities,
             module_rows,
@@ -837,6 +865,7 @@ impl ObjectSubstrate {
     /// inline, so the first disguise write creates the row (and its bit) here
     /// rather than at construction.
     pub(crate) fn disguise_mut(&mut self, id: u64, frame: u32) -> Option<&mut DisguiseRuntime> {
+        self.adopt_module_slots(id);
         let ObjectSubstrate {
             entities,
             module_rows,
@@ -848,6 +877,7 @@ impl ObjectSubstrate {
 
     /// Install or clear the disguise row and its module bit (§2.5.5).
     pub(crate) fn install_disguise(&mut self, id: u64, disguise: Option<DisguiseRuntime>) {
+        self.adopt_module_slots(id);
         let ObjectSubstrate {
             entities,
             module_rows,
@@ -883,6 +913,7 @@ impl ObjectSubstrate {
 
     /// Install or clear the miner row and its module bit (§2.5.5).
     pub(crate) fn install_miner(&mut self, id: u64, miner: Option<Miner>) {
+        self.adopt_module_slots(id);
         let ObjectSubstrate {
             entities,
             module_rows,
@@ -967,21 +998,20 @@ impl ObjectSubstrate {
         self.module_rows.members.forget(id);
     }
 
-    /// The ids that carry `module`, ascending (§2.5.1): the module's own dense
-    /// list, so a walk costs the module's size and not the store's.
+    /// The ids that carry `module`, in storage order `(class, slot)` (§2.5.1,
+    /// §2.5.7): the module's own dense list, so a walk costs the module's size
+    /// and not the store's.
     ///
     /// A slot whose release began is left out: it is leaving the store, and its
-    /// hooks have already run (§2.5.3).
+    /// hooks have already run (§2.5.3). A member noted before the store held its
+    /// row is resolved through `slot_ref_of` and merged into the same order.
     pub(crate) fn ids_with_module(
         &self,
         module: crate::sim::entity_layout::ModuleIndex,
     ) -> Vec<u64> {
-        self.module_rows
-            .members
-            .ids(module)
-            .iter()
-            .copied()
-            .filter(|&id| self.entities.is_walkable(id))
+        self.module_members_in_storage_order(module)
+            .into_iter()
+            .map(|(_, id)| id)
             .collect()
     }
 
@@ -1049,9 +1079,13 @@ impl ObjectSubstrate {
             self.note_miner_row(id, true);
         }
         // The rows and the stamps above re-named every bit; the dense table is
-        // rebuilt from the finished bitmaps, in ascending id order, so a load
-        // walks in the order a live construction produced.
+        // rebuilt from the finished bitmaps, in storage order `(class, slot)`, so
+        // a load walks in the order a live construction produced.
         self.module_rows.members.rebuild(&self.entities);
+        debug_assert!(
+            self.check_module_members().is_ok(),
+            "the member table disagrees with the store after a load rebuild"
+        );
     }
 }
 

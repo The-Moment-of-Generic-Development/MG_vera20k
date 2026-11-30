@@ -18,6 +18,8 @@ use std::hash::Hash;
 use super::LogicVector;
 use crate::sim::anim_class::AnimStore;
 use crate::sim::cell_rect::CellReservationGrid;
+use crate::sim::entity_layout::ModuleIndex;
+use crate::sim::entity_layout_class::{EntityHandle, SlotRef};
 use crate::sim::entity_store::EntityStore;
 use crate::sim::occupancy::{
     AirSlotGrid, HiddenOccupationGrid, OccupancyGrid, RawCellOccupationGrid,
@@ -782,5 +784,196 @@ impl ObjectSubstrate {
 impl Default for ObjectSubstrate {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Module access by slot (§2.5.7): the member table names each module owner by
+/// `SlotRef`, so a step reads rows with `entities.row(slot)` instead of looking
+/// the id up to find its row first. `ObjectSubstrate::ids_with_module`
+/// (module_rows.rs) delegates here, so ids, slots and handles walk one order.
+impl ObjectSubstrate {
+    /// The members of `module` in storage order `(class, slot)`.
+    ///
+    /// Placed members come from the dense bucket; a member whose bit was stamped
+    /// before the store held its row is resolved through `EntityStore::slot_ref_of`
+    /// and merged into the same order. A member whose row is gone or leaving the
+    /// store (`EntityStore::is_walkable`) is left out, exactly as
+    /// `ids_with_module` leaves it out.
+    pub(crate) fn module_members_in_storage_order(
+        &self,
+        module: ModuleIndex,
+    ) -> Vec<(SlotRef, u64)> {
+        let members = &self.module_rows.members;
+        let mut walk: Vec<(SlotRef, u64)> = members
+            .rows(module)
+            .iter()
+            .copied()
+            .filter(|&(_, id)| self.entities.is_walkable(id))
+            .collect();
+        let unplaced = members.unplaced(module);
+        if !unplaced.is_empty() {
+            for &id in unplaced {
+                if !self.entities.is_walkable(id) {
+                    continue;
+                }
+                if let Some(slot) = self.entities.slot_ref_of(id) {
+                    walk.push((slot, id));
+                }
+            }
+            // The placed rows are already ordered: only the merged-in ones
+            // need the sort, and a live walk usually has none to merge.
+            walk.sort_unstable_by_key(|&(slot, _)| slot);
+        }
+        walk
+    }
+
+    /// The slots that carry `module`, in storage order `(class, slot)`.
+    pub(crate) fn slots_with_module(&self, module: ModuleIndex) -> Vec<SlotRef> {
+        self.module_members_in_storage_order(module)
+            .into_iter()
+            .map(|(slot, _)| slot)
+            .collect()
+    }
+
+    /// The handles that carry `module`, in storage order `(class, slot)`.
+    ///
+    /// The generation is the store's, so a handle names the row the walk will
+    /// read at that slot.
+    pub(crate) fn handles_with_module(&self, module: ModuleIndex) -> Vec<EntityHandle> {
+        self.module_members_in_storage_order(module)
+            .into_iter()
+            .filter_map(|(_, id)| self.entities.handle_of(id))
+            .collect()
+    }
+
+    /// The member table agrees with the store's bitmaps (§2.5.1, §2.5.7).
+    ///
+    /// Every placed member names a row of its own class (the store's `row`
+    /// answers only when the classes agree) whose bit is set; every set bit
+    /// names a member, placed or waiting for the slot the store has not given.
+    /// A member whose row the store no longer holds is a stale index; a set bit
+    /// with no entry is a walk that would skip an owner.
+    pub(crate) fn check_module_members(&self) -> Result<(), String> {
+        let members = &self.module_rows.members;
+        for index in 0..64u8 {
+            let module = ModuleIndex::from_u8(index);
+            let bit = 1u64 << index;
+            for &(slot, id) in members.rows(module) {
+                let Some(entity) = self.entities.row(slot) else {
+                    return Err(format!("member {id} names {slot:?}, which has no row"));
+                };
+                if entity.modules.bits() & bit == 0 {
+                    return Err(format!(
+                        "member {id} sits under module {index} without its bit"
+                    ));
+                }
+                if members.mask(id) & bit == 0 {
+                    return Err(format!(
+                        "member {id} sits under module {index} without its mask bit"
+                    ));
+                }
+            }
+            for &id in members.unplaced(module) {
+                let Some(slot) = self.entities.slot_ref_of(id) else {
+                    // Noted before the store inserted it: no slot to check yet.
+                    continue;
+                };
+                let Some(entity) = self.entities.row(slot) else {
+                    return Err(format!(
+                        "unplaced member {id} names {slot:?}, which has no row"
+                    ));
+                };
+                if entity.modules.bits() & bit == 0 {
+                    return Err(format!(
+                        "unplaced member {id} sits under module {index} without its bit"
+                    ));
+                }
+            }
+        }
+        for (id, entity) in self.entities.iter_sorted() {
+            let bits = entity.modules.bits();
+            if members.mask(id) != bits {
+                return Err(format!(
+                    "entity {id} carries {bits:#x} but the member table says {:#x}",
+                    members.mask(id)
+                ));
+            }
+            for index in 0..64u8 {
+                if bits & (1u64 << index) != 0 && !members.contains(ModuleIndex::from_u8(index), id)
+                {
+                    return Err(format!(
+                        "entity {id} carries module {index} with no member entry"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(all(test, tests_sim_world_p_s))]
+mod tests {
+    use super::*;
+    use crate::map::entities::EntityCategory;
+    use crate::sim::entity_layout::BuiltinModule;
+    use crate::sim::entity_layout_class::EntityLayoutClass;
+    use crate::sim::game_entity::GameEntity;
+
+    /// A mixed batch walks in storage order `(class, slot)`, not id order: the
+    /// store's index interleaves the classes, and the walk follows it.
+    #[test]
+    fn slots_with_module_walks_the_store_index_and_not_id_order() {
+        let mut substrate = ObjectSubstrate::new();
+        // The store indexes by id: 4 lands in slot 0, 7 in slot 1, 9 in slot
+        // 2. By id the batch is [4, 7, 9]; by (class, slot) it is [7, 9, 4] —
+        // Unit before Building, Unit slots 1 and 2 ascending.
+        for (id, category) in [
+            (7u64, EntityCategory::Unit),
+            (4, EntityCategory::Structure),
+            (9, EntityCategory::Unit),
+        ] {
+            let entity =
+                GameEntity::test_default_of_category(id, "MTNK", "Americans", 10, 10, category);
+            substrate.entities.insert(entity);
+            substrate.note_module_index(id, BuiltinModule::Miner.index(), true);
+        }
+        let miner = BuiltinModule::Miner.index();
+        assert_eq!(
+            substrate.slots_with_module(miner),
+            [
+                SlotRef {
+                    class: EntityLayoutClass::Unit,
+                    slot: 1,
+                },
+                SlotRef {
+                    class: EntityLayoutClass::Unit,
+                    slot: 2,
+                },
+                SlotRef {
+                    class: EntityLayoutClass::Building,
+                    slot: 0,
+                },
+            ]
+        );
+        assert_eq!(
+            substrate.ids_with_module(miner),
+            [7, 9, 4],
+            "the ids follow the slots, so id order [4, 7, 9] is the wrong order"
+        );
+        let handles = substrate.handles_with_module(miner);
+        assert_eq!(
+            handles
+                .iter()
+                .map(|handle| (handle.slot.class, handle.slot.slot, handle.generation))
+                .collect::<Vec<_>>(),
+            [
+                (EntityLayoutClass::Unit, 1, 0),
+                (EntityLayoutClass::Unit, 2, 0),
+                (EntityLayoutClass::Building, 0, 0),
+            ]
+        );
+        substrate
+            .check_module_members()
+            .expect("the member table agrees with the store");
     }
 }
