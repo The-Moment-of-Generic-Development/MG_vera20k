@@ -32,6 +32,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::map::entities::EntityCategory;
+use crate::sim::entity_layout_class::{EntityHandle, EntityLayoutClass, SlotRef};
 use crate::sim::game_entity::GameEntity;
 use crate::sim::intern::InternedId;
 use crate::sim::touch_log::{TouchLogs, Touched};
@@ -850,6 +851,44 @@ impl EntityStore {
                 entity.seldom.tether.release();
             }
         }
+    }
+
+    /// Where `stable_id`'s row lives (§2.5.7). The class comes from the
+    /// category column, so no entity is touched to answer it.
+    #[allow(dead_code)] // E47's storage and access layer read through these
+    pub(crate) fn slot_ref_of(&self, stable_id: u64) -> Option<SlotRef> {
+        let slot = self.slot(stable_id)?;
+        Some(SlotRef {
+            class: EntityLayoutClass::of_category(self.categories[slot as usize]),
+            slot,
+        })
+    }
+
+    /// A handle for `stable_id` that a reused slot invalidates (§2.5.7). Today
+    /// slots are never reused, so the generation is always zero; the storage
+    /// adds the counter when it starts recycling.
+    #[allow(dead_code)] // E47's storage and access layer read through these
+    pub(crate) fn handle_of(&self, stable_id: u64) -> Option<EntityHandle> {
+        Some(EntityHandle {
+            slot: self.slot_ref_of(stable_id)?,
+            generation: 0,
+        })
+    }
+
+    /// The row a [SlotRef] names. A reference from another class answers
+    /// nothing: a slot is only meaningful inside the class that holds it.
+    #[allow(dead_code)] // E47's storage and access layer read through these
+    pub(crate) fn row(&self, slot: SlotRef) -> Option<&GameEntity> {
+        let entity = self.entities.get(slot.slot as usize)?.as_ref()?;
+        (EntityLayoutClass::of(entity) == slot.class).then_some(entity)
+    }
+
+    /// Mutable [`Self::row`].
+    #[allow(dead_code)] // E47's storage and access layer read through these
+    pub(crate) fn row_mut(&mut self, slot: SlotRef) -> Option<&mut GameEntity> {
+        let class = slot.class;
+        let entity = self.entities.get_mut(slot.slot as usize)?.as_mut()?;
+        (EntityLayoutClass::of(entity) == class).then_some(entity)
     }
 
     /// Look up an entity by stable_id (immutable).

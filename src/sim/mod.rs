@@ -71,6 +71,7 @@ pub mod debug_event_log;
 pub mod dirty_cells;
 pub mod economy; // per-house wallet/storage/statistics value-type (production+economy substrate)
 pub mod entity_layout;
+pub(crate) mod entity_layout_class; // entity storage classes: core cells + module tails (§2.5.7)
 pub mod entity_store;
 pub(crate) mod estimated_health;
 pub(crate) mod factory_owners;
@@ -100,6 +101,14 @@ pub mod telemetry;
 pub(crate) mod vehicle_theft;
 // A wasm build has no threads (the browser package, the headless WASI run)
 // unless the browser package opts into its Web Worker pool.
+pub(crate) mod mod_api; // module API: cold registration + lifecycle tables + hot routing
+#[cfg(all(test, any(tests_sim_h_o, tests_sim_p_s)))]
+#[path = "mod_api_tests.rs"]
+mod mod_api_tests;
+pub(crate) mod module_assembly; // per-match module catalog + SDK tables (§2.5.4)
+pub(crate) mod module_members; // per-module dense id lists over the bitmap (§2.5.1)
+pub(crate) mod module_pool; // one dense pool per module state table (§2.5.1)
+pub(crate) mod module_rows; // builtin module rows: bit = index (§2.5.1)
 #[cfg_attr(
     all(target_arch = "wasm32", not(feature = "wasm-threads")),
     path = "parallel_web.rs"
@@ -113,14 +122,6 @@ pub mod scenario_bootstrap;
 pub mod scenario_post_map;
 pub mod scenario_session; // app->sim launch descriptor (per-match seed pipeline)
 pub mod score;
-pub(crate) mod module_assembly; // per-match module catalog + SDK tables (§2.5.4)
-pub(crate) mod module_members; // per-module dense id lists over the bitmap (§2.5.1)
-pub(crate) mod module_pool; // one dense pool per module state table (§2.5.1)
-pub(crate) mod module_rows; // builtin module rows: bit = index (§2.5.1)
-pub(crate) mod mod_api; // module API: cold registration + lifecycle tables + hot routing
-#[cfg(all(test, any(tests_sim_h_o, tests_sim_p_s)))]
-#[path = "mod_api_tests.rs"]
-mod mod_api_tests;
 pub(crate) mod secret_lab;
 pub mod sensor_lifecycle;
 pub mod spy_infiltration; // BuildingClass::Infiltrate (a spy's effects on the building it enters)
