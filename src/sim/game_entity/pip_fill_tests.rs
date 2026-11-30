@@ -60,14 +60,10 @@ fn check_fill(row: &serde_json::Value, rules: &RuleSet) {
             .unwrap()
             .set_current_for_test(current as i32);
     }
-    if let Some(count) = input["capture_count"].as_u64() {
+    let capture_prior = input["capture_count"].as_u64().map(|count| {
         let victims: Vec<_> = (10..10 + count).collect();
-        entity.capture_manager = Some(Box::new(CaptureManagerState::with_victims_for_test(
-            object.pip_max(rules),
-            true,
-            &victims,
-        )));
-    }
+        CaptureManagerState::with_victims_for_test(object.pip_max(rules), true, &victims)
+    });
     if let Some(count) = input["cargo_count"].as_u64() {
         let mut cargo = PassengerCargo::new(object.passengers as u32, object.size_limit);
         for id in 10..10 + count {
@@ -107,7 +103,7 @@ fn check_fill(row: &serde_json::Value, rules: &RuleSet) {
         slave_storage.miner = None;
         slave_storage.seldom.slave = SlaveLink::for_test(None, bales);
         assert_eq!(
-            slave_storage.techno_pip_fill_level(object, rules, None, None),
+            slave_storage.techno_pip_fill_level(object, rules, capture_prior.as_ref(), None, None),
             int(&row["result"]),
             "slave storage: {row}"
         );
@@ -121,7 +117,7 @@ fn check_fill(row: &serde_json::Value, rules: &RuleSet) {
     );
     assert_eq!(object.pip_max(rules), int(&row["pip_max"]), "{row}");
     assert_eq!(
-        entity.techno_pip_fill_level(object, rules, None, None),
+        entity.techno_pip_fill_level(object, rules, capture_prior.as_ref(), None, None),
         int(&row["result"]),
         "{row}"
     );

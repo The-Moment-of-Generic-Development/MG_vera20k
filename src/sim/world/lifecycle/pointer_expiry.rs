@@ -34,6 +34,7 @@ impl Simulation {
     /// `0x007258D0` broadcast skips entities; the listener's fields are the truth.
     pub(in crate::sim::world) fn entity_expiry_holds(
         listener: &GameEntity,
+        capture: Option<&crate::sim::capture_manager::CaptureManagerState>,
         mut name: impl FnMut(u64),
     ) -> bool {
         listener.held_anims().for_each(&mut name);
@@ -114,7 +115,7 @@ impl Simulation {
         if let Some(manager) = &listener.spawn_manager {
             manager.expiry_names().for_each(&mut name);
         }
-        if let Some(manager) = &listener.capture_manager {
+        if let Some(manager) = capture {
             manager.victims().for_each(&mut name);
         }
         listener
@@ -131,11 +132,12 @@ impl Simulation {
     /// every expiry.
     pub(in crate::sim::world) fn entity_expiry_listener_acts(
         listener: &GameEntity,
+        capture: Option<&crate::sim::capture_manager::CaptureManagerState>,
         listener_id: u64,
         expired_id: u64,
     ) -> bool {
         let mut names = listener_id == expired_id;
-        Self::entity_expiry_holds(listener, |id| names |= id == expired_id) || names
+        Self::entity_expiry_holds(listener, capture, |id| names |= id == expired_id) || names
     }
 
     /// Each RNG stream's cursor, which every draw moves.
@@ -1059,6 +1061,7 @@ impl Simulation {
             &mut self.expiry_listeners,
             ListenerStores {
                 entities: &mut self.substrate.entities,
+                module_rows: &self.substrate.module_rows,
                 anims: &mut self.substrate.anims,
                 particle_systems: &mut self.substrate.particle_systems,
                 projectiles: &mut self.projectiles,
@@ -1359,6 +1362,7 @@ impl Simulation {
                         .is_some_and(|listener| {
                             entity_acts = Self::entity_expiry_listener_acts(
                                 listener,
+                                self.substrate.capture_manager(listener_id),
                                 listener_id,
                                 expired_id,
                             );
@@ -1491,15 +1495,9 @@ impl Simulation {
                 if control == PointerExpiryControl::Uninit
                     && self
                         .substrate
-                        .entities
-                        .get(listener_id)
-                        .and_then(|entity| entity.capture_manager.as_ref())
+                        .capture_manager(listener_id)
                         .is_some_and(|manager| manager.victims().any(|victim| victim == expired_id))
-                    && let Some(manager) = self
-                        .substrate
-                        .entities
-                        .get_mut(listener_id)
-                        .and_then(|entity| entity.capture_manager.as_mut())
+                    && let Some(manager) = self.substrate.capture_manager_mut(listener_id)
                 {
                     manager.pointer_expired(expired_id);
                 }

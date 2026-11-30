@@ -280,8 +280,8 @@ pub(super) fn manager_descriptors(ctx: &mut InstallCtx<'_>) {
     let Some(obj) = ctx.obj else {
         return;
     };
-    ctx.ge.capture_manager =
-        crate::sim::capture_manager::init_capture_manager(obj, ctx.rules).map(Box::new);
+    let capture = crate::sim::capture_manager::init_capture_manager(obj, ctx.rules);
+    crate::sim::module_rows::install_capture_manager_row(ctx.module_rows, ctx.ge, capture);
     ctx.ge.temporal = crate::sim::temporal::init_temporal(obj, ctx.rules);
     ctx.ge.spawn_manager =
         crate::sim::spawn_manager::init_spawn_manager(obj, ctx.rules, ctx.interner, ctx.frame());

@@ -72,6 +72,7 @@ impl GameEntity {
         &self,
         object: &ObjectType,
         rules: &RuleSet,
+        capture: Option<&crate::sim::capture_manager::CaptureManagerState>,
         controlled_count: Option<i32>,
         tiberium_bales: Option<&[crate::sim::miner::CargoBale]>,
     ) -> i32 {
@@ -85,7 +86,7 @@ impl GameEntity {
                 maximum,
             ),
             PipScale::MindControl => {
-                let Some(manager) = self.capture_manager.as_ref() else {
+                let Some(manager) = capture else {
                     return 0;
                 };
                 (controlled_count.unwrap_or_else(|| manager.count()), maximum)

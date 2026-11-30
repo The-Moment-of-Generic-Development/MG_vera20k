@@ -28,7 +28,11 @@ pub(crate) fn prepare(
         if entity.health.current() == 0 {
             continue;
         }
-        if entity.capture_manager.is_some() {
+        if sim
+            .substrate()
+            .capture_manager(entity.stable_id())
+            .is_some()
+        {
             last_visit.insert(id, (rank * 2, id));
         }
         if let Some(controller) = entity.hud.controller() {

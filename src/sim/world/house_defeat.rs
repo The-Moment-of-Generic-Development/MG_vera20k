@@ -1164,10 +1164,7 @@ impl Simulation {
         let entity = self.substrate.entities.get(id)?;
         if let Some(controller) = entity.seldom.mind_control.controller() {
             self.substrate
-                .entities
-                .get(controller)?
-                .capture_manager
-                .as_ref()?
+                .capture_manager(controller)?
                 .original_owner(id)
         } else if entity.seldom.mind_control.house_controller().is_some() {
             entity.seldom.mind_control.house_original_owner()
@@ -1280,12 +1277,7 @@ impl Simulation {
         let Some(civilian) = self.civilian_side_house(rules) else {
             return false;
         };
-        if let Some(manager) = self
-            .substrate
-            .entities
-            .get_mut(controller)
-            .and_then(|controller| controller.capture_manager.as_mut())
-        {
+        if let Some(manager) = self.substrate.capture_manager_mut(controller) {
             manager.set_original_owner(victim, civilian);
         }
         true

@@ -1645,17 +1645,17 @@ fn native_status_controls(fixture: &'static str, type_name: &str, category: Enti
                         entity.set_passenger_role_for_test(PassengerRole::transport(cargo));
                     }
                 }
+                let mut capture_prior = None;
                 if let Some(count) = actor["capture_count"].as_u64() {
                     let weapon = object
                         .weapon_at(0)
                         .and_then(|name| rules.weapon(name))
                         .unwrap();
-                    crate::sim::arena_fixture::install_status_capture_count(
-                        &mut entity,
+                    capture_prior = Some(crate::sim::arena_fixture::status_capture_manager(
                         weapon.damage,
                         weapon.infinite_mind_control,
                         count as u32,
-                    );
+                    ));
                 }
                 if actor.get("ore_bales").is_some() || actor.get("gem_bales").is_some() {
                     crate::sim::arena_fixture::install_status_miner_cargo(
@@ -1678,7 +1678,13 @@ fn native_status_controls(fixture: &'static str, type_name: &str, category: Enti
                         );
                     let result = &row["actor_results"][index];
                     assert_eq!(
-                        i64::from(entity.techno_pip_fill_level(object, rules, None, None)),
+                        i64::from(entity.techno_pip_fill_level(
+                            object,
+                            rules,
+                            capture_prior.as_ref(),
+                            None,
+                            None
+                        )),
                         result["fill_count"].as_i64().unwrap(),
                     );
                     assert_eq!(
@@ -1707,6 +1713,10 @@ fn native_status_controls(fixture: &'static str, type_name: &str, category: Enti
                     assert_eq!(serde_json::json!(rgb), native_actor["house_rgb"]);
                 }
                 sim.entities_mut_for_test().insert(entity);
+                if let Some(manager) = capture_prior {
+                    sim.substrate_mut_for_test()
+                        .install_capture_manager_for_test(id, Some(manager));
+                }
                 sim.resubmit_entity_display_for_test(id);
                 if let Some(start) = actor["bomb_start_frame"].as_i64() {
                     // Drawing-consumer prior established by native Attach.

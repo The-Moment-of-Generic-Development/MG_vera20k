@@ -310,7 +310,7 @@ pub(crate) fn can_load(
     // sender's Size= within SizeLimit= it answers ROGER; otherwise the later
     // arms decide (`0x0043C4F8`). `tunnel` is `None` without Ares.
     if let Some(tunnel) = tunnel {
-        if let Some(manager) = unit.capture_manager.as_ref()
+        if let Some(manager) = sim.substrate.capture_manager(from)
             && (manager.has_any() || unit.seldom.mind_control.is_mind_controlled())
         {
             return CanLoad::Answer(RadioResponse::Negatory);
@@ -331,9 +331,9 @@ pub(crate) fn can_load(
             _ => false,
         };
         if class_refused
-            || unit
-                .capture_manager
-                .as_ref()
+            || sim
+                .substrate
+                .capture_manager(from)
                 .is_some_and(|manager| manager.has_any())
         {
             return CanLoad::Answer(RadioResponse::Negatory);
@@ -378,9 +378,9 @@ pub(crate) fn can_load(
     //building Ammo must be nonzero. Techno's constructor starts it at0,
     //and Building43FE98 explicitly excludes hospitals from auto-refill.
     if building_type.hospital && unit.category() == EntityCategory::Infantry {
-        let refused = unit
-            .capture_manager
-            .as_ref()
+        let refused = sim
+            .substrate
+            .capture_manager(from)
             .is_some_and(|manager| manager.has_any())
             || unit.seldom.mind_control.is_mind_controlled()
             || building.ammo().map_or(0, |ammo| ammo.current()) == 0;
@@ -1259,9 +1259,9 @@ pub(crate) fn unit_can_enter_radio(
         .is_some()
         || passenger.seldom.mind_control.is_mind_controlled()
         || passenger.parasite.eater().is_some()
-        || passenger
-            .capture_manager
-            .as_ref()
+        || sim
+            .substrate
+            .capture_manager(passenger.stable_id())
             .is_some_and(|manager| manager.has_any())
     {
         return RadioResponse::None;
@@ -3532,21 +3532,18 @@ mod tests {
             if input["parasite"].as_bool().unwrap_or(false) {
                 passenger.parasite.set_eater_for_test(Some(99));
             }
-            if input["controlling"].as_bool().unwrap_or(false)
-                || input["empty_controller"].as_bool().unwrap_or(false)
-            {
-                passenger.capture_manager =
-                    Some(Box::new(CaptureManagerState::with_victims_for_test(
+            let controlling = input["controlling"].as_bool().unwrap_or(false);
+            sim.substrate.entities.insert(passenger);
+            if controlling || input["empty_controller"].as_bool().unwrap_or(false) {
+                sim.substrate.install_capture_manager(
+                    2,
+                    Some(CaptureManagerState::with_victims_for_test(
                         1,
                         false,
-                        if input["controlling"].as_bool().unwrap_or(false) {
-                            &[99]
-                        } else {
-                            &[]
-                        },
-                    )));
+                        if controlling { &[99] } else { &[] },
+                    )),
+                );
             }
-            sim.substrate.entities.insert(passenger);
             if input["building"].as_bool().unwrap_or(false) {
                 sim.substrate.occupancy.add(
                     10,

@@ -616,7 +616,7 @@ fn declare_builtin(b: &mut ModuleCatalogBuilder) {
 fn builtin_probe(module: BuiltinModule) -> AttachedFn {
     match module {
         BuiltinModule::Miner => |e| e.miner.is_some(),
-        BuiltinModule::Capture => |e| e.capture_manager.is_some(),
+        BuiltinModule::Capture => |e| e.modules.contains(BuiltinModule::Capture.index()),
         BuiltinModule::Spawn => |e| e.spawn_manager.is_some(),
         BuiltinModule::Cloak => |e| e.cloak.is_some(),
         BuiltinModule::Slave => |e| e.slave_manager.is_some(),
@@ -670,8 +670,8 @@ pub fn table() -> &'static ModuleCatalog {
 /// behind anim now reports its bit from the module table's owner
 /// (`ObjectSubstrate::install_behind_anim`, E30), so this arm reads the bit
 /// instead of a field. The rows whose installer still does not name the bit are
-/// the remaining stamping-time gap in §2.5.5: capture, damage fires, animation,
-/// rocking (production never installs it) and building art. Recorded in Plan
+/// the remaining stamping-time gap in §2.5.5: damage fires, animation and
+/// building art. Recorded in Plan
 /// §2.5.4's residual list, not a property of this probe.
 pub(crate) fn sync_bits(entity: &GameEntity, catalog: &ModuleCatalog) -> ModuleBits {
     let mut bits = ModuleBits::empty();
@@ -793,7 +793,7 @@ fn type_declared(
 /// Coverage is partial by design of what exists today: this function walks the
 /// miner store (the only module store) and the bits. It does not close the
 /// row-without-bit direction for the modules whose rows are created after the
-/// stamp without recording it — capture, animation and building art — or for
+/// stamp without recording it — animation and building art — or for
 /// container fields such as `disguise`; those are the stamping-time gap Plan
 /// §2.5.4 records, not something this gate can see. Cloak, invulnerability,
 /// Ares superweapons, behind anims, the foot tube row, damage fires, rocking,
@@ -893,6 +893,18 @@ pub(crate) fn debug_check_module_rows(
         assert!(
             entity.modules.contains(bomb),
             "entity {id} carries a bomb row but no bomb module bit (§2.5.5: bit 0, row 1 is forbidden)"
+        );
+    }
+    let capture = BuiltinModule::Capture.index();
+    for id in module_rows.capture_manager.ids() {
+        let entity = entities.get(id).unwrap_or_else(|| {
+            panic!(
+                "capture manager row for entity {id} outlives its entity (§2.5.5: a row belongs to a live entity)"
+            )
+        });
+        assert!(
+            entity.modules.contains(capture),
+            "entity {id} carries a capture manager row but no capture module bit (§2.5.5: bit 0, row 1 is forbidden)"
         );
     }
     let recoil = BuiltinModule::VoxelRecoil.index();

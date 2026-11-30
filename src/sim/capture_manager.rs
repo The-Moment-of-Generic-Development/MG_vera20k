@@ -283,7 +283,7 @@ impl Simulation {
         let Some(controller) = self.substrate.entities.get(id) else {
             return Vec::new();
         };
-        let Some(manager) = controller.capture_manager.as_ref() else {
+        let Some(manager) = self.substrate.capture_manager(id) else {
             return Vec::new();
         };
         let Some(object) = self.object_type(controller.type_ref(), rules) else {
@@ -526,7 +526,7 @@ impl CaptureControllerFacts {
     /// (`0x006FCB3B`); a type whose weapon 0 is not MindControl but whose
     /// other weapon is would crash there, which no stock type authors.
     pub(crate) fn of(world: &Simulation, controller: &GameEntity, rules: &RuleSet) -> Option<Self> {
-        let manager = controller.capture_manager.as_ref()?;
+        let manager = world.substrate.capture_manager(controller.stable_id())?;
         #[cfg(feature = "phobos")]
         let (ignore_size, release_victim) = {
             let object = world.object_type(controller.type_ref(), rules)?;
@@ -681,7 +681,7 @@ impl Simulation {
     pub fn capture_effective_count(&self, controller_id: u64, rules: &RuleSet) -> Option<i32> {
         let controller = self.substrate.entities.get(controller_id)?;
         let object = self.object_type(controller.type_ref(), rules)?;
-        let manager = controller.capture_manager.as_ref()?;
+        let manager = self.substrate.capture_manager(controller_id)?;
         Some(if rules.mind_control_ignore_size_for(object) {
             manager.count()
         } else {
@@ -693,21 +693,13 @@ impl Simulation {
     #[cfg(not(feature = "phobos"))]
     pub fn capture_effective_count(&self, controller_id: u64, _rules: &RuleSet) -> Option<i32> {
         self.substrate
-            .entities
-            .get(controller_id)?
-            .capture_manager
-            .as_deref()
+            .capture_manager(controller_id)
             .map(CaptureManagerState::count)
     }
 
     /// `IsFull`/`CannotControlAnyMore` over the effective count.
     pub(crate) fn capture_manager_is_full(&self, controller_id: u64, rules: &RuleSet) -> bool {
-        let Some(manager) = self
-            .substrate
-            .entities
-            .get(controller_id)
-            .and_then(|controller| controller.capture_manager.as_ref())
-        else {
+        let Some(manager) = self.substrate.capture_manager(controller_id) else {
             return false;
         };
         let count = self
@@ -842,7 +834,7 @@ impl Simulation {
         };
         let (Some(controller_object), Some(manager)) = (
             self.object_type(controller.type_ref(), rules),
-            controller.capture_manager.as_ref(),
+            self.substrate.capture_manager(controller_id),
         ) else {
             return false;
         };
@@ -862,12 +854,7 @@ impl Simulation {
             return true;
         }
         loop {
-            let Some(manager) = self
-                .substrate
-                .entities
-                .get(controller_id)
-                .and_then(|controller| controller.capture_manager.as_ref())
-            else {
+            let Some(manager) = self.substrate.capture_manager(controller_id) else {
                 break;
             };
             let count = manager.count();
@@ -924,9 +911,7 @@ impl Simulation {
         {
             let released: Vec<u64> = self
                 .substrate
-                .entities
-                .get(controller_id)
-                .and_then(|controller| controller.capture_manager.as_ref())
+                .capture_manager(controller_id)
                 .filter(|manager| manager.max_control == 1)
                 .map(|manager| manager.victims().rev().collect())
                 .unwrap_or_default();
@@ -950,12 +935,7 @@ impl Simulation {
         // unchanged house, which CanCapture already excluded.
         self.announce_controlled_building(target_id, controller_owner, rules);
         self.change_owner_with_rules(target_id, controller_owner, rules, registry, frame_effects);
-        if let Some(manager) = self
-            .substrate
-            .entities
-            .get_mut(controller_id)
-            .and_then(|controller| controller.capture_manager.as_mut())
-        {
+        if let Some(manager) = self.substrate.capture_manager_mut(controller_id) {
             manager.nodes.push(ControlNode {
                 victim: target_id,
                 original_owner,
@@ -1164,10 +1144,10 @@ impl Simulation {
         frame_effects: &mut FrameEffects<'_>,
     ) {
         let initial = self.projectiles.current_detonation(detonation);
-        let Some(firer) = self.substrate.entities.get(initial.source_id) else {
+        if self.substrate.entities.get(initial.source_id).is_none() {
             return;
-        };
-        if firer.capture_manager.is_none() {
+        }
+        if self.substrate.capture_manager(initial.source_id).is_none() {
             return;
         }
         // 469249 casts to Object, not Techno. Terrain can raise the events
@@ -1423,12 +1403,7 @@ impl Simulation {
         registry: Option<&OverlayTypeRegistry>,
         frame_effects: &mut FrameEffects<'_>,
     ) -> bool {
-        let Some(manager) = self
-            .substrate
-            .entities
-            .get(controller_id)
-            .and_then(|controller| controller.capture_manager.as_ref())
-        else {
+        let Some(manager) = self.substrate.capture_manager(controller_id) else {
             return false;
         };
         let matches: Vec<(usize, InternedId)> = manager
@@ -1468,11 +1443,7 @@ impl Simulation {
             if let Some(victim) = self.substrate.entities.get_mut(victim_id) {
                 victim.seldom.mind_control.controller = None;
             }
-            if let Some(manager) = self
-                .substrate
-                .entities
-                .get_mut(controller_id)
-                .and_then(|controller| controller.capture_manager.as_mut())
+            if let Some(manager) = self.substrate.capture_manager_mut(controller_id)
                 && index < manager.nodes.len()
             {
                 manager.nodes.remove(index);
@@ -1492,9 +1463,7 @@ impl Simulation {
     ) {
         let victims: Vec<u64> = self
             .substrate
-            .entities
-            .get(controller_id)
-            .and_then(|controller| controller.capture_manager.as_ref())
+            .capture_manager(controller_id)
             .map(|manager| manager.victims().rev().collect())
             .unwrap_or_default();
         for victim in victims {
@@ -1693,9 +1662,7 @@ impl Simulation {
         // effective-count lookup keeps finite managers off the size scan.
         let Some(infinite) = self
             .substrate
-            .entities
-            .get(controller_id)
-            .and_then(|controller| controller.capture_manager.as_ref())
+            .capture_manager(controller_id)
             .map(|manager| manager.infinite)
         else {
             return;
@@ -1705,10 +1672,7 @@ impl Simulation {
         }
         // Phobos `GetControlledCount`: size-aware when IgnoreSize=false.
         let effective_count = self.capture_effective_count(controller_id, rules);
-        let Some(entity) = self.substrate.entities.get_mut(controller_id) else {
-            return;
-        };
-        let Some(manager) = entity.capture_manager.as_mut() else {
+        let Some(manager) = self.substrate.capture_manager_mut(controller_id) else {
             return;
         };
         // `0x00471A64..0x00471A6C`: this precedes the overload-check
@@ -1746,7 +1710,14 @@ impl Simulation {
         // receiver. Non-damaging rows leave the earlier decrement intact.
         manager.overload_pip_countdown = 10;
         let sound_played = manager.overload_sound_played;
-        let position = entity.position;
+        let Some(position) = self
+            .substrate
+            .entities
+            .get(controller_id)
+            .map(|entity| entity.position)
+        else {
+            return;
+        };
         let location = crate::sim::movement::ground_pose::position_world_coord(&position);
         // 0x00471B04: `ReceiveDamage(&damage, 0, C4Warhead, NULL, 0, 0, NULL)`.
         let warhead = self.interner.intern(&rules.bridge_warheads.c4_name);
@@ -1768,12 +1739,7 @@ impl Simulation {
                 self.sound_events
                     .emit(SimSoundEvent::voc_at(rules.sound_name(sound), &position));
             }
-            if let Some(manager) = self
-                .substrate
-                .entities
-                .get_mut(controller_id)
-                .and_then(|controller| controller.capture_manager.as_mut())
-            {
+            if let Some(manager) = self.substrate.capture_manager_mut(controller_id) {
                 manager.overload_sound_played = true;
             }
         }

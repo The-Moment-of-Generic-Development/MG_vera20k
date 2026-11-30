@@ -728,16 +728,7 @@ fn a_prime_acquires_a_placed_pillbox_before_construction_commences() {
             .controller(),
         Some(prime)
     );
-    assert_eq!(
-        sim.entities()
-            .get(prime)
-            .unwrap()
-            .capture_manager
-            .as_ref()
-            .unwrap()
-            .count(),
-        1
-    );
+    assert_eq!(sim.substrate.capture_manager(prime).unwrap().count(), 1);
     assert_eq!(sim.entities().get(prime).unwrap().owner(), yuri);
 }
 

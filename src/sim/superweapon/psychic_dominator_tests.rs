@@ -944,14 +944,7 @@ fn retail_dominator_takes_a_captive_from_its_controller() {
         .seldom
         .mind_control;
     assert!(link.is_mind_controlled() && link.controller().is_none());
-    let manager = sim
-        .substrate
-        .entities
-        .get(yuri)
-        .unwrap()
-        .capture_manager
-        .as_ref()
-        .unwrap();
+    let manager = sim.substrate.capture_manager(yuri).unwrap();
     assert_eq!(manager.victims().count(), 0);
     assert!(!attached_anim(&sim, tank, "MINDANIM"));
     assert!(attached_anim(&sim, tank, "MINDANIMR"));

@@ -149,9 +149,9 @@ impl MindScene {
             (
                 actor.health.current(),
                 self.words(),
-                actor
-                    .capture_manager
-                    .as_ref()
+                self.sim
+                    .substrate()
+                    .capture_manager(self.mind)
                     .map(|manager| manager.victims().count()),
             )
         });
@@ -206,11 +206,8 @@ impl MindScene {
 
     pub fn victims(&self) -> Vec<u64> {
         self.sim
-            .entities()
-            .get(self.mind)
-            .unwrap()
-            .capture_manager
-            .as_ref()
+            .substrate()
+            .capture_manager(self.mind)
             .unwrap()
             .victims()
             .collect()

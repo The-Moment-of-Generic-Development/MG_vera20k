@@ -1508,37 +1508,59 @@ fn gsi_04_07_damage_full_capture_manager_blocks_retaliation() {
             controlled.lifecycle.set_cell_marked_for_test(true);
             entities.insert(controlled);
         }
-        // The stock tower's link limit (`[MultipleMindControlTower] Damage=3`).
-        victim.capture_manager = Some(Box::new(
-            crate::sim::capture_manager::CaptureManagerState::with_victims_for_test(
-                3, false, &links,
-            ),
-        ));
         entities.insert(victim);
 
+        // The stock tower's link limit (`[MultipleMindControlTower] Damage=3`).
+        // The row lives in the temporary commit world, so it is installed there.
         let event = EntityDamageEvent::area(2, 1, 0, 1, Some(source_owner), hit_wh);
-        commit_hits(
+        let mut houses = crate::sim::houses::Houses::default();
+        let mut occupancy = OccupancyGrid::new();
+        let mut main_rng = SimRng::new(5);
+        let mut scenario_rng = SimRng::new(7);
+        let mut handled_deaths = Vec::new();
+        let mut hooks = None;
+        let mut sound_sink = None;
+        let _ = commit_damage_events(
             &[event],
             &mut entities,
+            &mut occupancy,
             &rules,
             &mut interner,
-            &mut crate::sim::houses::Houses::default(),
-            0,
+            &mut houses,
+            &HouseAllianceMap::new(),
+            &mut main_rng,
+            &mut scenario_rng,
+            &mut handled_deaths,
             None,
+            None,
+            None,
+            0,
+            &mut hooks,
+            &mut sound_sink,
+            &[crate::sim::combat::FixtureInstall::Capture(
+                2,
+                crate::sim::capture_manager::CaptureManagerState::with_victims_for_test(
+                    3, false, &links,
+                ),
+            )],
         );
 
         let victim = entities.get(2).expect("tower survives");
+        // The manager row left with the temporary world; its links survive on
+        // the victims' own mind-control records, which is where a release
+        // would clear them.
+        let mut links: Vec<u64> = entities
+            .values()
+            .filter(|entity| entity.seldom.mind_control.controller() == Some(2))
+            .map(|entity| entity.stable_id())
+            .collect();
+        links.sort_unstable();
         Outcome {
             health: victim.health.current(),
             mission: victim.mission.current(),
             suspended: victim.mission.suspended(),
             target: victim.attack_target.target(),
-            links: victim
-                .capture_manager
-                .as_ref()
-                .expect("manager retained")
-                .victims()
-                .collect(),
+            links,
         }
     }
 

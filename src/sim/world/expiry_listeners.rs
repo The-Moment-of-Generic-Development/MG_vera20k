@@ -19,6 +19,7 @@ use super::Simulation;
 use super::substrate::ObjectKind;
 use crate::sim::anim_class::{AnimStore, AnimTouchReader};
 use crate::sim::entity_store::{EntityStore, TouchReader};
+use crate::sim::module_rows::ModuleRows;
 use crate::sim::particles::{ParticleSystemStore, ParticleTouchReader};
 use crate::sim::projectile::ProjectileStore;
 use crate::sim::terrain_object::TerrainObjectStore;
@@ -32,6 +33,8 @@ const PARALLEL_FROM: usize = 256;
 /// The stores whose objects listen to pointer expiry.
 pub(crate) struct ListenerStores<'a> {
     pub(crate) entities: &'a mut EntityStore,
+    /// The module table's rows: the listener fields a forward reaches.
+    pub(crate) module_rows: &'a ModuleRows,
     pub(crate) anims: &'a mut AnimStore,
     pub(crate) particle_systems: &'a mut ParticleSystemStore,
     pub(crate) projectiles: &'a mut ProjectileStore,
@@ -102,13 +105,14 @@ impl ExpiryListeners {
     ) -> Vec<(u64, ObjectKind)> {
         let ListenerStores {
             entities,
+            module_rows,
             anims,
             particle_systems,
             projectiles,
             waves,
             terrain,
         } = stores;
-        self.refresh_entities(entities);
+        self.refresh_entities(entities, module_rows);
         let entities = &*entities;
         // The other listeners hold only a few ids: reading them costs
         // less than handing them to the worker pool.
@@ -181,7 +185,14 @@ impl ExpiryListeners {
         let names = |names: &[Option<u64>]| names.contains(&Some(expired));
         let mut reached: Vec<(u64, ObjectKind)> = stores
             .entities
-            .par_select(|id, entity| Simulation::entity_expiry_listener_acts(entity, id, expired))
+            .par_select(|id, entity| {
+                Simulation::entity_expiry_listener_acts(
+                    entity,
+                    stores.module_rows.capture_manager(id),
+                    id,
+                    expired,
+                )
+            })
             .into_iter()
             .map(|id| (id, ObjectKind::Entity))
             .collect();
@@ -225,16 +236,18 @@ impl ExpiryListeners {
         reached
     }
 
-    fn refresh_entities(&mut self, entities: &mut EntityStore) {
+    fn refresh_entities(&mut self, entities: &mut EntityStore, module_rows: &ModuleRows) {
         let ids = self.entities.rereads(
             entities.take_touched(TouchReader::ExpiryListeners),
             entities.len(),
             || entities.keys_sorted(),
         );
         self.entities.reread_pooled(ids, |id, names| {
-            entities
-                .get(id)
-                .map(|entity| Simulation::entity_expiry_holds(entity, |name| names.push(name)))
+            entities.get(id).map(|entity| {
+                Simulation::entity_expiry_holds(entity, module_rows.capture_manager(id), |name| {
+                    names.push(name)
+                })
+            })
         });
     }
 
@@ -418,12 +431,14 @@ mod tests {
         projectiles: ProjectileStore,
         waves: WaveStore,
         terrain: TerrainObjectStore,
+        module_rows: ModuleRows,
     }
 
     impl Stores {
         fn listeners(&mut self) -> ListenerStores<'_> {
             ListenerStores {
                 entities: &mut self.entities,
+                module_rows: &self.module_rows,
                 anims: &mut self.anims,
                 particle_systems: &mut self.particle_systems,
                 projectiles: &mut self.projectiles,
@@ -487,11 +502,6 @@ mod tests {
         let mut entities = EntityStore::new();
         entities.insert(attacker(1, 3));
         let mut controller = GameEntity::test_default(2, "YURI", "Russians", 12, 12);
-        controller.capture_manager = Some(Box::new(CaptureManagerState::with_victims_for_test(
-            3,
-            false,
-            &[3],
-        )));
         entities.insert(controller);
         entities.insert(GameEntity::test_default(3, "HTNK", "Russians", 14, 14));
         let mut docked = attacker(4, 3);
@@ -504,6 +514,11 @@ mod tests {
             entities,
             ..Stores::default()
         };
+        crate::sim::module_rows::install_capture_manager_row(
+            &mut stores.module_rows,
+            stores.entities.get_mut(2).unwrap(),
+            Some(CaptureManagerState::with_victims_for_test(3, false, &[3])),
+        );
         let mut index = ExpiryListeners::default();
 
         // Itself, the entities naming it once or twice (one through its
@@ -528,9 +543,13 @@ mod tests {
         assert_eq!(reach(&mut index, &mut stores, 3), [2, 3, 5, 6]);
         // A walk over every entity makes it re-read them all.
         for entity in stores.entities.values_mut() {
-            entity.capture_manager = None;
             entity.parasite.set_eater_for_test(None);
         }
+        crate::sim::module_rows::install_capture_manager_row(
+            &mut stores.module_rows,
+            stores.entities.get_mut(2).unwrap(),
+            None,
+        );
         assert_eq!(reach(&mut index, &mut stores, 3), [3, 5]);
         assert_eq!(reach(&mut index, &mut stores, 4), [1]);
     }

@@ -227,6 +227,7 @@ impl Simulation {
             || unit.techno_pip_fill_level(
                 object,
                 rules,
+                self.substrate.capture_manager(id),
                 self.capture_effective_count(id, rules),
                 Some(self.substrate.storage_bales(id)),
             ) <= 0

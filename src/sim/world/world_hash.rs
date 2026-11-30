@@ -1283,6 +1283,12 @@ impl Simulation {
             .iter()
             .map(|&(entity, _)| self.substrate.bomb(entity.stable_id()))
             .collect();
+        // The mind-control manager rows (Techno+2BC); absent folds nothing.
+        let capture_managers: Vec<Option<crate::sim::capture_manager::CaptureManagerState>> =
+            entities
+                .iter()
+                .map(|&(entity, _)| self.substrate.capture_manager(entity.stable_id()).cloned())
+                .collect();
         let rows: Vec<(
             &GameEntity,
             u32,
@@ -1294,6 +1300,7 @@ impl Simulation {
             Option<crate::sim::rocking::RockingState>,
             Option<crate::sim::superweapon::invulnerability::InvulnerabilityState>,
             Option<&crate::sim::bomb::Bomb>,
+            Option<crate::sim::capture_manager::CaptureManagerState>,
         )> = entities
             .into_iter()
             .zip(miner_rows)
@@ -1304,37 +1311,32 @@ impl Simulation {
             .zip(rockings)
             .zip(invulnerabilities)
             .zip(bombs)
-            .map(
-                |(
-                    (
-                        (
-                            (
-                                (
-                                    ((((entity, owed), miner), behind_anim), ares_super),
-                                    damage_fires,
-                                ),
-                                tube,
-                            ),
-                            rocking,
-                        ),
-                        invulnerability,
-                    ),
+            .zip(capture_managers)
+            .map(|zipped| {
+                let (zipped, capture_manager) = zipped;
+                let (zipped, bomb) = zipped;
+                let (zipped, invulnerability) = zipped;
+                let (zipped, rocking) = zipped;
+                let (zipped, tube) = zipped;
+                let (zipped, damage_fires) = zipped;
+                let (zipped, ares_super) = zipped;
+                let (zipped, behind_anim) = zipped;
+                let (zipped, miner) = zipped;
+                let (entity, owed) = zipped;
+                (
+                    entity,
+                    owed,
+                    miner,
+                    behind_anim,
+                    ares_super,
+                    damage_fires,
+                    tube,
+                    rocking,
+                    invulnerability,
                     bomb,
-                )| {
-                    (
-                        entity,
-                        owed,
-                        miner,
-                        behind_anim,
-                        ares_super,
-                        damage_fires,
-                        tube,
-                        rocking,
-                        invulnerability,
-                        bomb,
-                    )
-                },
-            )
+                    capture_manager,
+                )
+            })
             .collect();
         digests(
             &rows,
@@ -1350,6 +1352,7 @@ impl Simulation {
                 rocking,
                 invulnerability,
                 bomb,
+                ref capture_manager,
             ),
              hasher| {
                 hash_entity_owed(
@@ -1364,6 +1367,7 @@ impl Simulation {
                     rocking,
                     invulnerability,
                     bomb,
+                    capture_manager.as_ref(),
                     hasher,
                 );
                 if network {

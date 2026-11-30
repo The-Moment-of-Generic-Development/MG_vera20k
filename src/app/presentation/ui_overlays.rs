@@ -153,7 +153,7 @@ impl HudFacts {
             // pip rows gets an empty list, which allocates nothing.
             scale_pips: scale_pip_rows(sim, entity, rules),
             controller: entity.seldom.mind_control.controller(),
-            capture_links: if entity.capture_manager.is_some() {
+            capture_links: if sim.substrate().capture_manager(id).is_some() {
                 sim.capture_link_coordinates(id, rules)
             } else {
                 Vec::new()
@@ -2804,7 +2804,13 @@ fn scale_pip_rows(
             return pips;
         }
         let filled = entity
-            .techno_pip_fill_level(object, rules, None, None)
+            .techno_pip_fill_level(
+                object,
+                rules,
+                sim.substrate().capture_manager(entity.stable_id()),
+                None,
+                None,
+            )
             .clamp(0, object.pip_max(rules).max(0))
             .min(PIP_ROW_LIMIT as i32);
         //70A3B7 resets this arm three pixels above the ordinary Y anchor,
@@ -2817,11 +2823,11 @@ fn scale_pip_rows(
         //the manager's retained admission capacity.
         let maximum = object.pip_max(rules);
         let slots = usize::try_from(maximum).unwrap_or(0).min(PIP_ROW_LIMIT);
-        let manager = entity.capture_manager.as_ref();
+        let manager = sim.substrate().capture_manager(entity.stable_id());
         // Phobos `GetControlledCount` may sum `MindControlSize=` instead of
         // the node count; the fill and overload read that effective count.
         let effective = sim.capture_effective_count(entity.stable_id(), rules);
-        let count = entity.techno_pip_fill_level(object, rules, effective, None);
+        let count = entity.techno_pip_fill_level(object, rules, manager, effective, None);
         //Canonical708C30 owns count/max rounding, including signed numeric
         //boundaries. Draw70A0B5 uses frame1 below fill, frame0 afterward.
         pips.extend(

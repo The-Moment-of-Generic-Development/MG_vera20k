@@ -447,3 +447,46 @@ fn a_bomb_row_carries_its_bit_and_leaves_with_its_entity() {
     sim.substrate.forget_module_rows(14);
     assert!(sim.substrate.bomb(14).is_none());
 }
+/// §2.5.5 + E39: the capture installer names the `Capture` bit with the row
+/// it inserts, so the gate accepts the pair; the row leaves with its entity.
+#[test]
+fn a_capture_row_carries_its_bit_and_leaves_with_its_entity() {
+    let mut sim = crate::sim::world::Simulation::new();
+    sim.substrate
+        .entities
+        .insert(GameEntity::test_default(15, "MIND", "Americans", 20, 10));
+    let index = BuiltinModule::Capture.index();
+    // A Techno no Yuri visited carries neither row nor bit.
+    assert!(sim.substrate.capture_manager(15).is_none());
+    assert!(
+        !sim.substrate
+            .entities
+            .get(15)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    sim.substrate.install_capture_manager(
+        15,
+        Some(CaptureManagerState::with_victims_for_test(3, false, &[20])),
+    );
+    assert_eq!(sim.substrate.capture_manager(15).unwrap().count(), 1);
+    assert!(
+        sim.substrate
+            .entities
+            .get(15)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    crate::sim::external_modules::debug_check_module_rows(
+        &sim.substrate.entities,
+        &crate::sim::miner::MinerStore::default(),
+        &sim.substrate.module_rows,
+        crate::sim::external_modules::table(),
+    );
+    // A row cannot outlive its entity.
+    sim.substrate.entities.remove(15);
+    sim.substrate.forget_module_rows(15);
+    assert!(sim.substrate.capture_manager(15).is_none());
+}

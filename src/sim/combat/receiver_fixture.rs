@@ -540,6 +540,17 @@ pub(crate) fn tick_combat_with_fog_and_main_rng(
     )
 }
 
+/// A module row a fixture hands the temporary world before the phase runs.
+/// The world drops its tables afterwards, so state the production code must
+/// see (a curtain, a capture manager) travels in here instead of on the entity.
+pub(crate) enum FixtureInstall {
+    Curtain(
+        u64,
+        crate::sim::superweapon::invulnerability::InvulnerabilityState,
+    ),
+    Capture(u64, crate::sim::capture_manager::CaptureManagerState),
+}
+
 pub(crate) fn commit_damage_events(
     damage_events: &[EntityDamageEvent],
     entities: &mut EntityStore,
@@ -557,10 +568,7 @@ pub(crate) fn commit_damage_events(
     current_tick: u64,
     inline_hooks: &mut Option<&mut FixtureTrace>,
     sound_sink: &mut Option<&mut Vec<SimSoundEvent>>,
-    curtains: &[(
-        u64,
-        crate::sim::superweapon::invulnerability::InvulnerabilityState,
-    )],
+    installs: &[FixtureInstall],
 ) -> (DeathEffects, Vec<UnderAttackEvent>) {
     let handles = Some(crate::sim::type_handle_table::ResolvedRuleHandles::resolve(
         rules, interner,
@@ -583,8 +591,17 @@ pub(crate) fn commit_damage_events(
             *world.house_alliances_mut_for_test() = alliances.clone();
             world.receiver_fixture.as_mut().unwrap().current_tick = current_tick;
             world.session.set_binary_frame_for_test(current_tick as u32);
-            for &(id, state) in curtains {
-                world.substrate.install_invulnerability(id, state);
+            for install in installs {
+                match install {
+                    FixtureInstall::Curtain(id, state) => {
+                        world.substrate.install_invulnerability(*id, *state);
+                    }
+                    FixtureInstall::Capture(id, manager) => {
+                        world
+                            .substrate
+                            .install_capture_manager(*id, Some(manager.clone()));
+                    }
+                }
             }
             let mut pings = Vec::new();
             let effects = world_receiver::commit_entities(

@@ -325,6 +325,15 @@ impl EntityStore {
         self.looks.note(stable_id, self.slot_of.len());
     }
 
+    /// Note a write to one of `stable_id`'s module-table rows: a product that
+    /// derives from rows (the pointer-expiry listener index) re-reads it, as
+    /// for a mutable hand-out of the entity itself.
+    pub(crate) fn note_row_touch(&mut self, stable_id: u64) {
+        if self.slot(stable_id).is_some() {
+            self.touched.note_row(stable_id, self.slot_of.len());
+        }
+    }
+
     /// Mark `stable_id` asleep until frame `wake_at` (above 0): the pass may
     /// count its visits before that frame as owed. Any mutable hand-out wakes
     /// it first.

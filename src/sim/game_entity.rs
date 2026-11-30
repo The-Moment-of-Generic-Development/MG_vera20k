@@ -210,9 +210,6 @@ pub struct GameEntity {
     /// Instance stealth grant; sim::cloak_disguise owns its mutations.
     #[serde(default)]
     pub(crate) stealth_ability: StealthAbility,
-    /// Controller-owned reversible mind-control manager (`TechnoClass+0x2BC`), owned by; native notes: docs/zh-CN/game-entity-native-notes.md §capture_manager
-    #[serde(default)]
-    pub capture_manager: Option<Box<crate::sim::capture_manager::CaptureManagerState>>,
     /// Spawn-manager pool carried by a `Spawns=` parent (V3 Launcher, Dreadnought, Boomer; native notes: docs/zh-CN/game-entity-native-notes.md §spawn_manager
     #[serde(default)]
     pub spawn_manager: Option<Box<crate::sim::spawn_manager::SpawnManagerState>>,
@@ -1853,7 +1850,6 @@ impl GameEntity {
             slave_manager: None,
             cloak: None,
             stealth_ability: StealthAbility::default(),
-            capture_manager: None,
             spawn_manager: None,
             fall: ObjectFallState::default(),
             airstrike_tint: Default::default(),

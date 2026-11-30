@@ -156,11 +156,9 @@ fn ordinary_overload_pip_uses_ten_manager_visits_and_queries_preserve_rng() {
         );
         let manager_before = scene
             .simulation()
-            .entities()
-            .get(scene.mind())
-            .unwrap()
-            .capture_manager
-            .clone();
+            .substrate()
+            .capture_manager(scene.mind())
+            .cloned();
         for _ in 0..4 {
             assert_eq!(pip_frames(&scene, None), [1, 1, 1, expected]);
             assert_eq!(pip_frames(&scene, Some(scene.mind())), [1, 1, 1, expected]);
@@ -174,13 +172,8 @@ fn ordinary_overload_pip_uses_ten_manager_visits_and_queries_preserve_rng() {
             )
         );
         assert_eq!(
-            manager_before,
-            scene
-                .simulation()
-                .entities()
-                .get(scene.mind())
-                .unwrap()
-                .capture_manager
+            manager_before.as_ref(),
+            scene.simulation().substrate().capture_manager(scene.mind())
         );
         if visits_since_pulse < 10 {
             scene.step();
@@ -556,7 +549,11 @@ fn internal_snapshot_continues_real_overload_links_rocking_and_next_pulse() {
         assert_eq!(pip_frames(&scene, None), pip_frames(&restored, None));
         assert_eq!(scene.words(), restored.words());
         assert_eq!(
-            live.capture_manager, replay.capture_manager,
+            scene.simulation().substrate().capture_manager(scene.mind()),
+            restored
+                .simulation()
+                .substrate()
+                .capture_manager(restored.mind()),
             "owned countdown/voice/node state continues"
         );
         assert_eq!(spark_ids(&scene), spark_ids(&restored));

@@ -72,6 +72,7 @@ impl Simulation {
                         self.substrate.voxel_recoil_moves(id),
                         self.substrate.active_tube(id).is_some(),
                         self.substrate.bomb(id).is_some(),
+                        self.substrate.capture_manager(id).is_some(),
                         self.substrate.rocking(id),
                         self.substrate.invulnerability(id),
                     )
@@ -116,6 +117,7 @@ impl Simulation {
                 self.substrate.voxel_recoil_moves(id),
                 self.substrate.active_tube(id).is_some(),
                 self.substrate.bomb(id).is_some(),
+                self.substrate.capture_manager(id).is_some(),
                 self.substrate.rocking(id),
                 self.substrate.invulnerability(id),
             ),
@@ -143,6 +145,7 @@ pub(crate) fn rests(
     recoil_moves: bool,
     in_tube: bool,
     bomb: bool,
+    captured: bool,
     rocking: Option<&crate::sim::rocking::RockingState>,
     curtain: Option<&crate::sim::superweapon::invulnerability::InvulnerabilityState>,
 ) -> bool {
@@ -195,7 +198,7 @@ pub(crate) fn rests(
         // The bomb, the managers and the cloak steps.
         && !bomb
         && entity.slave_manager.is_none()
-        && entity.capture_manager.is_none()
+        && !captured
         && entity.spawn_manager.is_none()
         && entity.cloak.is_none()
         && !super::techno_ai_cloak::cloak_producer_ticks(entity, object, ares)

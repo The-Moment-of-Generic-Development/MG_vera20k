@@ -207,7 +207,7 @@ use effects::tiberium_reduction_amount;
 use receiver_call::infantry_prone_raw_damage;
 #[cfg(test)]
 pub(crate) use receiver_fixture::{
-    BaseDefenseResponseTraceEntry, FixtureTrace, commit_area_damage_receivers,
+    BaseDefenseResponseTraceEntry, FixtureInstall, FixtureTrace, commit_area_damage_receivers,
     commit_damage_events, emit_projectile_detonations, handle_entity_deaths, resolve_attacker_fire,
     tick_combat, tick_combat_with_fog, tick_combat_with_fog_and_main_rng,
 };

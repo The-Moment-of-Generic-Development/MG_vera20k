@@ -221,10 +221,7 @@ struct ReceiverCommit {
     scenario_rng: SimRng,
     handled_deaths: Vec<u64>,
     sounds: Option<Vec<crate::sim::world::SimSoundEvent>>,
-    curtains: Vec<(
-        u64,
-        crate::sim::superweapon::invulnerability::InvulnerabilityState,
-    )>,
+    installs: Vec<crate::sim::combat::FixtureInstall>,
 }
 
 impl ReceiverCommit {
@@ -236,7 +233,7 @@ impl ReceiverCommit {
             scenario_rng: SimRng::new(2),
             handled_deaths: Vec::new(),
             sounds: None,
-            curtains: Vec::new(),
+            installs: Vec::new(),
         }
     }
 
@@ -269,7 +266,7 @@ impl ReceiverCommit {
             0,
             &mut None,
             &mut self.sounds.as_mut(),
-            &self.curtains,
+            &self.installs,
         )
     }
 }
@@ -1149,7 +1146,7 @@ fn gsi_04_07_damage_near_center_iron_curtain_isolates_non_invulnerable_records()
             .collect::<Vec<_>>();
 
         let (effects, pings) = ReceiverCommit {
-            curtains: vec![(
+            installs: vec![crate::sim::combat::FixtureInstall::Curtain(
                 2,
                 InvulnerabilityState::new(crate::sim::timer::CdTimer::started(0, 100), kind),
             )],

@@ -100,7 +100,8 @@ fn hash_mission_leaf(leaf: &crate::sim::mission::MissionLeafState, hasher: &mut 
 /// behind-anim row (E30), `ares_super` for the attached-super row (E31),
 /// `damage_fires` for the damage-fire row (E34), `tube` for the foot tube row
 /// (E35), `rocking` for the body-rocking row (E36), `invulnerability` for the
-/// curtain row (E37) and `bomb` for the carried bomb (E38).
+/// curtain row (E37), `bomb` for the carried bomb (E38) and `capture_manager`
+/// for the mind-control manager row (E39).
 pub(super) fn hash_entity_owed(
     entity: &GameEntity,
     frame: u32,
@@ -113,6 +114,7 @@ pub(super) fn hash_entity_owed(
     rocking: Option<crate::sim::rocking::RockingState>,
     invulnerability: Option<crate::sim::superweapon::invulnerability::InvulnerabilityState>,
     bomb: Option<&crate::sim::bomb::Bomb>,
+    capture_manager: Option<&crate::sim::capture_manager::CaptureManagerState>,
     hasher: &mut StateHasher,
 ) {
     entity.stable_id().hash(hasher);
@@ -1004,10 +1006,7 @@ pub(super) fn hash_entity_owed(
     // CaptureManager capacity and MCNode order gate future fire/mission
     // decisions. As with SpawnManager, absent managers add no bytes so
     // worlds without a mind-control controller keep legacy hashes.
-    if let Some(ref manager) = entity.capture_manager {
-        3u8.hash(hasher);
-        manager.hash(hasher);
-    }
+    crate::sim::module_rows::hash_capture_manager(capture_manager, hasher);
     if entity.seldom.mind_control != crate::sim::capture_manager::MindControlLink::default() {
         // The victim's MindControlledBy (+2C0) and ring (+2C8).
         0x2c0_u32.hash(hasher);

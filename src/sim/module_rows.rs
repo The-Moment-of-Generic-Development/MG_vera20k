@@ -7,8 +7,8 @@
 //! owners instead of touching `GameEntity::note_module` themselves.
 //!
 //! `behind_anim`, `ares_super`, `voxel_recoil`, `damage_fires`,
-//! `low_bridge_tube`, `rocking` and `invulnerability` are the builtin payloads
-//! moved here so far.
+//! `low_bridge_tube`, `rocking`, `invulnerability`, `bomb` and
+//! `capture_manager` are the builtin payloads moved here so far.
 //! The rest still live as `GameEntity` fields until their own move; a module
 //! keeps a field and a row at the same time only while that move is in progress.
 
@@ -18,6 +18,7 @@ use crate::rules::object_type::ObjectType;
 use crate::rules::recoil::{RecoilConfig, RecoilControl};
 use crate::sim::anim_class::{AnimId, DamageFires};
 use crate::sim::bomb::Bomb;
+use crate::sim::capture_manager::CaptureManagerState;
 use crate::sim::entity_layout::BuiltinModule;
 use crate::sim::module_pool::ModulePool;
 use crate::sim::movement::tube_movement::LowBridgeTubeMovementState;
@@ -78,6 +79,21 @@ pub(crate) struct ModuleRows {
     /// docs/zh-CN/game-entity-native-notes.md §bomb
     #[serde(default)]
     pub(crate) bomb: ModulePool<Bomb>,
+    /// The mind-control manager a controller owns (`TechnoClass+0x2BC`),
+    /// installed by `TechnoClass::Init_Managers`' manager descriptors from the
+    /// weapon's mind-control warhead. It holds the control links, the captive
+    /// slots and the Mastermind overload timers, and stays with the entity once
+    /// installed. Native notes: docs/zh-CN/game-entity-native-notes.md
+    #[serde(default)]
+    pub(crate) capture_manager: ModulePool<CaptureManagerState>,
+}
+
+impl ModuleRows {
+    /// The capture manager row, for readers that hold the table alone (the
+    /// pointer-expiry listener index).
+    pub(crate) fn capture_manager(&self, id: u64) -> Option<&CaptureManagerState> {
+        self.capture_manager.get(id)
+    }
 }
 
 impl ObjectSubstrate {
@@ -491,6 +507,65 @@ impl ObjectSubstrate {
         }
     }
 
+    /// The mind-control manager `id` owns, if any: its control links, captives
+    /// and overload timers.
+    pub fn capture_manager(&self, id: u64) -> Option<&CaptureManagerState> {
+        self.module_rows.capture_manager.get(id)
+    }
+
+    /// The mind-control manager `id` owns, mutably: a released captive, a new
+    /// link and the overload counts all rewrite the same row.
+    pub(crate) fn capture_manager_mut(&mut self, id: u64) -> Option<&mut CaptureManagerState> {
+        let ObjectSubstrate {
+            entities,
+            module_rows,
+            ..
+        } = self;
+        module_rows.capture_manager.get(id)?;
+        // The pointer-expiry listener index derives each listener's victim
+        // list from this row, so a row write must ask it to re-read `id`.
+        entities.note_row_touch(id);
+        module_rows.capture_manager.get_mut(id)
+    }
+
+    /// Install or clear the mind-control manager and its module bit (§2.5.5).
+    ///
+    /// `TechnoClass::Init_Managers` runs inside the construction stamp, so the
+    /// row and the bit are written together there; a manager the type never
+    /// builds leaves both absent.
+    pub(crate) fn install_capture_manager(
+        &mut self,
+        id: u64,
+        manager: Option<CaptureManagerState>,
+    ) {
+        let ObjectSubstrate {
+            entities,
+            module_rows,
+            ..
+        } = self;
+        let Some(entity) = entities.get_mut(id) else {
+            return;
+        };
+        install_capture_manager_row(module_rows, entity, manager);
+    }
+
+    /// Client tests install a manager through the substrate: the row stays a
+    /// simulation row, and the app crate sees only this door.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn install_capture_manager_for_test(
+        &mut self,
+        id: u64,
+        manager: Option<CaptureManagerState>,
+    ) {
+        self.install_capture_manager(id, manager);
+    }
+
+    fn note_capture_manager_row(&mut self, id: u64, installed: bool) {
+        if let Some(entity) = self.entities.get_mut(id) {
+            entity.note_module(BuiltinModule::Capture, installed);
+        }
+    }
+
     fn note_rocking_row(&mut self, id: u64, installed: bool) {
         if let Some(entity) = self.entities.get_mut(id) {
             entity.note_module(BuiltinModule::Rocking, installed);
@@ -545,6 +620,7 @@ impl ObjectSubstrate {
         self.module_rows.rocking.remove(id);
         self.module_rows.invulnerability.remove(id);
         self.module_rows.bomb.remove(id);
+        self.module_rows.capture_manager.remove(id);
     }
 
     /// Re-name the bits of every row that moved to the module table.
@@ -562,6 +638,7 @@ impl ObjectSubstrate {
         let rockings: Vec<u64> = self.module_rows.rocking.ids().collect();
         let invulnerabilities: Vec<u64> = self.module_rows.invulnerability.ids().collect();
         let bombs: Vec<u64> = self.module_rows.bomb.ids().collect();
+        let capture_managers: Vec<u64> = self.module_rows.capture_manager.ids().collect();
         for id in behind_anims {
             self.note_behind_anim_row(id, true);
         }
@@ -589,6 +666,9 @@ impl ObjectSubstrate {
         }
         for id in bombs {
             self.note_bomb_row(id, true);
+        }
+        for id in capture_managers {
+            self.note_capture_manager_row(id, true);
         }
     }
 }
@@ -840,6 +920,37 @@ pub(crate) fn hash_bomb(bomb: Option<&Bomb>, hasher: &mut impl std::hash::Hasher
     if let Some(bomb) = bomb {
         0x38_u32.hash(hasher);
         bomb.hash(hasher);
+    }
+}
+
+/// The one place a mind-control manager row and its bit are installed
+/// together: `Init_Managers` runs while the entity is still under construction,
+/// so the row lands beside the bit the constructor stamp records.
+pub(crate) fn install_capture_manager_row(
+    rows: &mut ModuleRows,
+    entity: &mut crate::sim::game_entity::GameEntity,
+    manager: Option<CaptureManagerState>,
+) {
+    let id = entity.stable_id();
+    entity.note_module(BuiltinModule::Capture, manager.is_some());
+    match manager {
+        Some(manager) => rows.capture_manager.insert(id, manager),
+        None => {
+            rows.capture_manager.remove(id);
+        }
+    }
+}
+
+/// Hash the mind-control manager row exactly where the entity's `Option` field
+/// was hashed (`3u8`, then the manager), so moving the row keeps the state
+/// digest byte for byte; a controller with no manager folds nothing.
+pub(crate) fn hash_capture_manager(
+    manager: Option<&CaptureManagerState>,
+    hasher: &mut impl std::hash::Hasher,
+) {
+    if let Some(manager) = manager {
+        3u8.hash(hasher);
+        manager.hash(hasher);
     }
 }
 

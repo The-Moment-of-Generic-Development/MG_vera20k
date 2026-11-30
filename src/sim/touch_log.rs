@@ -123,6 +123,15 @@ impl<const N: usize> TouchLogs<N> {
         }
     }
 
+    /// Note a write the store did not hand out as an entity: one of its
+    /// module-table rows changed, and a product reading rows re-derives from
+    /// it. The test hand-out counter stays untouched.
+    pub(crate) fn note_row(&mut self, id: u64, stored: usize) {
+        for log in &mut self.logs {
+            log.note(id, stored);
+        }
+    }
+
     /// Note that every object may have changed.
     pub(crate) fn note_all(&mut self) {
         #[cfg(any(test, feature = "test-support"))]
