@@ -1431,7 +1431,7 @@ impl Simulation {
         {
             return false;
         }
-        if let Some(manager) = actor.spawn_manager.as_ref() {
+        if let Some(manager) = self.substrate.spawn_manager(actor.stable_id()) {
             let count =
                 manager.count_launched_missiles(&self.substrate.entities, rules, &self.interner)
                     as i32;

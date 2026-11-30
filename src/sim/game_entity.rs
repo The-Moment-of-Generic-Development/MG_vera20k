@@ -18,7 +18,7 @@
 use crate::map::entities::EntityCategory;
 use crate::sim::ammo::TechnoAmmo;
 use crate::sim::animation::Animation;
-use crate::sim::cloak_disguise::{CloakRuntime, DisguiseRuntime, StealthAbility};
+use crate::sim::cloak_disguise::{DisguiseRuntime, StealthAbility};
 use crate::sim::combat::base_defense_response::BaseDefenseResponseState;
 use crate::sim::combat::{Health, TarCom};
 use crate::sim::components::{NavigationState, Position};
@@ -204,9 +204,6 @@ pub struct GameEntity {
     /// Instance stealth grant; sim::cloak_disguise owns its mutations.
     #[serde(default)]
     pub(crate) stealth_ability: StealthAbility,
-    /// Spawn-manager pool carried by a `Spawns=` parent (V3 Launcher, Dreadnought, Boomer; native notes: docs/zh-CN/game-entity-native-notes.md §spawn_manager
-    #[serde(default)]
-    pub spawn_manager: Option<Box<crate::sim::spawn_manager::SpawnManagerState>>,
     /// Object-level fall state, shared by Paradrop and DropAsBomb.
     #[serde(default)]
     fall: ObjectFallState,
@@ -1819,7 +1816,6 @@ impl GameEntity {
             animation: None,
             miner: None,
             stealth_ability: StealthAbility::default(),
-            spawn_manager: None,
             fall: ObjectFallState::default(),
             airstrike_tint: Default::default(),
             temporal: Default::default(),
@@ -2444,7 +2440,7 @@ mod tests {
         assert_eq!(rows.len(), 256);
         let mut entity = GameEntity::test_default(1, "MTNK", "Americans", 10, 20);
         for row in rows {
-            let mut cloak = CloakRuntime::new(0);
+            let mut cloak = crate::sim::cloak_disguise::CloakRuntime::new(0);
             cloak.set_state_for_test(row["state"].as_i64().unwrap() as i32);
             cloak.set_depth_for_test(row["depth"].as_i64().unwrap() as u32);
             let cloak = Some(cloak);

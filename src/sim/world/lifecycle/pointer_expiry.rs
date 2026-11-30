@@ -35,6 +35,7 @@ impl Simulation {
     pub(in crate::sim::world) fn entity_expiry_holds(
         listener: &GameEntity,
         capture: Option<&crate::sim::capture_manager::CaptureManagerState>,
+        spawn: Option<&crate::sim::spawn_manager::SpawnManagerState>,
         mut name: impl FnMut(u64),
     ) -> bool {
         listener.held_anims().for_each(&mut name);
@@ -112,7 +113,7 @@ impl Simulation {
         listener.distributed_fire_references().for_each(&mut name);
         // The SpawnManager, CaptureManager and TemporalClass forwards act on
         // the listener's own expiry and on the ids they hold.
-        if let Some(manager) = &listener.spawn_manager {
+        if let Some(manager) = spawn {
             manager.expiry_names().for_each(&mut name);
         }
         if let Some(manager) = capture {
@@ -133,11 +134,12 @@ impl Simulation {
     pub(in crate::sim::world) fn entity_expiry_listener_acts(
         listener: &GameEntity,
         capture: Option<&crate::sim::capture_manager::CaptureManagerState>,
+        spawn: Option<&crate::sim::spawn_manager::SpawnManagerState>,
         listener_id: u64,
         expired_id: u64,
     ) -> bool {
         let mut names = listener_id == expired_id;
-        Self::entity_expiry_holds(listener, capture, |id| names |= id == expired_id) || names
+        Self::entity_expiry_holds(listener, capture, spawn, |id| names |= id == expired_id) || names
     }
 
     /// Each RNG stream's cursor, which every draw moves.
@@ -1363,6 +1365,7 @@ impl Simulation {
                             entity_acts = Self::entity_expiry_listener_acts(
                                 listener,
                                 self.substrate.capture_manager(listener_id),
+                                self.substrate.spawn_manager(listener_id),
                                 listener_id,
                                 expired_id,
                             );

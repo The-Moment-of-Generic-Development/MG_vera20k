@@ -1398,6 +1398,7 @@ fn gsi_04_07_damage_spawn_and_slave_managers_block_retaliation() {
         let hit_wh = interner.intern("HitWH");
 
         let mut slave_manager = None;
+        let mut spawn_manager = None;
         let mut entities = EntityStore::new();
         let source = marked_entity(1, "SOURCE", 6, 5, 100, source_owner, source_type);
         entities.insert(source);
@@ -1405,13 +1406,13 @@ fn gsi_04_07_damage_spawn_and_slave_managers_block_retaliation() {
         let mut victim = marked_entity(2, victim_type_name, 8, 5, 100, victim_owner, victim_type);
         set_mission(&mut victim, MissionType::Guard, MissionId::NONE);
         if !slave_manager_shaped {
-            victim.spawn_manager = crate::sim::spawn_manager::init_spawn_manager(
+            spawn_manager = crate::sim::spawn_manager::init_spawn_manager(
                 rules.object("CARRIER").expect("carrier type"),
                 &rules,
                 &mut interner,
                 0,
             );
-            assert!(victim.spawn_manager.is_some(), "live SpawnManager fixture");
+            assert!(spawn_manager.is_some(), "live SpawnManager fixture");
         } else {
             let slave_type = rules
                 .object("SLAVEMASTER")
@@ -1426,9 +1427,14 @@ fn gsi_04_07_damage_spawn_and_slave_managers_block_retaliation() {
             ));
         }
         entities.insert(victim);
-        let installs: Vec<crate::sim::combat::FixtureInstall> = slave_manager
-            .map(|manager| vec![crate::sim::combat::FixtureInstall::Slave(2, manager)])
-            .unwrap_or_default();
+        let has_spawn_manager = spawn_manager.is_some();
+        let mut installs: Vec<crate::sim::combat::FixtureInstall> = Vec::new();
+        if let Some(manager) = slave_manager {
+            installs.push(crate::sim::combat::FixtureInstall::Slave(2, manager));
+        }
+        if let Some(manager) = spawn_manager {
+            installs.push(crate::sim::combat::FixtureInstall::Spawn(2, manager));
+        }
 
         let event = EntityDamageEvent::area(2, 1, 0, 1, Some(source_owner), hit_wh);
         commit_hits_with_installs(
@@ -1447,7 +1453,7 @@ fn gsi_04_07_damage_spawn_and_slave_managers_block_retaliation() {
             victim.mission.current(),
             victim.mission.suspended(),
             victim.attack_target.target(),
-            victim.spawn_manager.is_some(),
+            has_spawn_manager,
         )
     }
 

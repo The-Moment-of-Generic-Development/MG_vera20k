@@ -897,13 +897,11 @@ fn deployed_model_overrides_disguise_no_spawn_alt_and_miner_display_hints() {
     let disguise = sim.intern("DECOY");
     latch_unloading_image(&mut sim, id, "MINERHINT");
     {
+        let mut manager = sim.substrate().spawn_manager(id).unwrap().clone();
+        manager.slots_mut_for_test().clear();
+        sim.substrate_mut_for_test()
+            .install_spawn_manager_for_test(id, Some(manager));
         let entity = sim.entity_mut_for_test(id).unwrap();
-        entity
-            .spawn_manager
-            .as_mut()
-            .unwrap()
-            .slots_mut_for_test()
-            .clear();
         entity
             .seldom
             .disguise

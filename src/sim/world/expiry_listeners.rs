@@ -189,6 +189,7 @@ impl ExpiryListeners {
                 Simulation::entity_expiry_listener_acts(
                     entity,
                     stores.module_rows.capture_manager(id),
+                    stores.module_rows.spawn_manager(id),
                     id,
                     expired,
                 )
@@ -244,9 +245,12 @@ impl ExpiryListeners {
         );
         self.entities.reread_pooled(ids, |id, names| {
             entities.get(id).map(|entity| {
-                Simulation::entity_expiry_holds(entity, module_rows.capture_manager(id), |name| {
-                    names.push(name)
-                })
+                Simulation::entity_expiry_holds(
+                    entity,
+                    module_rows.capture_manager(id),
+                    module_rows.spawn_manager(id),
+                    |name| names.push(name),
+                )
             })
         });
     }
@@ -568,13 +572,17 @@ mod tests {
         );
         manager.set_current_target_for_test(Some(TargetKind::Entity(6)));
         manager.set_queued_target_for_test(Some(TargetKind::Cell(3, 3)));
-        launcher.spawn_manager = Some(Box::new(manager));
         let mut entities = EntityStore::new();
         entities.insert(launcher);
         let mut stores = Stores {
             entities,
             ..Stores::default()
         };
+        crate::sim::module_rows::install_spawn_manager_row(
+            &mut stores.module_rows,
+            stores.entities.get_mut(1).unwrap(),
+            Some(manager),
+        );
         let mut index = ExpiryListeners::default();
 
         assert_eq!(reach(&mut index, &mut stores, 1), [1]);
@@ -582,14 +590,13 @@ mod tests {
         assert_eq!(reach(&mut index, &mut stores, 6), [1]);
         assert!(reach(&mut index, &mut stores, 7).is_empty());
         // A queued entity target is read back on the next expiry.
-        stores
-            .entities
-            .get_mut(1)
-            .unwrap()
-            .spawn_manager
-            .as_mut()
-            .unwrap()
-            .set_queued_target_for_test(Some(TargetKind::Entity(7)));
+        let mut manager = stores.module_rows.spawn_manager(1).unwrap().clone();
+        manager.set_queued_target_for_test(Some(TargetKind::Entity(7)));
+        crate::sim::module_rows::install_spawn_manager_row(
+            &mut stores.module_rows,
+            stores.entities.get_mut(1).unwrap(),
+            Some(manager),
+        );
         assert_eq!(reach(&mut index, &mut stores, 7), [1]);
     }
 

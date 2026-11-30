@@ -387,9 +387,8 @@ fn ares_emp_downs_a_v3_rocket_on_its_launcher() {
     let v3 = spawn(&mut sim, &rules, "V3", "Russians", 15, 10);
     let mark = spawn(&mut sim, &rules, "MTNK", "Americans", 15, 26);
     let rocket = sim
-        .entities()
-        .get(v3)
-        .and_then(|v3| v3.spawn_manager.as_ref())
+        .substrate()
+        .spawn_manager(v3)
         .and_then(|manager| manager.slots().first().and_then(|slot| slot.spawn()))
         .expect("the V3 holds its rocket");
     order(

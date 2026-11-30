@@ -1391,6 +1391,7 @@ mod tests {
                 receiver,
                 tank,
                 held,
+                None,
                 rules.ares_form(),
             );
             assert_eq!(receiver.attack_target.target(), Some(TargetKind::Entity(2)));

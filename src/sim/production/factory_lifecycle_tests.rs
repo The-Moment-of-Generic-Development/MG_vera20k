@@ -2330,14 +2330,7 @@ pub(super) fn held_id(sim: &Simulation, owner: InternedId, category: ProductionC
 }
 
 pub(super) fn children(sim: &Simulation, parent: u64) -> Vec<u64> {
-    let ids: Vec<_> = if let Some(manager) = sim
-        .substrate
-        .entities
-        .get(parent)
-        .unwrap()
-        .spawn_manager
-        .as_ref()
-    {
+    let ids: Vec<_> = if let Some(manager) = sim.substrate.spawn_manager(parent) {
         manager
             .slots()
             .iter()

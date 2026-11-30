@@ -786,7 +786,6 @@ fn name_only_compatibility_and_shared_creators_keep_their_native_type_families()
     }
     let host = held(&runtime.simulation, owner, ProductionCategory::Vehicle).unwrap();
     assert_type(&runtime, host, ObjectCategory::Vehicle, "HOST");
-    let entity = runtime.simulation.entities().get(host).unwrap();
     let slaves: Vec<_> = runtime
         .simulation
         .substrate()
@@ -794,9 +793,10 @@ fn name_only_compatibility_and_shared_creators_keep_their_native_type_families()
         .unwrap()
         .slaves()
         .collect();
-    let spawns: Vec<_> = entity
-        .spawn_manager
-        .as_ref()
+    let spawns: Vec<_> = runtime
+        .simulation
+        .substrate()
+        .spawn_manager(host)
         .unwrap()
         .slots()
         .iter()

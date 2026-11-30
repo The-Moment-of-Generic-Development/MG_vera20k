@@ -1559,12 +1559,7 @@ pub(crate) fn validate_restored_factory_state(
         let Some(parent) = factory.object().and_then(|object| object.entity_id) else {
             continue;
         };
-        let entity = sim
-            .substrate
-            .entities
-            .get(parent)
-            .expect("validated factory root");
-        let spawn_alias = entity.spawn_manager.as_ref().is_some_and(|manager| {
+        let spawn_alias = sim.substrate.spawn_manager(parent).is_some_and(|manager| {
             manager
                 .slots()
                 .iter()

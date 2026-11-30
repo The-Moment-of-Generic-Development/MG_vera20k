@@ -617,7 +617,7 @@ fn builtin_probe(module: BuiltinModule) -> AttachedFn {
     match module {
         BuiltinModule::Miner => |e| e.miner.is_some(),
         BuiltinModule::Capture => |e| e.modules.contains(BuiltinModule::Capture.index()),
-        BuiltinModule::Spawn => |e| e.spawn_manager.is_some(),
+        BuiltinModule::Spawn => |e| e.modules.contains(BuiltinModule::Spawn.index()),
         BuiltinModule::Cloak => |e| e.modules.contains(BuiltinModule::Cloak.index()),
         BuiltinModule::Slave => |e| e.modules.contains(BuiltinModule::Slave.index()),
         BuiltinModule::Bomb => |e| e.modules.contains(BuiltinModule::Bomb.index()),
@@ -809,7 +809,7 @@ fn type_declared(
 /// that is `behind_anim` (E30), `ares_super` (E31), `voxel_recoil` (E32),
 /// `damage_fires` (E34), `low_bridge_tube` (E35), `rocking` (E36),
 /// `invulnerability` (E37), `bomb` (E38), `capture_manager` (E39),
-/// `slave_manager` (E40) and `cloak` (E41); the check grows with each moved module.
+/// `slave_manager` (E40), `cloak` (E41) and `spawn_manager` (E42); the check grows with each moved module.
 #[cfg(debug_assertions)]
 pub(crate) fn debug_check_module_rows(
     entities: &crate::sim::entity_store::EntityStore,
@@ -929,6 +929,18 @@ pub(crate) fn debug_check_module_rows(
         assert!(
             entity.modules.contains(cloak),
             "entity {id} carries a cloak row but no cloak module bit (§2.5.5: bit 0, row 1 is forbidden)"
+        );
+    }
+    let spawn = BuiltinModule::Spawn.index();
+    for id in module_rows.spawn_manager.ids() {
+        let entity = entities.get(id).unwrap_or_else(|| {
+            panic!(
+                "spawn manager row for entity {id} outlives its entity (§2.5.5: a row belongs to a live entity)"
+            )
+        });
+        assert!(
+            entity.modules.contains(spawn),
+            "entity {id} carries a spawn manager row but no spawn module bit (§2.5.5: bit 0, row 1 is forbidden)"
         );
     }
     let recoil = BuiltinModule::VoxelRecoil.index();

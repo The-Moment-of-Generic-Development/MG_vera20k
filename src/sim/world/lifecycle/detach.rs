@@ -386,12 +386,16 @@ impl Simulation {
                 context.rules,
                 &mut FrameEffects::default(),
             );
-        } else if let Some(entity) = self.substrate.entities.get_mut(stable_id) {
-            crate::sim::mission::concrete_effects::represented_assign_target(
-                entity,
-                None,
-                context.rules.ares_form(),
-            );
+        } else {
+            let (entity, spawn) = self.substrate.entity_and_spawn_manager_mut(stable_id);
+            if let Some(entity) = entity {
+                crate::sim::mission::concrete_effects::represented_assign_target(
+                    entity,
+                    None,
+                    spawn,
+                    context.rules.ares_form(),
+                );
+            }
         }
         self.assign_null_destination(
             stable_id,

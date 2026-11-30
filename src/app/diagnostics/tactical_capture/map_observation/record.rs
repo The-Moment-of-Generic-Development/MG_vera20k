@@ -280,8 +280,12 @@ impl TacticalCaptureSession {
                     observation["temporal"] = temporal_observation(entity);
                 }
                 if profile.observe_spawns == Some(true) {
-                    observation["spawns"] =
-                        spawn_observation(sim, entity, &runtime.resources.rules)?;
+                    observation["spawns"] = spawn_observation(
+                        sim,
+                        entity,
+                        &runtime.resources.rules,
+                        sim.substrate().spawn_manager(entity.stable_id()),
+                    )?;
                 }
                 if profile.observe_action_line_inputs == Some(true) {
                     let inputs = if entity.category()

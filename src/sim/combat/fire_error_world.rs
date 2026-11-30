@@ -372,14 +372,18 @@ impl<'a> FireSubject<'a> {
             )
             .is_some_and(|house| house.is_human()),
             paralyzed: firer.parasite.is_paralyzed(frame),
-            spawns: firer.spawn_manager.as_ref().map(|manager| SpawnCounts {
-                not_regenerating: manager.count_alive_spawns() as i32,
-                launched_missiles: manager.count_launched_missiles(
-                    &self.world.substrate.entities,
-                    self.rules,
-                    &self.world.interner,
-                ) as i32,
-            }),
+            spawns: self
+                .world
+                .substrate
+                .spawn_manager(firer.stable_id())
+                .map(|manager| SpawnCounts {
+                    not_regenerating: manager.count_alive_spawns() as i32,
+                    launched_missiles: manager.count_launched_missiles(
+                        &self.world.substrate.entities,
+                        self.rules,
+                        &self.world.interner,
+                    ) as i32,
+                }),
             // `+0x388`: the body, which a Building also turns as its turret.
             primary_facing: firer.body_facing_current(frame),
             secondary_facing: firer

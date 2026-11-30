@@ -509,9 +509,7 @@ pub(super) mod retail_tests {
             let strength = sim.substrate.entities.get(target).unwrap().health.current();
             let missile = sim
                 .substrate
-                .entities
-                .get(v3)
-                .and_then(|e| e.spawn_manager.as_ref())
+                .spawn_manager(v3)
                 .and_then(|m| m.slots()[0].spawn())
                 .expect("the V3 builds its missile");
             let mut seen_anims: BTreeSet<_> = sim.anims().map(|(&id, _)| id).collect();
@@ -842,9 +840,7 @@ pub(super) mod retail_tests {
             let sim = &runtime.simulation;
             let slots = sim
                 .substrate
-                .entities
-                .get(dred)
-                .and_then(|e| e.spawn_manager.as_ref())
+                .spawn_manager(dred)
                 .map(|m| m.slots().to_vec())
                 .unwrap_or_default();
             for (slot, missile) in slots
@@ -1007,9 +1003,7 @@ pub(super) mod retail_tests {
             let sim = &runtime.simulation;
             let slots = sim
                 .substrate
-                .entities
-                .get(carrier)
-                .and_then(|e| e.spawn_manager.as_ref())
+                .spawn_manager(carrier)
                 .map(|m| m.slots().to_vec())
                 .unwrap_or_default();
             states.resize(slots.len(), Vec::new());
@@ -1211,9 +1205,7 @@ pub(super) mod retail_tests {
             position_world_coord(&sim.substrate.entities.get(target).unwrap().position).z;
         let missile = sim
             .substrate
-            .entities
-            .get(v3)
-            .and_then(|e| e.spawn_manager.as_ref())
+            .spawn_manager(v3)
             .and_then(|m| m.slots()[0].spawn())
             .expect("the V3 builds its missile");
         let mut seen_anims: BTreeSet<_> = sim.anims().map(|(&id, _)| id).collect();
@@ -1244,9 +1236,7 @@ pub(super) mod retail_tests {
             seen_anims.extend(sim.anims().map(|(&id, _)| id));
             let slot = sim
                 .substrate
-                .entities
-                .get(v3)
-                .and_then(|e| e.spawn_manager.as_ref())
+                .spawn_manager(v3)
                 .map(|m| m.slots()[0].clone())
                 .expect("the V3's slot");
             assert_eq!(

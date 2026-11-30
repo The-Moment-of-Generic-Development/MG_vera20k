@@ -351,16 +351,21 @@ impl ConcreteMissionEffects for RepresentedConcreteMissionEffects<'_> {
             requested,
             Some((self.rules, &sim.interner)),
         );
-        let entity = sim
+        let (entity, spawn) = sim
             .substrate
-            .entities
-            .get_mut(prepared.receiver)
-            .expect("preflight guaranteed receiver");
+            .entity_and_spawn_manager_mut(prepared.receiver);
+        let entity = entity.expect("preflight guaranteed receiver");
         if infantry {
             //51B2A2: a same-target assignment still invalidates Foot+5E0.
             entity.clear_live_path_head();
         }
-        if represented_assign_target_admitted(entity, requested, stored, self.rules.ares_form()) {
+        if represented_assign_target_admitted(
+            entity,
+            requested,
+            stored,
+            spawn,
+            self.rules.ares_form(),
+        ) {
             sim.assign_target_fire_teardown(
                 prepared.receiver,
                 self.rules,
@@ -648,13 +653,14 @@ pub(crate) fn assign_target_stored(
 pub(crate) fn represented_assign_target(
     entity: &mut crate::sim::game_entity::GameEntity,
     requested: Option<TargetKind>,
+    spawn: Option<&mut crate::sim::spawn_manager::SpawnManagerState>,
     ares: bool,
 ) {
     debug_assert!(
         !matches!(requested, Some(TargetKind::Entity(_))),
         "an object target needs assign_target_stored"
     );
-    represented_assign_target_admitted(entity, requested, requested, ares);
+    represented_assign_target_admitted(entity, requested, requested, spawn, ares);
 }
 
 /// The represented `Assign_Target` write set, entity-local; `stored` is
@@ -681,6 +687,7 @@ pub(crate) fn represented_assign_target_admitted(
     entity: &mut crate::sim::game_entity::GameEntity,
     requested: Option<TargetKind>,
     stored: Option<TargetKind>,
+    spawn: Option<&mut crate::sim::spawn_manager::SpawnManagerState>,
     ares: bool,
 ) -> bool {
     // The original's target assignment clears the passive-acquire flag as
@@ -716,7 +723,7 @@ pub(crate) fn represented_assign_target_admitted(
         // `0x006FCF38..0x006FCF4E`: a NULL target goes on to the
         // SpawnManager (`SetTarget 0x006B7B90`), which drops a queued
         // retarget while it keeps a current target.
-        if let Some(manager) = entity.spawn_manager.as_mut() {
+        if let Some(manager) = spawn {
             manager.set_target(None);
         }
         // `0x006FCF53..0x006FCF5B` resets CurrentBurstIndex; Ares 3.0

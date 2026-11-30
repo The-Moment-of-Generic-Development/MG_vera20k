@@ -266,7 +266,7 @@ impl Simulation {
                 )
                 .and_then(|other| self.substrate.entities.get(other))
                 .is_some_and(|other| {
-                    other.spawn_manager.is_some()
+                    self.substrate.spawn_manager(other.stable_id()).is_some()
                         || self
                             .interner
                             .object_type(other.type_ref(), rules)

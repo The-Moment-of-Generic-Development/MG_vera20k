@@ -465,11 +465,8 @@ pub(super) fn send_planes(
         let _ = sim.discard_constructed_limbo(plane, rules, frame_effects);
         return false;
     };
-    let entity = sim
-        .substrate
-        .entities
-        .get_mut(plane)
-        .expect("constructed plane");
+    let (entity, spawn) = sim.substrate.entity_and_spawn_manager_mut(plane);
+    let entity = entity.expect("constructed plane");
     crate::sim::mission::authority::queue_entity_mission_deferred(
         entity,
         MissionId::from_known(mission),
@@ -477,6 +474,7 @@ pub(super) fn send_planes(
     crate::sim::mission::concrete_effects::represented_assign_target(
         entity,
         Some(TargetKind::Cell(target.0, target.1)),
+        spawn,
         rules.ares_form(),
     );
     let facing = if payload.is_ares() {

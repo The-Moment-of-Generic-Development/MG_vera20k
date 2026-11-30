@@ -370,11 +370,14 @@ impl Simulation {
                             requested,
                             Some((rules, &self.interner)),
                         );
-                        if let Some(firer_entity) = self.substrate.entities.get_mut(firer)
+                        let (firer_entity, spawn) =
+                            self.substrate.entity_and_spawn_manager_mut(firer);
+                        if let Some(firer_entity) = firer_entity
                             && crate::sim::mission::concrete_effects::represented_assign_target_admitted(
                                 firer_entity,
                                 requested,
                                 stored,
+                                spawn,
                                 rules.ares_form(),
                             )
                         {
@@ -401,12 +404,7 @@ impl Simulation {
         registry: Option<&crate::rules::overlay_types::OverlayTypeRegistry>,
         effects: &mut FrameEffects<'_>,
     ) {
-        if self
-            .substrate
-            .entities
-            .get(target)
-            .is_some_and(|entity| entity.spawn_manager.is_some())
-        {
+        if self.substrate.spawn_manager(target).is_some() {
             crate::sim::spawn_manager::kill_all_spawns_with_context(
                 self,
                 target,

@@ -437,7 +437,7 @@ pub(super) fn restore_object_references(
                 referenced_id,
             )?;
         }
-        if let Some(manager) = entity.spawn_manager.as_ref() {
+        if let Some(manager) = sim.substrate.spawn_manager(entity_id) {
             for slot in manager.slots() {
                 if let Some(spawn_id) = slot.spawn() {
                     require_resolved_reference(

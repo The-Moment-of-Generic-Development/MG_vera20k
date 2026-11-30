@@ -139,11 +139,13 @@ pub(super) fn overfly(
 /// Target (vt+0x3C8(NULL)), no destination (vt+0x480(NULL, 1)) and Retreat
 /// queued.
 fn give_up(sim: &mut Simulation, id: u64, rules: &RuleSet, frame_effects: &mut FrameEffects<'_>) {
-    if let Some(entity) = sim.substrate.entities.get_mut(id) {
+    let (entity, spawn) = sim.substrate.entity_and_spawn_manager_mut(id);
+    if let Some(entity) = entity {
         entity.mission_leaf.set_aircraft_action_latch(false);
         crate::sim::mission::concrete_effects::represented_assign_target(
             entity,
             None,
+            spawn,
             rules.ares_form(),
         );
     }

@@ -2045,9 +2045,7 @@ impl Simulation {
         debug_assert!(entity.lifecycle.in_limbo() && !entity.lifecycle.cell_marked());
         let spawn_children = self
             .substrate
-            .entities
-            .get(stable_id)
-            .and_then(|entity| entity.spawn_manager.as_ref())
+            .spawn_manager(stable_id)
             .map(|manager| {
                 manager
                     .slots()

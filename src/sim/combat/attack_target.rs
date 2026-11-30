@@ -338,6 +338,7 @@ pub fn install_entity_attack_target_for_test(
         attacker,
         Some(TargetKind::Entity(target_id)),
         Some(TargetKind::Entity(target_id)),
+        None,
         RuleSet::empty_for_test().ares_form(),
     );
 
@@ -386,6 +387,7 @@ pub fn install_cell_attack_target_for_test(
     crate::sim::mission::concrete_effects::represented_assign_target(
         attacker,
         Some(TargetKind::Cell(target_rx, target_ry)),
+        None,
         // An armed attacker was read from these rules above.
         rules.is_some_and(RuleSet::ares_form),
     );

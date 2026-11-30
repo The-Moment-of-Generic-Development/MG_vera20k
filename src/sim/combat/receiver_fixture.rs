@@ -551,6 +551,7 @@ pub(crate) enum FixtureInstall {
     Capture(u64, crate::sim::capture_manager::CaptureManagerState),
     Slave(u64, crate::sim::slave_manager::SlaveManager),
     Cloak(u64, crate::sim::cloak_disguise::CloakRuntime),
+    Spawn(u64, crate::sim::spawn_manager::SpawnManagerState),
 }
 
 /// Install the fixture's module rows into the temporary world.
@@ -572,6 +573,11 @@ fn install_fixture_rows(world: &mut Simulation, installs: &[FixtureInstall]) {
             }
             FixtureInstall::Cloak(id, cloak) => {
                 world.substrate.install_cloak_for_test(*id, Some(*cloak));
+            }
+            FixtureInstall::Spawn(id, manager) => {
+                world
+                    .substrate
+                    .install_spawn_manager(*id, Some(manager.clone()));
             }
         }
     }

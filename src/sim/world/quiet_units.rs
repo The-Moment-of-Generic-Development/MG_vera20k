@@ -77,6 +77,7 @@ impl Simulation {
                         self.substrate.rocking(id),
                         self.substrate.invulnerability(id),
                         self.substrate.cloak(id),
+                        self.substrate.spawn_manager(id),
                     )
                 })
         });
@@ -124,6 +125,7 @@ impl Simulation {
                 self.substrate.rocking(id),
                 self.substrate.invulnerability(id),
                 self.substrate.cloak(id),
+                self.substrate.spawn_manager(id),
             ),
             "quiet unit {id} ({}) no longer rests on frame {frame}",
             self.interner.resolve(entity.type_ref())
@@ -154,6 +156,7 @@ pub(crate) fn rests(
     rocking: Option<&crate::sim::rocking::RockingState>,
     curtain: Option<&crate::sim::superweapon::invulnerability::InvulnerabilityState>,
     cloak: Option<&crate::sim::cloak_disguise::CloakRuntime>,
+    spawn: Option<&crate::sim::spawn_manager::SpawnManagerState>,
 ) -> bool {
     entity.category() == EntityCategory::Unit
         // The fire visit (`UnitClass::AI @ 0x007365E1`, `0x007365E8`): no
@@ -205,7 +208,7 @@ pub(crate) fn rests(
         && !bomb
         && !enslaves
         && !captured
-        && entity.spawn_manager.is_none()
+        && spawn.is_none()
         && cloak.is_none()
         && !super::techno_ai_cloak::cloak_producer_ticks(entity, object, ares, cloak)
         // The common stage clock.

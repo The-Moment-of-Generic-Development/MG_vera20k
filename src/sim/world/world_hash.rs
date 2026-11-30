@@ -1299,6 +1299,11 @@ impl Simulation {
             .iter()
             .map(|&(entity, _)| self.substrate.cloak(entity.stable_id()))
             .collect();
+        // The spawn pool rows (Techno+2D8 region); absent folds nothing.
+        let spawn_managers: Vec<Option<&crate::sim::spawn_manager::SpawnManagerState>> = entities
+            .iter()
+            .map(|&(entity, _)| self.substrate.spawn_manager(entity.stable_id()))
+            .collect();
         let rows: Vec<(
             &GameEntity,
             u32,
@@ -1313,6 +1318,7 @@ impl Simulation {
             Option<crate::sim::capture_manager::CaptureManagerState>,
             Option<&crate::sim::slave_manager::SlaveManager>,
             Option<&crate::sim::cloak_disguise::CloakRuntime>,
+            Option<&crate::sim::spawn_manager::SpawnManagerState>,
         )> = entities
             .into_iter()
             .zip(miner_rows)
@@ -1326,7 +1332,9 @@ impl Simulation {
             .zip(capture_managers)
             .zip(slave_managers)
             .zip(cloaks)
+            .zip(spawn_managers)
             .map(|zipped| {
+                let (zipped, spawn_manager) = zipped;
                 let (zipped, cloak) = zipped;
                 let (zipped, slave_manager) = zipped;
                 let (zipped, capture_manager) = zipped;
@@ -1353,6 +1361,7 @@ impl Simulation {
                     capture_manager,
                     slave_manager,
                     cloak,
+                    spawn_manager,
                 )
             })
             .collect();
@@ -1373,6 +1382,7 @@ impl Simulation {
                 ref capture_manager,
                 slave_manager,
                 cloak,
+                spawn_manager,
             ),
              hasher| {
                 hash_entity_owed(
@@ -1390,6 +1400,7 @@ impl Simulation {
                     capture_manager.as_ref(),
                     slave_manager,
                     cloak,
+                    spawn_manager,
                     hasher,
                 );
                 if network {

@@ -431,13 +431,16 @@ fn factory_restore_preserves_supported_held_states_and_constructor_graphs() {
                     entity.in_playfield(),
                     entity.techno_ctor_random_word(),
                     entity.seldom.spawn_owner_id,
-                    entity.spawn_manager.as_ref().map(|manager| {
-                        manager
-                            .slots()
-                            .iter()
-                            .map(|slot| slot.spawn())
-                            .collect::<Vec<_>>()
-                    }),
+                    saved
+                        .substrate()
+                        .spawn_manager(entity.stable_id())
+                        .map(|manager| {
+                            manager
+                                .slots()
+                                .iter()
+                                .map(|slot| slot.spawn())
+                                .collect::<Vec<_>>()
+                        }),
                     entity.seldom.slave.owner(),
                     saved.substrate().slave_manager(entity.stable_id()).cloned(),
                 )
@@ -480,11 +483,14 @@ fn factory_restore_preserves_supported_held_states_and_constructor_graphs() {
                     entity.in_playfield(),
                     entity.techno_ctor_random_word(),
                     entity.seldom.spawn_owner_id,
-                    entity.spawn_manager.as_ref().map(|manager| manager
-                        .slots()
-                        .iter()
-                        .map(|slot| slot.spawn())
-                        .collect::<Vec<_>>()),
+                    restored
+                        .substrate()
+                        .spawn_manager(entity.stable_id())
+                        .map(|manager| manager
+                            .slots()
+                            .iter()
+                            .map(|slot| slot.spawn())
+                            .collect::<Vec<_>>()),
                     entity.seldom.slave.owner(),
                     restored
                         .substrate()

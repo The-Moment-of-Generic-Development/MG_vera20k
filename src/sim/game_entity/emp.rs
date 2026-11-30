@@ -3264,11 +3264,7 @@ mod receiver {
                 ],
             );
             manager.set_update_timer_for_test(CdTimer::started(90, 30));
-            sim.substrate
-                .entities
-                .get_mut(spawner)
-                .unwrap()
-                .spawn_manager = Some(Box::new(manager));
+            sim.substrate.install_spawn_manager(spawner, Some(manager));
             let wh = rules.warhead("EMPWH").unwrap();
             assert_eq!(
                 sim.deliver_ares_emp(
@@ -3283,14 +3279,7 @@ mod receiver {
             assert!(destroyed(&sim, rocket));
             assert!(!destroyed(&sim, child));
             let timer = |sim: &Simulation| {
-                let manager = sim
-                    .substrate
-                    .entities
-                    .get(spawner)
-                    .unwrap()
-                    .spawn_manager
-                    .as_ref()
-                    .unwrap();
+                let manager = sim.substrate.spawn_manager(spawner).unwrap();
                 let update = manager.update_timer();
                 (update.start_frame(), update.duration())
             };

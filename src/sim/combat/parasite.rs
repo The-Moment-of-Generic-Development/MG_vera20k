@@ -453,13 +453,15 @@ impl Simulation {
         effects: &mut FrameEffects<'_>,
     ) {
         if !self.mega_mission(owner).is_attack_move() {
-            if let Some(entity) = self.substrate.entities.get_mut(owner) {
+            let (entity, spawn) = self.substrate.entity_and_spawn_manager_mut(owner);
+            if let Some(entity) = entity {
                 if clear_archive {
                     entity.set_archive_target(None);
                 }
                 crate::sim::mission::concrete_effects::represented_assign_target(
                     entity,
                     None,
+                    spawn,
                     rules.ares_form(),
                 );
             }
@@ -1363,12 +1365,16 @@ impl Simulation {
             .is_some_and(|w| w.sonic);
         if sonic {
             self.parasite_exit_unit(eater, rules, effects);
-            if let Some(source) = source.and_then(|id| self.substrate.entities.get_mut(id)) {
-                crate::sim::mission::concrete_effects::represented_assign_target(
-                    source,
-                    None,
-                    rules.ares_form(),
-                );
+            if let Some(source_id) = source {
+                let (source, spawn) = self.substrate.entity_and_spawn_manager_mut(source_id);
+                if let Some(source) = source {
+                    crate::sim::mission::concrete_effects::represented_assign_target(
+                        source,
+                        None,
+                        spawn,
+                        rules.ares_form(),
+                    );
+                }
             }
             return;
         }

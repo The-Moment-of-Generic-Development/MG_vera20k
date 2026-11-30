@@ -1450,6 +1450,7 @@ fn native_status_controls(fixture: &'static str, type_name: &str, category: Enti
                 });
                 entity.lifecycle.set_in_limbo_for_test(false);
                 let mut cloak_prior = None;
+                let mut spawn_prior = None;
                 if let Some(repairing) = actor["repairing"].as_bool() {
                     crate::sim::arena_fixture::install_status_repair(&mut entity, repairing);
                 }
@@ -1549,7 +1550,7 @@ fn native_status_controls(fixture: &'static str, type_name: &str, category: Enti
                         "{} original CountDockedSpawns6B7D50",
                         row["name"]
                     );
-                    entity.spawn_manager = Some(Box::new(manager));
+                    spawn_prior = Some(manager);
                 }
                 if object.passengers > 0 || object.max_number_occupants > 0 {
                     use crate::sim::passenger::{PassengerCargo, PassengerRole};
@@ -1714,6 +1715,10 @@ fn native_status_controls(fixture: &'static str, type_name: &str, category: Enti
                     assert_eq!(serde_json::json!(rgb), native_actor["house_rgb"]);
                 }
                 sim.entities_mut_for_test().insert(entity);
+                if let Some(manager) = spawn_prior {
+                    sim.substrate_mut_for_test()
+                        .install_spawn_manager_for_test(id, Some(manager));
+                }
                 if let Some(manager) = capture_prior {
                     sim.substrate_mut_for_test()
                         .install_capture_manager_for_test(id, Some(manager));

@@ -546,11 +546,13 @@ impl Simulation {
                     target,
                     Some((rules, &sim.interner)),
                 );
-                if let Some(survivor) = sim.substrate.entities.get_mut(id) {
+                let (survivor, spawn) = sim.substrate.entity_and_spawn_manager_mut(id);
+                if let Some(survivor) = survivor {
                     crate::sim::mission::concrete_effects::represented_assign_target_admitted(
                         survivor,
                         target,
                         stored,
+                        spawn,
                         rules.ares_form(),
                     );
                 }

@@ -25,6 +25,7 @@ use crate::sim::module_pool::ModulePool;
 use crate::sim::movement::tube_movement::LowBridgeTubeMovementState;
 use crate::sim::rocking::RockingState;
 use crate::sim::slave_manager::SlaveManager;
+use crate::sim::spawn_manager::SpawnManagerState;
 use crate::sim::superweapon::invulnerability::{InvulnKind, InvulnerabilityState};
 use crate::sim::timer::CdTimer;
 use crate::sim::world::ObjectSubstrate;
@@ -103,6 +104,15 @@ pub(crate) struct ModuleRows {
     /// once installed. Native notes: docs/zh-CN/game-entity-native-notes.md §cloak
     #[serde(default)]
     pub(crate) cloak: ModulePool<CloakRuntime>,
+    /// A `Spawns=` parent's pool (`TechnoClass+0x2D8` region, native
+    /// `SpawnManagerClass`): child type, the missile family's post-launch wait,
+    /// regen/reload rates, slots, the UpdateTimer (`+0x50`) and SpawnTimer
+    /// (`+0x5C`), the current/queued target and the manager mode. The manager
+    /// exists iff the type's `Spawns=` resolves to an aircraft type
+    /// (`Init_Managers`, `0x006F3FF4`; constructor `0x006B6C90`). Native notes:
+    /// docs/zh-CN/game-entity-native-notes.md §spawn_manager
+    #[serde(default)]
+    pub(crate) spawn_manager: ModulePool<SpawnManagerState>,
 }
 
 impl ModuleRows {
@@ -120,6 +130,11 @@ impl ModuleRows {
     /// scan's candidate facts).
     pub(crate) fn cloak(&self, id: u64) -> Option<&CloakRuntime> {
         self.cloak.get(id)
+    }
+    /// The spawn pool row, for readers that hold the table alone (the
+    /// pointer-expiry listener index).
+    pub(crate) fn spawn_manager(&self, id: u64) -> Option<&SpawnManagerState> {
+        self.spawn_manager.get(id)
     }
 }
 
@@ -722,6 +737,76 @@ impl ObjectSubstrate {
         }
     }
 
+    /// The spawn-manager pool `id` owns, if any: its slots, timers and target.
+    pub fn spawn_manager(&self, id: u64) -> Option<&SpawnManagerState> {
+        self.module_rows.spawn_manager.get(id)
+    }
+
+    /// The spawn-manager pool `id` owns, mutably: launches, returns and the AI
+    /// target all rewrite the same row.
+    /// The entity and its spawn-manager row, borrowed apart from one
+    /// substrate. A write set that spans both (Assign_Target) uses this.
+    pub(crate) fn entity_and_spawn_manager_mut(
+        &mut self,
+        id: u64,
+    ) -> (
+        Option<&mut crate::sim::game_entity::GameEntity>,
+        Option<&mut SpawnManagerState>,
+    ) {
+        let ObjectSubstrate {
+            entities,
+            module_rows,
+            ..
+        } = self;
+        if module_rows.spawn_manager.get(id).is_none() {
+            return (entities.get_mut(id), None);
+        }
+        entities.note_row_touch(id);
+        (entities.get_mut(id), module_rows.spawn_manager.get_mut(id))
+    }
+
+    pub(crate) fn spawn_manager_mut(&mut self, id: u64) -> Option<&mut SpawnManagerState> {
+        let ObjectSubstrate {
+            entities,
+            module_rows,
+            ..
+        } = self;
+        module_rows.spawn_manager.get(id)?;
+        // The pointer-expiry listener index derives each listener's held child
+        // ids from this row, so a row write must ask it to re-read `id`.
+        entities.note_row_touch(id);
+        module_rows.spawn_manager.get_mut(id)
+    }
+
+    /// Install or clear the spawn manager and its module bit (§2.5.5).
+    ///
+    /// `None` clears both: a parent whose `Spawns=` type no longer resolves has
+    /// no pool, and the construction stamp must not leave bit 0, row 1.
+    pub(crate) fn install_spawn_manager(&mut self, id: u64, manager: Option<SpawnManagerState>) {
+        let ObjectSubstrate {
+            entities,
+            module_rows,
+            ..
+        } = self;
+        let Some(entity) = entities.get_mut(id) else {
+            return;
+        };
+        install_spawn_manager_row(module_rows, entity, manager);
+    }
+
+    /// Client tests install a pool through the substrate: the row stays a
+    /// simulation row, and the app crate sees only this door.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn install_spawn_manager_for_test(&mut self, id: u64, manager: Option<SpawnManagerState>) {
+        self.install_spawn_manager(id, manager);
+    }
+
+    fn note_spawn_manager_row(&mut self, id: u64, installed: bool) {
+        if let Some(entity) = self.entities.get_mut(id) {
+            entity.note_module(BuiltinModule::Spawn, installed);
+        }
+    }
+
     fn note_rocking_row(&mut self, id: u64, installed: bool) {
         if let Some(entity) = self.entities.get_mut(id) {
             entity.note_module(BuiltinModule::Rocking, installed);
@@ -779,6 +864,7 @@ impl ObjectSubstrate {
         self.module_rows.capture_manager.remove(id);
         self.module_rows.slave_manager.remove(id);
         self.module_rows.cloak.remove(id);
+        self.module_rows.spawn_manager.remove(id);
     }
 
     /// Re-name the bits of every row that moved to the module table.
@@ -799,6 +885,7 @@ impl ObjectSubstrate {
         let capture_managers: Vec<u64> = self.module_rows.capture_manager.ids().collect();
         let slave_managers: Vec<u64> = self.module_rows.slave_manager.ids().collect();
         let cloaks: Vec<u64> = self.module_rows.cloak.ids().collect();
+        let spawn_managers: Vec<u64> = self.module_rows.spawn_manager.ids().collect();
         for id in behind_anims {
             self.note_behind_anim_row(id, true);
         }
@@ -835,6 +922,9 @@ impl ObjectSubstrate {
         }
         for id in cloaks {
             self.note_cloak_row(id, true);
+        }
+        for id in spawn_managers {
+            self.note_spawn_manager_row(id, true);
         }
     }
 }
@@ -1186,6 +1276,37 @@ pub(crate) fn hash_cloak(cloak: Option<&CloakRuntime>, hasher: &mut impl std::ha
         cloak.building_stage().hash(hasher);
     } else {
         0u8.hash(hasher);
+    }
+}
+
+/// The one place a spawn-pool row and its bit are installed together:
+/// `TechnoClass::Init_Managers` (`0x006F3FF4`) runs inside the construction
+/// stamp, and a runtime grant (EMP restore, aircraft swap) records the same way.
+pub(crate) fn install_spawn_manager_row(
+    rows: &mut ModuleRows,
+    entity: &mut crate::sim::game_entity::GameEntity,
+    manager: Option<SpawnManagerState>,
+) {
+    let id = entity.stable_id();
+    entity.note_module(BuiltinModule::Spawn, manager.is_some());
+    match manager {
+        Some(manager) => rows.spawn_manager.insert(id, manager),
+        None => {
+            rows.spawn_manager.remove(id);
+        }
+    }
+}
+
+/// Hash the spawn-pool row exactly where the entity's `Option<Box<_>>` field was
+/// hashed (`1u8`, then the manager; a parent with no pool folds nothing), so
+/// moving the row keeps the state digest byte for byte.
+pub(crate) fn hash_spawn_manager(
+    manager: Option<&SpawnManagerState>,
+    hasher: &mut impl std::hash::Hasher,
+) {
+    if let Some(manager) = manager {
+        1u8.hash(hasher);
+        manager.hash(hasher);
     }
 }
 

@@ -694,9 +694,13 @@ impl ObjectRecord {
                 .substrate()
                 .capture_manager(entity.stable_id())
                 .map(|_| ()),
-            spawn_manager: entity.spawn_manager.as_deref().map(|manager| SpawnManager {
-                docked: manager.count_docked_spawns(),
-            }),
+            spawn_manager: at
+                .sim
+                .substrate()
+                .spawn_manager(entity.stable_id())
+                .map(|manager| SpawnManager {
+                    docked: manager.count_docked_spawns(),
+                }),
             invulnerability: at
                 .sim
                 .substrate()

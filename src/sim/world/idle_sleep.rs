@@ -378,7 +378,7 @@ impl Simulation {
             && entity.building.pending_c4_detonation.pending().is_none()
             && entity.building.pending_building_fire.pending().is_none()
             && self.substrate.capture_manager(id).is_none()
-            && entity.spawn_manager.is_none()
+            && self.substrate.spawn_manager(id).is_none()
             && self.substrate.slave_manager(id).is_none()
             && self.substrate.cloak(id).is_none()
             && self.substrate.rocking(id).is_none()
@@ -466,6 +466,7 @@ impl Simulation {
             self.substrate.capture_manager(id).is_some(),
             self.substrate.slave_manager(id).is_some(),
             cloak,
+            self.substrate.spawn_manager(id),
             rocking,
         )
             && matches!(
@@ -541,6 +542,7 @@ fn infantry_rests(
     captured: bool,
     enslaves: bool,
     cloak: Option<&crate::sim::cloak_disguise::CloakRuntime>,
+    spawn: Option<&crate::sim::spawn_manager::SpawnManagerState>,
     rocking: Option<&crate::sim::rocking::RockingState>,
 ) -> bool {
     object.idle_rate == 0
@@ -565,7 +567,7 @@ fn infantry_rests(
         && !bomb
         && !enslaves
         && !captured
-        && entity.spawn_manager.is_none()
+        && spawn.is_none()
         && cloak.is_none()
         && entity.native_stage().rests()
         && entity.mission_leaf.foot_idle_entry_latch() == 0

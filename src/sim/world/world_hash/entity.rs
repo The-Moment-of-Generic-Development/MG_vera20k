@@ -102,7 +102,8 @@ fn hash_mission_leaf(leaf: &crate::sim::mission::MissionLeafState, hasher: &mut 
 /// (E35), `rocking` for the body-rocking row (E36), `invulnerability` for the
 /// curtain row (E37), `bomb` for the carried bomb (E38), `capture_manager`
 /// for the mind-control manager row (E39), `slave_manager` for the master's
-/// manager row (E40) and `cloak` for the runtime cloak row (E41).
+/// manager row (E40), `cloak` for the runtime cloak row (E41) and
+/// `spawn_manager` for the spawn pool row (E42).
 pub(super) fn hash_entity_owed(
     entity: &GameEntity,
     frame: u32,
@@ -118,6 +119,7 @@ pub(super) fn hash_entity_owed(
     capture_manager: Option<&crate::sim::capture_manager::CaptureManagerState>,
     slave_manager: Option<&crate::sim::slave_manager::SlaveManager>,
     cloak: Option<&crate::sim::cloak_disguise::CloakRuntime>,
+    spawn_manager: Option<&crate::sim::spawn_manager::SpawnManagerState>,
     hasher: &mut StateHasher,
 ) {
     entity.stable_id().hash(hasher);
@@ -982,10 +984,7 @@ pub(super) fn hash_entity_owed(
     if entity.seldom.type_facts.spawned_non_missile_aircraft() {
         b"spawned-non-missile-aircraft".hash(hasher);
     }
-    if let Some(ref manager) = entity.spawn_manager {
-        1u8.hash(hasher);
-        manager.hash(hasher);
-    }
+    crate::sim::module_rows::hash_spawn_manager(spawn_manager, hasher);
     if let Some(owner_id) = entity.seldom.spawn_owner_id.owner() {
         2u8.hash(hasher);
         owner_id.hash(hasher);

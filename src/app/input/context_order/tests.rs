@@ -3461,8 +3461,10 @@ fn represented_infantry_controllability_gates_match_native_hut_clicks() {
                 ));
             }
             let spawn_type = sim.intern("ENGINEER");
-            sim.entity_mut_for_test(engineer).unwrap().spawn_manager =
-                Some(Box::new(SpawnManagerState::for_test(spawn_type, slots)));
+            sim.substrate_mut_for_test().install_spawn_manager_for_test(
+                engineer,
+                Some(SpawnManagerState::for_test(spawn_type, slots)),
+            );
         }
         let before = sim.state_hash();
         let actor = serde_json::to_value(sim.entities().get(engineer).unwrap()).unwrap();

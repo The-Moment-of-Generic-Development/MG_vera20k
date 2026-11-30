@@ -1570,9 +1570,7 @@ pub(super) fn emit_admitted_fire(
     if weapon.spawner {
         let alive = world
             .substrate
-            .entities
-            .get(snap.stable_id)
-            .and_then(|e| e.spawn_manager.as_ref())
+            .spawn_manager(snap.stable_id)
             .map(|m| m.count_alive_spawns())
             .unwrap_or(0);
         if alive > 0 {
@@ -2653,12 +2651,7 @@ fn commit_fire_bookkeeping(
     // `SpawnManagerClass::SetTarget` only queues a target that differs from the
     // live one; the manager's own AI pass promotes it.
     for &(parent_id, target) in &spawn_target_updates {
-        if let Some(manager) = world
-            .substrate
-            .entities
-            .get_mut(parent_id)
-            .and_then(|e| e.spawn_manager.as_mut())
-        {
+        if let Some(manager) = world.substrate.spawn_manager_mut(parent_id) {
             manager.set_target(Some(target));
         }
     }
@@ -2688,8 +2681,9 @@ fn commit_fire_bookkeeping(
             crate::sim::credit_income::attach_drain_anim(world, drainer_id, rules);
             world.leave_team(drainer_id, true, rules, effects);
         }
-        if let Some(drainer) = world.substrate.entities.get_mut(drainer_id) {
-            represented_assign_target(drainer, None, rules.ares_form());
+        let (drainer, spawn) = world.substrate.entity_and_spawn_manager_mut(drainer_id);
+        if let Some(drainer) = drainer {
+            represented_assign_target(drainer, None, spawn, rules.ares_form());
         }
     }
 }

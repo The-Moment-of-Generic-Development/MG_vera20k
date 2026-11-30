@@ -159,7 +159,12 @@ mod tests {
                 .spawn_object("TANK", "Americans", 4, 4, 64, &rules)
                 .unwrap();
             let entity = sim.substrate.entities.get_mut(id).unwrap();
-            represented_assign_target(entity, Some(TargetKind::Cell(5, 4)), rules.ares_form());
+            represented_assign_target(
+                entity,
+                Some(TargetKind::Cell(5, 4)),
+                None,
+                rules.ares_form(),
+            );
             entity
                 .passive_scan
                 .set_passively_acquired_target_for_test(true);
@@ -193,7 +198,12 @@ mod tests {
             assert_eq!(entity.seldom.weapon_burst.index(), reset, "{command:?}");
             // A later non-null assignment preserves the reset value, so FLH
             // and GetROF start the new burst at its first shot.
-            represented_assign_target(entity, Some(TargetKind::Cell(6, 4)), rules.ares_form());
+            represented_assign_target(
+                entity,
+                Some(TargetKind::Cell(6, 4)),
+                None,
+                rules.ares_form(),
+            );
             assert_eq!(entity.seldom.weapon_burst.index(), reset, "{command:?}");
         }
     }
@@ -256,6 +266,7 @@ mod tests {
                     represented_assign_target(
                         actor,
                         Some(TargetKind::Cell(6, 4)),
+                        None,
                         rules.ares_form(),
                     );
                 }
@@ -305,7 +316,12 @@ mod tests {
                 let kept = i32::from(!had_target || rules.ares_form());
                 assert_eq!(actor.seldom.weapon_burst.index(), kept, "{command:?}");
                 // The next non-null assignment must retain the observed index.
-                represented_assign_target(actor, Some(TargetKind::Cell(7, 4)), rules.ares_form());
+                represented_assign_target(
+                    actor,
+                    Some(TargetKind::Cell(7, 4)),
+                    None,
+                    rules.ares_form(),
+                );
                 assert_eq!(actor.seldom.weapon_burst.index(), kept, "{command:?}");
             }
         }
@@ -328,12 +344,12 @@ mod tests {
         // so each native row runs both ways.
         for (row, ares) in rows.iter().flat_map(|row| [(row, false), (row, true)]) {
             let mut entity = GameEntity::test_default(1, "MTNK", "Americans", 4, 4);
-            represented_assign_target(&mut entity, target(&row["previous"]), ares);
+            represented_assign_target(&mut entity, target(&row["previous"]), None, ares);
             entity.seldom.weapon_burst.index = row["index"].as_i64().unwrap() as i32;
             entity
                 .passive_scan
                 .set_passively_acquired_target_for_test(row["passive"].as_u64().unwrap() != 0);
-            represented_assign_target(&mut entity, target(&row["requested"]), ares);
+            represented_assign_target(&mut entity, target(&row["requested"]), None, ares);
             // Ares 0x6FCF53 (1005D320) keeps the index on every assignment.
             let next_index = if ares {
                 &row["index"]

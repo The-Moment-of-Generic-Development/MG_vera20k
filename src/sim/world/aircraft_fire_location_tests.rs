@@ -224,7 +224,7 @@ fn fixture_with_art(input: &Value, art: &IniFile) -> (Simulation, RuleSet) {
                 100,
             );
             assert!(manager.is_some());
-            sim.substrate.entities.get_mut(4).unwrap().spawn_manager = manager;
+            sim.substrate.install_spawn_manager(4, manager);
         }
         if input.get("blocker_cells").is_some() {
             // Let Mark(DOWN) publish the native packet's explicit ground-list
@@ -679,27 +679,11 @@ fn retail_hornet_launch_move_ignores_an_unmarked_sinking_aegis() {
     let carrier = sim
         .spawn_object("CARRIER", "Americans", 59, 65, 0, &rules)
         .unwrap();
-    let hornet = sim
-        .substrate
-        .entities
-        .get(carrier)
-        .unwrap()
-        .spawn_manager
-        .as_ref()
-        .unwrap()
-        .slots()[0]
+    let hornet = sim.substrate.spawn_manager(carrier).unwrap().slots()[0]
         .spawn()
         .unwrap();
     assert_eq!(
-        sim.substrate
-            .entities
-            .get(carrier)
-            .unwrap()
-            .spawn_manager
-            .as_ref()
-            .unwrap()
-            .slots()
-            .len(),
+        sim.substrate.spawn_manager(carrier).unwrap().slots().len(),
         3
     );
     let ship = sim
@@ -720,11 +704,7 @@ fn retail_hornet_launch_move_ignores_an_unmarked_sinking_aegis() {
     // ordinary player Move orders (Techno700C40). Three slots keep the first
     // Hornet on Move; a one-slot DEST switches it to Attack in this same visit.
     sim.substrate
-        .entities
-        .get_mut(carrier)
-        .unwrap()
-        .spawn_manager
-        .as_mut()
+        .spawn_manager_mut(carrier)
         .unwrap()
         .set_target(Some(TargetKind::Entity(enemy)));
     for frame in [20, 30] {
@@ -764,7 +744,7 @@ fn retail_hornet_launch_move_ignores_an_unmarked_sinking_aegis() {
     let ship_entity = sim.substrate.entities.get(ship).unwrap();
     assert!(ship_entity.lifecycle.cell_marked());
     assert!(!ship_entity.on_bridge.get());
-    assert!(ship_entity.spawn_manager.is_none());
+    assert!(sim.substrate.spawn_manager(ship).is_none());
     assert!(!sim.aircraft_cell_free_for_landing(hornet, (59, 64), false, &rules, &mut None));
 
     let warhead = sim.interner.intern(&rules.bridge_warheads.c4_name);

@@ -145,7 +145,7 @@ impl Simulation {
         let Some(entity) = self.substrate.entities.get(id) else {
             return;
         };
-        let Some(manager) = entity.spawn_manager.as_ref() else {
+        let Some(manager) = self.substrate.spawn_manager(id) else {
             return;
         };
         let under_emp = entity.emp_remaining() > 0;
@@ -178,12 +178,7 @@ impl Simulation {
             );
         }
         let frame = self.session.binary_frame() as i32;
-        if let Some(manager) = self
-            .substrate
-            .entities
-            .get_mut(id)
-            .and_then(|entity| entity.spawn_manager.as_mut())
-        {
+        if let Some(manager) = self.substrate.spawn_manager_mut(id) {
             manager.ares_hold_timers(under_emp, frame);
         }
     }

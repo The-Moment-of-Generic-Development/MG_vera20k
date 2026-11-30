@@ -294,6 +294,7 @@ fn scene(input: &Value) -> Scene {
                 sim.substrate.entities.get_mut(id).unwrap(),
                 Some(TargetKind::Entity(attacker)),
                 stored,
+                None,
                 rules.ares_form(),
             );
         }

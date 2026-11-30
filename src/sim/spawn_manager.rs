@@ -473,14 +473,14 @@ impl SpawnManagerState {
 /// created here; the world-owned constructor transaction materialises every
 /// child before the parent attempts Unlimbo. The constructor
 /// (`0x006B6C90`) writes every node timer and the SpawnTimer as
-/// `{Frame, 0}` and the UpdateTimer as `{Frame, 20}`. Boxed as the entity
-/// keeps it (`GameEntity::spawn_manager`).
+/// `{Frame, 0}` and the UpdateTimer as `{Frame, 20}`. The caller installs the
+/// returned row (`ObjectSubstrate::install_spawn_manager`).
 pub fn init_spawn_manager(
     obj: &crate::rules::object_type::ObjectType,
     rules: &RuleSet,
     interner: &mut crate::sim::intern::StringInterner,
     frame: u32,
-) -> Option<Box<SpawnManagerState>> {
+) -> Option<SpawnManagerState> {
     let spawn_type_name = obj.spawns.as_deref()?;
     if obj.spawns_number <= 0 {
         return None;
@@ -510,7 +510,7 @@ pub fn init_spawn_manager(
         })
         .collect();
 
-    Some(Box::new(SpawnManagerState {
+    Some(SpawnManagerState {
         spawn_type: interner.intern(spawn_type_name),
         missile_family,
         regen_rate: obj.spawn_regen_rate,
@@ -522,7 +522,7 @@ pub fn init_spawn_manager(
         current_target: None,
         queued_target: None,
         mode: SpawnManagerMode::Idle,
-    }))
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -1151,9 +1151,8 @@ impl<'a, 'c> WorldSpawn<'a, 'c> {
     /// A host for an owner that carries a manager.
     fn new(sim: &'a mut Simulation, owner_id: u64, context: UninitContext<'c>) -> Option<Self> {
         sim.substrate
-            .entities
-            .get(owner_id)
-            .is_some_and(|owner| owner.spawn_manager.is_some())
+            .spawn_manager(owner_id)
+            .is_some()
             .then_some(Self {
                 sim,
                 owner_id,
@@ -1182,18 +1181,14 @@ impl SpawnHost for WorldSpawn<'_, '_> {
     fn manager(&mut self) -> &mut SpawnManagerState {
         self.sim
             .substrate
-            .entities
-            .get_mut(self.owner_id)
-            .and_then(|owner| owner.spawn_manager.as_mut())
+            .spawn_manager_mut(self.owner_id)
             .expect("a spawn manager keeps its owner for the call")
     }
 
     fn manager_ref(&self) -> &SpawnManagerState {
         self.sim
             .substrate
-            .entities
-            .get(self.owner_id)
-            .and_then(|owner| owner.spawn_manager.as_ref())
+            .spawn_manager(self.owner_id)
             .expect("a spawn manager keeps its owner for the call")
     }
 
@@ -1628,12 +1623,7 @@ fn launch_coordinate(
 ) -> Option<crate::sim::components::DriveCoord> {
     use crate::sim::combat::fire_coord;
 
-    let spawn_type = sim
-        .substrate
-        .entities
-        .get(owner_id)
-        .and_then(|owner| owner.spawn_manager.as_ref())?
-        .spawn_type;
+    let spawn_type = sim.substrate.spawn_manager(owner_id)?.spawn_type;
     let owner = sim.substrate.entities.get(owner_id)?;
     let obj = sim.object_type(owner.type_ref(), rules)?;
     let weapon = crate::sim::combat::combat_weapon::primary_for_tier(obj, owner.veterancy.rank())

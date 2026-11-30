@@ -439,7 +439,7 @@ impl Simulation {
                     .object_type(e.type_ref(), rules)
                     .is_some_and(|o| o.spawned)
                     && self.substrate.entities.get(other).is_some_and(|o| {
-                        o.spawn_manager.is_some()
+                        self.substrate.spawn_manager(o.stable_id()).is_some()
                             || self
                                 .interner
                                 .object_type(o.type_ref(), rules)
@@ -1023,16 +1023,23 @@ mod tests {
                 other.position.set_sub_x_for_test(SimFixed::from_num(128));
                 other.position.set_sub_y_for_test(SimFixed::from_num(128));
                 other.position.set_exact_z_leptons_for_test(Some(0));
-                if input["spawn_manager"].as_bool().unwrap_or(false) {
-                    other.spawn_manager = crate::sim::spawn_manager::init_spawn_manager(
-                        rules.object("BLOCKER").unwrap(),
-                        &rules,
-                        &mut sim.interner,
-                        100,
-                    );
-                    assert!(other.spawn_manager.is_some());
-                }
+                let wants_spawn_manager = input["spawn_manager"].as_bool().unwrap_or(false);
+                let spawn = wants_spawn_manager
+                    .then(|| {
+                        crate::sim::spawn_manager::init_spawn_manager(
+                            rules.object("BLOCKER").unwrap(),
+                            &rules,
+                            &mut sim.interner,
+                            100,
+                        )
+                    })
+                    .flatten();
+                let other_id = other.stable_id();
                 sim.substrate.entities.insert(other);
+                sim.substrate.install_spawn_manager(other_id, spawn);
+                if wants_spawn_manager {
+                    assert!(sim.substrate.spawn_manager(other_id).is_some());
+                }
                 if occupant.is_some() {
                     sim.add_entity_occupancy(2);
                 }
