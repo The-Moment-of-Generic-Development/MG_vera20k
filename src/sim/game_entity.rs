@@ -672,6 +672,7 @@ impl GameEntity {
         &mut self,
         object: Option<&crate::rules::object_type::ObjectType>,
         catalog: &external_modules::ModuleCatalog,
+        rows: &mut crate::sim::module_rows::ModuleRows,
     ) {
         let bits = external_modules::declared_bits(object, self, catalog);
         // §2.5.5 gate at the only write point: a bit must name a row of this
@@ -686,6 +687,9 @@ impl GameEntity {
             self.stable_id()
         );
         self.modules = bits;
+        // §2.5.1: the dense side table is the bitmap's index, so the whole-mask
+        // write moves it by the delta here, at the one stamp.
+        rows.members.restamp(self.stable_id(), bits.bits());
     }
 
     /// Record that `module`'s row is installed (`true`) or gone (`false`) (§2.5.5).

@@ -1039,32 +1039,15 @@ impl EntityStore {
         self.stored().map(|(id, _)| id).collect()
     }
 
-    /// The ids of the entities that declare `module`, ascending (§2.5.1,
-    /// §2.5.5).
+    /// Whether the slot holding `stable_id` is `Alive`: a module walk may
+    /// visit it (§2.5.3).
     ///
-    /// The bitmap decides membership, never a module's rows: a declared module
-    /// may have no row yet, while a row without its bit is a defect
-    /// ([crate::sim::external_modules::debug_check_module_rows]). This is a
-    /// filter over the store today — the per-module dense side table §2.5.1
-    /// asks for is not built, so a call is O(all entities).
-    pub(crate) fn ids_with_module(
-        &self,
-        module: crate::sim::entity_layout::ModuleIndex,
-    ) -> Vec<u64> {
-        let mut ids = Vec::new();
-        for (id, entity) in self.stored() {
-            if !entity.modules.contains(module) {
-                continue;
-            }
-            // A slot whose release began is no longer an entity to walk: it is
-            // leaving the store, and its hooks have already run (§2.5.3).
-            if let Some(slot) = self.slot(id) {
-                if self.states[slot as usize] == SlotState::Alive {
-                    ids.push(id);
-                }
-            }
-        }
-        ids
+    /// A module's dense id list is derived state and outlives nothing, so the
+    /// walk that reads it filters a slot whose release began here, where the
+    /// slot state lives.
+    pub(crate) fn is_walkable(&self, stable_id: u64) -> bool {
+        self.slot(stable_id)
+            .is_some_and(|slot| self.states[slot as usize] == SlotState::Alive)
     }
 
     /// A walk of the stored ids whose category `keep` selects, from the

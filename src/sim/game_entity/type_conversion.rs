@@ -231,8 +231,13 @@ impl Simulation {
         // bits are stamped from the destination type here, against this match's
         // module table, beside the re-mirror.
         let assembly = self.module_assembly();
-        if let Some(actor) = self.substrate.entities.get_mut(id) {
-            actor.sync_module_bits(Some(destination), assembly.catalog());
+        let substrate = &mut self.substrate;
+        if let Some(actor) = substrate.entities.get_mut(id) {
+            actor.sync_module_bits(
+                Some(destination),
+                assembly.catalog(),
+                &mut substrate.module_rows,
+            );
         }
         true
     }

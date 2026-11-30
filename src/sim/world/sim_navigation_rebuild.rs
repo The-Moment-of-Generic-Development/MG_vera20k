@@ -78,13 +78,14 @@ impl Simulation {
         let assembly = self.module_assembly();
         let catalog = assembly.catalog();
         let interner = &self.interner;
-        for entity in self.substrate.entities.values_mut() {
+        let substrate = &mut self.substrate;
+        for entity in substrate.entities.values_mut() {
             // A fixture may build an entity against another interner; such an
             // entity keeps the installed-probe bits instead of a type gate.
             let object = interner
                 .try_resolve(entity.type_ref())
                 .and_then(|name| rules.object(name));
-            entity.sync_module_bits(object, catalog);
+            entity.sync_module_bits(object, catalog, &mut substrate.module_rows);
         }
         // Rows that moved to the module table are installations the type alone
         // does not declare, so they re-name their bits after the stamp (E30/E31).

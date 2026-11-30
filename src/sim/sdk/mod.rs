@@ -574,12 +574,12 @@ impl<'a> UpdateCtx<'a> {
     /// (§2.5.1, §2.5.5), or `None` outside a batch step.
     ///
     /// There is no way to ask for another module's rows: the answer is the
-    /// chain row's own set. The walk is a filter over the store today (the
-    /// per-module dense side table of §2.5.1 is not built yet), so it is O(all
-    /// entities) per call; modules should call it once per step, not per entity.
+    /// chain row's own set. The walk reads the module's own dense id list
+    /// (§2.5.1), so it costs the step's own objects, not the store; modules
+    /// should still call it once per step, not per entity.
     pub fn own_entity_ids(&self) -> Option<Vec<u64>> {
         self.module
-            .map(|module| self.substrate.entities.ids_with_module(module))
+            .map(|module| self.substrate.ids_with_module(module))
     }
 
     /// Enter one chain row; the batch calls this before the row's hook.

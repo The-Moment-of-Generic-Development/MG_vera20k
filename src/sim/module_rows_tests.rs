@@ -726,3 +726,48 @@ fn a_miner_row_carries_its_bit_and_leaves_with_its_entity() {
     sim.substrate.forget_module_rows(20);
     assert!(sim.substrate.miner(20).is_none());
 }
+
+/// §2.5.1: a module's dense id list answers the walk in ascending id order —
+/// not in grant order — stays dense when a row goes, and loses a leaving
+/// entity with its rows.
+#[test]
+fn the_module_walk_reads_a_dense_list_in_id_order() {
+    let mut sim = crate::sim::world::Simulation::new();
+    for id in [21, 22, 23] {
+        sim.substrate
+            .entities
+            .insert(GameEntity::test_default(id, "HARV", "Americans", 20, 10));
+    }
+    let index = BuiltinModule::Miner.index();
+    let miner = || {
+        crate::sim::miner::Miner::new(
+            crate::sim::miner::MinerKind::War,
+            &crate::sim::miner::MinerConfig::default(),
+            0,
+        )
+    };
+    assert!(sim.substrate.ids_with_module(index).is_empty());
+    // Grant from the highest id down: the list is ordered by id, not by when
+    // each row arrived.
+    sim.substrate.install_miner(23, Some(miner()));
+    sim.substrate.install_miner(22, Some(miner()));
+    sim.substrate.install_miner(21, Some(miner()));
+    assert_eq!(sim.substrate.ids_with_module(index), vec![21, 22, 23]);
+    // Another module's list is its own: nobody carries cloak.
+    assert_eq!(
+        sim.substrate.ids_with_module(BuiltinModule::Cloak.index()),
+        Vec::<u64>::new()
+    );
+    // Dropping the middle row leaves the list dense.
+    sim.substrate.install_miner(22, None);
+    assert_eq!(sim.substrate.ids_with_module(index), vec![21, 23]);
+    crate::sim::external_modules::debug_check_module_rows(
+        &sim.substrate.entities,
+        &sim.substrate.module_rows,
+        crate::sim::external_modules::table(),
+    );
+    // A leaving entity is forgotten with its rows.
+    sim.substrate.entities.remove(21);
+    sim.substrate.forget_module_rows(21);
+    assert_eq!(sim.substrate.ids_with_module(index), vec![23]);
+}

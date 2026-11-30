@@ -177,6 +177,11 @@ fn a_miner_row_without_its_bit_is_refused() {
         .get_mut(7)
         .unwrap()
         .note_module(crate::sim::entity_layout::BuiltinModule::Miner, false);
+    rows.members.note(
+        7,
+        crate::sim::entity_layout::BuiltinModule::Miner.index(),
+        false,
+    );
     crate::sim::external_modules::debug_check_module_rows(
         &entities,
         &rows,
@@ -418,7 +423,11 @@ fn manager_modules_follow_their_type_keys() {
          [SLAV]\nStrength=125\nSpeed=3\nSlaved=yes\n",
     );
     let mut carrier_stamped = GameEntity::test_default(3, "CARRIER", "Americans", 5, 5);
-    carrier_stamped.sync_module_bits(Some(&carrier), catalog);
+    carrier_stamped.sync_module_bits(
+        Some(&carrier),
+        catalog,
+        &mut crate::sim::module_rows::ModuleRows::default(),
+    );
     assert!(
         carrier_stamped
             .modules
@@ -436,7 +445,11 @@ fn manager_modules_follow_their_type_keys() {
     );
 
     let mut master_stamped = GameEntity::test_default(4, "SMIN", "Americans", 5, 5);
-    master_stamped.sync_module_bits(Some(&master), catalog);
+    master_stamped.sync_module_bits(
+        Some(&master),
+        catalog,
+        &mut crate::sim::module_rows::ModuleRows::default(),
+    );
     assert!(
         master_stamped
             .modules
@@ -449,7 +462,11 @@ fn manager_modules_follow_their_type_keys() {
     );
 
     let mut tank = GameEntity::test_default(5, "MTNK", "Americans", 5, 5);
-    tank.sync_module_bits(Some(&childless), catalog);
+    tank.sync_module_bits(
+        Some(&childless),
+        catalog,
+        &mut crate::sim::module_rows::ModuleRows::default(),
+    );
     assert!(!tank.modules.contains(BuiltinModule::Spawn.index()));
     assert!(!tank.modules.contains(BuiltinModule::Slave.index()));
     assert!(

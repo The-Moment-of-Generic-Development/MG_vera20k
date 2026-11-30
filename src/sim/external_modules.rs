@@ -830,6 +830,31 @@ pub(crate) fn debug_check_module_rows(
             entity.stable_id()
         );
     }
+    // §2.5.1: the dense side table is the bitmap's index, so it must answer
+    // exactly the bits the entities carry — no missing member, no stale one.
+    for entity in entities.values() {
+        let id = entity.stable_id();
+        assert_eq!(
+            module_rows.members.mask(id),
+            entity.modules.bits(),
+            "entity {id} carries module bits its member table does not index (§2.5.1: the bitmap and the table answer the same set)"
+        );
+    }
+    for meta in catalog.registry().as_slice() {
+        for &id in module_rows.members.ids(meta.index) {
+            let entity = entities.get(id).unwrap_or_else(|| {
+                panic!(
+                    "member {id} of module {} outlives its entity (§2.5.1: a member names a live entity)",
+                    meta.name
+                )
+            });
+            assert!(
+                entity.modules.contains(meta.index),
+                "entity {id} is a member of module {} without carrying its bit (§2.5.1)",
+                meta.name
+            );
+        }
+    }
     let miner = BuiltinModule::Miner.index();
     for id in module_rows.miner.ids() {
         let entity = entities.get(id).unwrap_or_else(|| {

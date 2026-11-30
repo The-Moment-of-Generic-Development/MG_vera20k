@@ -183,7 +183,8 @@ impl Simulation {
         assembly.sdk().run_construction(&mut ctx);
         // Bits are the type's declaration (§2.5.5) read against this match's
         // table, so the stamp takes both the type and the catalog.
-        ctx.ge.sync_module_bits(ctx.obj, assembly.catalog());
+        ctx.ge
+            .sync_module_bits(ctx.obj, assembly.catalog(), ctx.module_rows);
     }
 }
 

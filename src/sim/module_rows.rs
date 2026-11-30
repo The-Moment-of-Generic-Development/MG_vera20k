@@ -127,6 +127,12 @@ pub(crate) struct ModuleRows {
     /// Native notes: docs/zh-CN/game-entity-native-notes.md §miner
     #[serde(default)]
     pub(crate) miner: ModulePool<Miner>,
+    /// The dense side table of the bitmap (§2.5.1): per module, the ids that
+    /// carry its bit, ascending, so a step walks its own objects instead of
+    /// filtering the store. Derived from the entity bitmaps, never saved or
+    /// hashed — a load rebuilds it (`renote_moved_module_bits`).
+    #[serde(skip)]
+    pub(crate) members: crate::sim::module_members::ModuleMembers,
 }
 
 impl ModuleRows {
@@ -193,10 +199,24 @@ impl ObjectSubstrate {
         Some(anim)
     }
 
-    fn note_behind_anim_row(&mut self, id: u64, installed: bool) {
+    /// Write one module bit and the side table's membership together (§2.5.1).
+    ///
+    /// The entity's bitmap stays the source of truth; the table is its index, so
+    /// one call writes both and the frame gate checks they agree.
+    pub(crate) fn note_module_index(
+        &mut self,
+        id: u64,
+        module: crate::sim::entity_layout::ModuleIndex,
+        present: bool,
+    ) {
         if let Some(entity) = self.entities.get_mut(id) {
-            entity.note_module(BuiltinModule::BehindAnim, installed);
+            entity.modules.set(module, present);
         }
+        self.module_rows.members.note(id, module, present);
+    }
+
+    fn note_behind_anim_row(&mut self, id: u64, installed: bool) {
+        self.note_module_index(id, BuiltinModule::BehindAnim.index(), installed);
     }
 
     /// The Ares attached-super row `id` carries, if any.
@@ -253,9 +273,7 @@ impl ObjectSubstrate {
     }
 
     fn note_ares_super_row(&mut self, id: u64, installed: bool) {
-        if let Some(entity) = self.entities.get_mut(id) {
-            entity.note_module(BuiltinModule::AresSuper, installed);
-        }
+        self.note_module_index(id, BuiltinModule::AresSuper.index(), installed);
     }
 
     /// The recoil row `id` carries, if its type declared `TurretRecoil=`.
@@ -342,9 +360,7 @@ impl ObjectSubstrate {
     }
 
     fn note_damage_fires_row(&mut self, id: u64, installed: bool) {
-        if let Some(entity) = self.entities.get_mut(id) {
-            entity.note_module(BuiltinModule::DamageFires, installed);
-        }
+        self.note_module_index(id, BuiltinModule::DamageFires.index(), installed);
     }
 
     /// The foot tube row `id` holds, if any.
@@ -510,9 +526,7 @@ impl ObjectSubstrate {
     }
 
     fn note_invulnerability_row(&mut self, id: u64, installed: bool) {
-        if let Some(entity) = self.entities.get_mut(id) {
-            entity.note_module(BuiltinModule::Invulnerability, installed);
-        }
+        self.note_module_index(id, BuiltinModule::Invulnerability.index(), installed);
     }
 
     /// The bomb row `id` carries, if any: its fuse, planter and retained cue.
@@ -567,9 +581,7 @@ impl ObjectSubstrate {
     }
 
     fn note_bomb_row(&mut self, id: u64, installed: bool) {
-        if let Some(entity) = self.entities.get_mut(id) {
-            entity.note_module(BuiltinModule::Bomb, installed);
-        }
+        self.note_module_index(id, BuiltinModule::Bomb.index(), installed);
     }
 
     /// The mind-control manager `id` owns, if any: its control links, captives
@@ -626,9 +638,7 @@ impl ObjectSubstrate {
     }
 
     fn note_capture_manager_row(&mut self, id: u64, installed: bool) {
-        if let Some(entity) = self.entities.get_mut(id) {
-            entity.note_module(BuiltinModule::Capture, installed);
-        }
+        self.note_module_index(id, BuiltinModule::Capture.index(), installed);
     }
 
     /// The slave manager `id` owns, if any: its nodes, slaves and state.
@@ -662,14 +672,8 @@ impl ObjectSubstrate {
     /// the same manager for a later reattach (the Ares driver change), so the
     /// caller owns it now.
     pub(crate) fn take_slave_manager(&mut self, id: u64) -> Option<SlaveManager> {
-        let ObjectSubstrate {
-            entities,
-            module_rows,
-            ..
-        } = self;
-        let entity = entities.get_mut(id)?;
-        let manager = module_rows.slave_manager.remove(id)?;
-        entity.note_module(BuiltinModule::Slave, false);
+        let manager = self.module_rows.slave_manager.remove(id)?;
+        self.note_slave_manager_row(id, false);
         Some(manager)
     }
 
@@ -681,9 +685,7 @@ impl ObjectSubstrate {
     }
 
     fn note_slave_manager_row(&mut self, id: u64, installed: bool) {
-        if let Some(entity) = self.entities.get_mut(id) {
-            entity.note_module(BuiltinModule::Slave, installed);
-        }
+        self.note_module_index(id, BuiltinModule::Slave.index(), installed);
     }
 
     /// The cloak row of `id`, if any: state, progress, timers and fade stage.
@@ -755,9 +757,7 @@ impl ObjectSubstrate {
     }
 
     fn note_cloak_row(&mut self, id: u64, installed: bool) {
-        if let Some(entity) = self.entities.get_mut(id) {
-            entity.note_module(BuiltinModule::Cloak, installed);
-        }
+        self.note_module_index(id, BuiltinModule::Cloak.index(), installed);
     }
 
     /// The spawn-manager pool `id` owns, if any: its slots, timers and target.
@@ -825,9 +825,7 @@ impl ObjectSubstrate {
     }
 
     fn note_spawn_manager_row(&mut self, id: u64, installed: bool) {
-        if let Some(entity) = self.entities.get_mut(id) {
-            entity.note_module(BuiltinModule::Spawn, installed);
-        }
+        self.note_module_index(id, BuiltinModule::Spawn.index(), installed);
     }
 
     /// The disguise row `id` carries, if any.
@@ -868,9 +866,7 @@ impl ObjectSubstrate {
     }
 
     fn note_disguise_row(&mut self, id: u64, installed: bool) {
-        if let Some(entity) = self.entities.get_mut(id) {
-            entity.note_module(BuiltinModule::Disguise, installed);
-        }
+        self.note_module_index(id, BuiltinModule::Disguise.index(), installed);
     }
 
     /// The miner row `id` carries (the harvest FSM latches, cargo and the
@@ -905,15 +901,11 @@ impl ObjectSubstrate {
     }
 
     fn note_miner_row(&mut self, id: u64, installed: bool) {
-        if let Some(entity) = self.entities.get_mut(id) {
-            entity.note_module(BuiltinModule::Miner, installed);
-        }
+        self.note_module_index(id, BuiltinModule::Miner.index(), installed);
     }
 
     fn note_rocking_row(&mut self, id: u64, installed: bool) {
-        if let Some(entity) = self.entities.get_mut(id) {
-            entity.note_module(BuiltinModule::Rocking, installed);
-        }
+        self.note_module_index(id, BuiltinModule::Rocking.index(), installed);
     }
 
     /// One `RockingUpdate70B570` visit on `id`'s row; `true` requests the C4
@@ -970,6 +962,27 @@ impl ObjectSubstrate {
         self.module_rows.spawn_manager.remove(id);
         self.module_rows.disguise.remove(id);
         self.module_rows.miner.remove(id);
+        // The dense side table is derived state: it must forget the id with the
+        // rows, or a walk would name an entity the store no longer holds.
+        self.module_rows.members.forget(id);
+    }
+
+    /// The ids that carry `module`, ascending (§2.5.1): the module's own dense
+    /// list, so a walk costs the module's size and not the store's.
+    ///
+    /// A slot whose release began is left out: it is leaving the store, and its
+    /// hooks have already run (§2.5.3).
+    pub(crate) fn ids_with_module(
+        &self,
+        module: crate::sim::entity_layout::ModuleIndex,
+    ) -> Vec<u64> {
+        self.module_rows
+            .members
+            .ids(module)
+            .iter()
+            .copied()
+            .filter(|&id| self.entities.is_walkable(id))
+            .collect()
     }
 
     /// Re-name the bits of every row that moved to the module table.
@@ -1000,17 +1013,13 @@ impl ObjectSubstrate {
             self.note_ares_super_row(id, true);
         }
         for id in voxel_recoils {
-            if let Some(entity) = self.entities.get_mut(id) {
-                entity.note_module(BuiltinModule::VoxelRecoil, true);
-            }
+            self.note_module_index(id, BuiltinModule::VoxelRecoil.index(), true);
         }
         for id in damage_fires {
             self.note_damage_fires_row(id, true);
         }
         for id in tubes {
-            if let Some(entity) = self.entities.get_mut(id) {
-                entity.note_module(BuiltinModule::LowBridgeTube, true);
-            }
+            self.note_module_index(id, BuiltinModule::LowBridgeTube.index(), true);
         }
         for id in rockings {
             self.note_rocking_row(id, true);
@@ -1039,6 +1048,10 @@ impl ObjectSubstrate {
         for id in miners {
             self.note_miner_row(id, true);
         }
+        // The rows and the stamps above re-named every bit; the dense table is
+        // rebuilt from the finished bitmaps, in ascending id order, so a load
+        // walks in the order a live construction produced.
+        self.module_rows.members.rebuild(&self.entities);
     }
 }
 
@@ -1061,6 +1074,8 @@ pub(crate) fn install_voxel_recoil_row(
         rows.voxel_recoil.remove(id);
     }
     entity.note_module(BuiltinModule::VoxelRecoil, config.enabled());
+    rows.members
+        .note(id, BuiltinModule::VoxelRecoil.index(), config.enabled());
 }
 
 /// The one place a foot tube row and its bit are installed together: the entry
@@ -1075,10 +1090,14 @@ pub(crate) fn install_low_bridge_tube_row(
         Some(state) => {
             rows.low_bridge_tube.insert(id, state);
             entity.note_module(BuiltinModule::LowBridgeTube, true);
+            rows.members
+                .note(id, BuiltinModule::LowBridgeTube.index(), true);
         }
         None => {
             rows.low_bridge_tube.remove(id);
             entity.note_module(BuiltinModule::LowBridgeTube, false);
+            rows.members
+                .note(id, BuiltinModule::LowBridgeTube.index(), false);
         }
     }
 }
@@ -1273,6 +1292,8 @@ pub(crate) fn install_bomb_row(
 ) {
     let id = entity.stable_id();
     entity.note_module(BuiltinModule::Bomb, bomb.is_some());
+    rows.members
+        .note(id, BuiltinModule::Bomb.index(), bomb.is_some());
     match bomb {
         Some(bomb) => rows.bomb.insert(id, bomb),
         None => {
@@ -1302,6 +1323,8 @@ pub(crate) fn install_capture_manager_row(
 ) {
     let id = entity.stable_id();
     entity.note_module(BuiltinModule::Capture, manager.is_some());
+    rows.members
+        .note(id, BuiltinModule::Capture.index(), manager.is_some());
     match manager {
         Some(manager) => rows.capture_manager.insert(id, manager),
         None => {
@@ -1333,6 +1356,8 @@ pub(crate) fn install_cloak_row(
 ) {
     let id = entity.stable_id();
     entity.note_module(BuiltinModule::Cloak, cloak.is_some());
+    rows.members
+        .note(id, BuiltinModule::Cloak.index(), cloak.is_some());
     match cloak {
         Some(cloak) => rows.cloak.insert(id, cloak),
         None => {
@@ -1351,6 +1376,8 @@ pub(crate) fn install_slave_manager_row(
 ) {
     let id = entity.stable_id();
     entity.note_module(BuiltinModule::Slave, manager.is_some());
+    rows.members
+        .note(id, BuiltinModule::Slave.index(), manager.is_some());
     match manager {
         Some(manager) => rows.slave_manager.insert(id, manager),
         None => {
@@ -1402,6 +1429,8 @@ pub(crate) fn install_spawn_manager_row(
 ) {
     let id = entity.stable_id();
     entity.note_module(BuiltinModule::Spawn, manager.is_some());
+    rows.members
+        .note(id, BuiltinModule::Spawn.index(), manager.is_some());
     match manager {
         Some(manager) => rows.spawn_manager.insert(id, manager),
         None => {
@@ -1420,6 +1449,8 @@ pub(crate) fn install_miner_row(
 ) {
     let id = entity.stable_id();
     entity.note_module(BuiltinModule::Miner, miner.is_some());
+    rows.members
+        .note(id, BuiltinModule::Miner.index(), miner.is_some());
     match miner {
         Some(miner) => rows.miner.insert(id, miner),
         None => {
@@ -1477,6 +1508,8 @@ pub(crate) fn install_disguise_row(
 ) {
     let id = entity.stable_id();
     entity.note_module(BuiltinModule::Disguise, disguise.is_some());
+    rows.members
+        .note(id, BuiltinModule::Disguise.index(), disguise.is_some());
     match disguise {
         Some(disguise) => rows.disguise.insert(id, disguise),
         None => {
@@ -1524,6 +1557,11 @@ pub(crate) fn install_invulnerability_row(
     state: InvulnerabilityState,
 ) {
     entity.note_module(BuiltinModule::Invulnerability, true);
+    rows.members.note(
+        entity.stable_id(),
+        BuiltinModule::Invulnerability.index(),
+        true,
+    );
     rows.invulnerability.insert(entity.stable_id(), state);
 }
 

@@ -105,18 +105,20 @@ fn an_extension_step_that_panics_does_not_stop_the_chain() {
 #[test]
 fn a_releasing_slot_is_not_walked_as_a_module_owner() {
     use crate::sim::entity_layout::BuiltinModule;
-    let mut store = EntityStore::new();
-    let mut entity = GameEntity::test_default(7, "HARV", "Americans", 10, 10);
-    entity.modules.insert(BuiltinModule::Miner.index());
-    let id = store.insert(entity);
+    use crate::sim::world::ObjectSubstrate;
+    let mut substrate = ObjectSubstrate::new();
+    let id = substrate
+        .entities
+        .insert(GameEntity::test_default(7, "HARV", "Americans", 10, 10));
+    substrate.note_module_index(id, BuiltinModule::Miner.index(), true);
     assert_eq!(
-        store.ids_with_module(BuiltinModule::Miner.index()),
+        substrate.ids_with_module(BuiltinModule::Miner.index()),
         vec![id],
         "an Alive slot that declares the module is walked"
     );
-    assert_eq!(store.begin_release(id), ReleaseStart::Started);
+    assert_eq!(substrate.entities.begin_release(id), ReleaseStart::Started);
     assert!(
-        store
+        substrate
             .ids_with_module(BuiltinModule::Miner.index())
             .is_empty(),
         "a Releasing slot is left out of the walk"

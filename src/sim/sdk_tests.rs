@@ -321,18 +321,37 @@ fn an_update_hook_walks_exactly_the_entities_that_declare_it() {
     let tables = merge_claims([first, second]).expect("distinct names");
 
     let mut substrate = ObjectSubstrate::new();
-    let mut only_first =
-        crate::sim::game_entity::GameEntity::test_default(11, "MTNK", "Americans", 1, 1);
-    only_first.modules.insert(module(4));
-    substrate.entities.insert(only_first);
-    let mut only_second =
-        crate::sim::game_entity::GameEntity::test_default(12, "MTNK", "Americans", 2, 2);
-    only_second.modules.insert(module(5));
-    substrate.entities.insert(only_second);
-    let mut both = crate::sim::game_entity::GameEntity::test_default(13, "MTNK", "Americans", 3, 3);
-    both.modules.insert(module(4));
-    both.modules.insert(module(5));
-    substrate.entities.insert(both);
+    substrate
+        .entities
+        .insert(crate::sim::game_entity::GameEntity::test_default(
+            11,
+            "MTNK",
+            "Americans",
+            1,
+            1,
+        ));
+    substrate.note_module_index(11, module(4), true);
+    substrate
+        .entities
+        .insert(crate::sim::game_entity::GameEntity::test_default(
+            12,
+            "MTNK",
+            "Americans",
+            2,
+            2,
+        ));
+    substrate.note_module_index(12, module(5), true);
+    substrate
+        .entities
+        .insert(crate::sim::game_entity::GameEntity::test_default(
+            13,
+            "MTNK",
+            "Americans",
+            3,
+            3,
+        ));
+    substrate.note_module_index(13, module(4), true);
+    substrate.note_module_index(13, module(5), true);
 
     let mut ctx = UpdateCtx::new(&mut substrate, 1);
     assert_eq!(ctx.module(), None, "outside a step there is no module");
