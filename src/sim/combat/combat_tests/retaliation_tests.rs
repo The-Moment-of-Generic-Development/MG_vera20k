@@ -498,12 +498,8 @@ fn gsi_04_07_should_retaliate_world_refusals() {
     let (mut sim, rules) = tank(false);
     let victim_owner = sim.interner.intern("Victim");
     sim.substrate
-        .entities
-        .get_mut(GATE_SOURCE)
+        .disguise_mut(GATE_SOURCE, 0)
         .unwrap()
-        .seldom
-        .disguise
-        .get_or_insert_with(Default::default)
         .acquire(0, None, Some(victim_owner));
     assert!(!should_retaliate(&sim, &rules, GATE_VICTIM, GATE_SOURCE));
     // `0x00708905..0x007089A5`: a human's C4 infantryman leaves a building

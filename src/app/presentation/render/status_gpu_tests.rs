@@ -550,10 +550,11 @@ fn a_hovered_enemy_mirage_worn_as_terrain_draws_no_health_strip() {
         entity.seldom.selection.set_selected_for_test(selected);
         let mut disguise = crate::sim::cloak_disguise::DisguiseRuntime::new(0);
         disguise.acquire(0, None, None);
-        entity.seldom.disguise = Some(disguise);
         *sim.fog_mut_for_test() = crate::sim::vision::FogState::new(64, 64);
         sim.fog_mut_for_test().reveal_all_for_owner(player);
         sim.entities_mut_for_test().insert(entity);
+        sim.substrate_mut_for_test()
+            .install_disguise_for_test(1, Some(disguise));
         sim.resubmit_entity_display_for_test(1);
         techno_extras_for_parent(
             &sim,
@@ -1451,6 +1452,7 @@ fn native_status_controls(fixture: &'static str, type_name: &str, category: Enti
                 entity.lifecycle.set_in_limbo_for_test(false);
                 let mut cloak_prior = None;
                 let mut spawn_prior = None;
+                let mut disguise_prior = None;
                 if let Some(repairing) = actor["repairing"].as_bool() {
                     crate::sim::arena_fixture::install_status_repair(&mut entity, repairing);
                 }
@@ -1481,7 +1483,7 @@ fn native_status_controls(fixture: &'static str, type_name: &str, category: Enti
                             .unwrap_or(false)
                             .then_some(owner),
                     );
-                    entity.seldom.disguise = Some(disguise);
+                    disguise_prior = Some(disguise);
                 }
                 let cell = ((xyz[0] / 256) as u16, (xyz[1] / 256) as u16);
                 if let Some(bits) = input["cell_bits"].as_u64() {
@@ -1715,6 +1717,10 @@ fn native_status_controls(fixture: &'static str, type_name: &str, category: Enti
                     assert_eq!(serde_json::json!(rgb), native_actor["house_rgb"]);
                 }
                 sim.entities_mut_for_test().insert(entity);
+                if let Some(disguise) = disguise_prior {
+                    sim.substrate_mut_for_test()
+                        .install_disguise_for_test(id, Some(disguise));
+                }
                 if let Some(manager) = spawn_prior {
                     sim.substrate_mut_for_test()
                         .install_spawn_manager_for_test(id, Some(manager));

@@ -3468,10 +3468,11 @@ mod tests {
                     false,
                 );
                 entity.lifecycle.set_in_limbo_for_test(false);
+                let mut disguise_prior = None;
                 if disguised {
                     let mut disguise = crate::sim::cloak_disguise::DisguiseRuntime::new(0);
                     disguise.acquire(0, None, None);
-                    entity.seldom.disguise = Some(disguise);
+                    disguise_prior = Some(disguise);
                 }
                 entity
                     .seldom
@@ -3484,6 +3485,10 @@ mod tests {
                         input["discovered"].as_bool().unwrap(),
                     );
                 sim.entities_mut_for_test().insert(entity);
+                if let Some(disguise) = disguise_prior {
+                    sim.substrate_mut_for_test()
+                        .install_disguise_for_test(1, Some(disguise));
+                }
                 sim.resubmit_entity_display_for_test(1);
                 sim.session_mut_for_test()
                     .set_current_house_for_test(Some(player));
@@ -3566,8 +3571,9 @@ mod tests {
             entity.seldom.selection.set_selected_for_test(selected);
             let mut disguise = crate::sim::cloak_disguise::DisguiseRuntime::new(0);
             disguise.acquire(0, None, None);
-            entity.seldom.disguise = Some(disguise);
             sim.entities_mut_for_test().insert(entity);
+            sim.substrate_mut_for_test()
+                .install_disguise_for_test(1, Some(disguise));
             sim.resubmit_entity_display_for_test(1);
             health_bar_drawable(
                 &sim,
@@ -3723,12 +3729,17 @@ mod tests {
                 false,
             );
             entity.lifecycle.set_in_limbo_for_test(false);
+            let mut disguise_prior = None;
             if disguised {
                 let mut disguise = crate::sim::cloak_disguise::DisguiseRuntime::new(0);
                 disguise.acquire(0, None, None);
-                entity.seldom.disguise = Some(disguise);
+                disguise_prior = Some(disguise);
             }
             sim.entities_mut_for_test().insert(entity);
+            if let Some(disguise) = disguise_prior {
+                sim.substrate_mut_for_test()
+                    .install_disguise_for_test(1, Some(disguise));
+            }
             sim.session_mut_for_test()
                 .set_current_house_for_test(Some(player));
             let frame = frame_of(&sim);

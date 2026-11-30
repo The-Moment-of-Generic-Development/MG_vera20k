@@ -523,6 +523,7 @@ pub(crate) fn prepare_presentation_manifest(
             theater_iso_palette,
             None, // initial build — no existing cache
             Some(sim.interner()),
+            &|id| sim.substrate().disguise(id).copied(),
         )
     });
     // Init_Game52BFCE..52C075 builds the global 53-row plain Convert

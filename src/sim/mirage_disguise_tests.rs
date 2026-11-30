@@ -56,11 +56,9 @@ pub(in crate::sim) fn assert_entity_state(
     native: &Value,
     context: &str,
 ) {
-    let entity = sim.substrate.entities.get(id).unwrap();
-    let state = entity
-        .seldom
-        .disguise
-        .as_ref()
+    let state = sim
+        .substrate
+        .disguise(id)
         .expect("Techno constructor state");
     assert_eq!(
         json!({
@@ -104,9 +102,10 @@ fn fixture(row: &Value) -> Simulation {
     entity.position.set_exact_z_leptons_for_test(Some(z));
     entity.health.set_for_test(signed(&before["health"]));
     entity.locomotor = Some(LocomotorState::for_test_kind(LocomotorKind::Drive));
-    entity.seldom.disguise = Some(state_from_native(&mut sim, before));
+    let disguise = state_from_native(&mut sim, before);
     let origin = (entity.position.rx(), entity.position.ry());
     sim.substrate.entities.insert(entity);
+    sim.substrate.install_disguise(1, Some(disguise));
     let tile = row["input"]["tile_index"].as_i64().unwrap_or(0) as i32;
     let mut grid = test_grid(128, 128, |rx, ry| {
         let mut cell = test_flat_cell(rx, ry);
@@ -373,7 +372,7 @@ fn native_mirage_object_load_preserves_reveal_and_retained_continuations() {
 }
 
 #[test]
-fn native_mirage_constructor_initializes_identity_and_timer_frame() {
+fn native_mirage_constructor_state_is_materialized_on_first_write() {
     let native = corpus();
     let expected = &native["initialization"]["actor_constructor"];
     assert_eq!(expected["reveal_middle_raw"], 0xa5a5a5a5_u32);
@@ -396,6 +395,12 @@ fn native_mirage_constructor_initializes_identity_and_timer_frame() {
         signed(&expected["reveal_start"]) as u32,
     );
     sim.substrate.entities.insert(entity);
+    assert!(
+        sim.substrate.disguise(1).is_none(),
+        "the constructor no longer materializes the runtime; the first write does"
+    );
+    let frame = signed(&expected["reveal_start"]) as u32;
+    sim.substrate.disguise_mut(1, frame);
     assert_state(&sim, expected, "full poisoned Unit constructor");
 }
 

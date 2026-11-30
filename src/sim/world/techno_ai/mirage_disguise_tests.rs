@@ -35,9 +35,7 @@ fn mirage(destination: Option<DriveCoord>) -> (Simulation, RuleSet) {
 
 fn disguised(sim: &Simulation) -> bool {
     sim.substrate
-        .entities
-        .get(1)
-        .and_then(|entity| entity.seldom.disguise.as_ref())
+        .disguise(1)
         .is_some_and(|disguise| disguise.is_disguised())
 }
 
@@ -55,14 +53,7 @@ fn an_idle_retail_mirage_retains_its_disguise_without_another_scenario_draw() {
     sim.session.set_binary_frame_for_test(100);
     sim.update_unit_disguise(1, &retail.rules).unwrap();
     assert!(disguised(&sim));
-    let initial = sim
-        .substrate
-        .entities
-        .get(1)
-        .unwrap()
-        .seldom
-        .disguise
-        .clone();
+    let initial = sim.substrate.disguise(1).cloned();
     let scenario = sim.scenario_rng.logical_state();
     sim.session.set_binary_frame_for_test(101);
     sim.update_unit_disguise(1, &retail.rules).unwrap();
@@ -71,10 +62,7 @@ fn an_idle_retail_mirage_retains_its_disguise_without_another_scenario_draw() {
         scenario,
         "an already-disguised idle visit must not choose another tree"
     );
-    assert_eq!(
-        sim.substrate.entities.get(1).unwrap().seldom.disguise,
-        initial
-    );
+    assert_eq!(sim.substrate.disguise(1), initial.as_ref());
 }
 
 /// Original746A72/746A78 acquire a terrain type and NULL disguise house;
@@ -88,7 +76,7 @@ fn an_idle_retail_mirage_hides_from_an_ordinary_enemy_observer() {
     let enemy = sim.interner.intern("Russians");
     sim.update_unit_disguise(1, &retail.rules).unwrap();
     let entity = sim.substrate.entities.get(1).unwrap();
-    assert!(entity.is_disguised_to(enemy, None, None, &sim.interner,));
+    assert!(entity.is_disguised_to(enemy, None, None, &sim.interner, sim.substrate.disguise(1),));
 }
 
 /// A Mirage whose Drive has a destination is moving, so UpdateDisguise takes
@@ -98,11 +86,9 @@ fn an_idle_retail_mirage_hides_from_an_ordinary_enemy_observer() {
 fn a_disguised_mirage_whose_drive_has_a_destination_drops_its_disguise() {
     let (mut sim, rules) = mirage(Some(DriveCoord::cell(9, 5, 0)));
     let tree = sim.interner.intern("TREE01");
-    let entity = sim.substrate.entities.get_mut(1).expect("mirage");
-    entity
-        .seldom
-        .disguise
-        .get_or_insert_with(Default::default)
+    sim.substrate
+        .disguise_mut(1, 0)
+        .expect("mirage")
         .acquire(0, Some(tree), None);
     assert!(disguised(&sim));
     sim.update_unit_disguise(1, &rules).unwrap();
@@ -225,6 +211,7 @@ fn whole_unit_fixture(
     ] {
         let before = &actors[role];
         assert_eq!(before["pointer"], roles[role]);
+        let mut disguise: Option<crate::sim::cloak_disguise::DisguiseRuntime> = None;
         let id = fixture.sim.substrate.allocate_stable_id();
         pointers.insert(roles[role].as_str().unwrap().to_owned(), id);
         let object = rules.object(before["type_name"].as_str().unwrap()).unwrap();
@@ -299,11 +286,10 @@ fn whole_unit_fixture(
                 signed(&foot["body_facing_words"][0]) as u16,
                 signed(&foot["body_facing_words"][2]) as u32,
             );
-            entity.seldom.disguise =
-                Some(crate::sim::cloak_disguise::mirage_tests::state_from_native(
-                    &mut fixture.sim,
-                    &first["before"],
-                ));
+            disguise = Some(crate::sim::cloak_disguise::mirage_tests::state_from_native(
+                &mut fixture.sim,
+                &first["before"],
+            ));
             for key in ["archive", "target", "nav", "aux"] {
                 assert_eq!(
                     foot[key], "0x0",
@@ -316,6 +302,9 @@ fn whole_unit_fixture(
             entity.infantry = Some(InfantryRuntime::new());
         }
         fixture.sim.substrate.entities.insert(entity);
+        if let Some(disguise) = disguise {
+            fixture.sim.substrate.install_disguise(id, Some(disguise));
+        }
         if before["limbo"] == 0 {
             fixture.sim.substrate.occupancy.add(
                 rx,

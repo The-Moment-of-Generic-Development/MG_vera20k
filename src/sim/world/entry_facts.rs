@@ -481,6 +481,7 @@ impl BlockerFacts {
         frame: u32,
         curtain: Option<&crate::sim::superweapon::invulnerability::InvulnerabilityState>,
         cloak: Option<&crate::sim::cloak_disguise::CloakRuntime>,
+        disguise: Option<&crate::sim::cloak_disguise::DisguiseRuntime>,
     ) -> Self {
         Self {
             owner: b.owner(),
@@ -494,7 +495,7 @@ impl BlockerFacts {
             rotating: b.body_facing.is_rotating(frame),
             warped_out: b.is_warped_out(),
             fully_cloaked: cloak.is_some_and(|s| s.is_fully_cloaked()),
-            disguised: b.seldom.disguise.as_ref().is_some_and(|s| s.is_disguised()),
+            disguised: disguise.is_some_and(|s| s.is_disguised()),
             open_gate: b.is_open_gate(),
             bunker_occupied: b.bunker.occupant().is_some(),
             foot_occupation: b.foot_occupation_enabled(),
@@ -567,6 +568,7 @@ mod tests {
         BlockerFacts::of(
             &GameEntity::test_default(id, "MTNK", "Americans", rx, 0),
             0,
+            None,
             None,
             None,
         )

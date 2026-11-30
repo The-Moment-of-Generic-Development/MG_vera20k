@@ -117,10 +117,9 @@ pub(crate) fn observer_draw_context(
         (None, name) => crate::map::houses::is_allied_with(alliances.as_map(), name, owner_name),
     });
     let object = rules.and_then(|r| sim.interner().object_type(entity.type_ref(), r));
-    let disguise_cell = entity
-        .seldom
-        .disguise
-        .as_ref()
+    let disguise_cell = sim
+        .substrate()
+        .disguise(entity.stable_id())
         .filter(|disguise| disguise.is_disguised())
         .and(sim.resolved_terrain())
         .map(|terrain| {

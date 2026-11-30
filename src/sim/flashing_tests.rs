@@ -4,7 +4,6 @@
 
 use crate::rules::ini_parser::IniFile;
 use crate::rules::ruleset::RuleSet;
-use crate::sim::cloak_disguise::DisguiseRuntime;
 use crate::sim::command::{Command, CommandEnvelope};
 use crate::sim::house_state::HouseState;
 use crate::sim::world::{FrameEffects, Simulation};
@@ -201,12 +200,8 @@ fn a_unit_disguised_without_a_house_stays_dark_to_the_enemy_player() {
     let worn = Some(sim.interner.intern("E1"));
     for id in [mirage, spy] {
         sim.substrate
-            .entities
-            .get_mut(id)
+            .disguise_mut(id, 0)
             .unwrap()
-            .seldom
-            .disguise
-            .get_or_insert_with(|| DisguiseRuntime::new(0))
             .acquire(0, worn, None);
     }
     Simulation::flash_object(
@@ -294,12 +289,8 @@ fn a_building_flashes_unless_its_raw_disguise_flag_is_up() {
     );
     assert_eq!(flash(&sim, power), 7);
     sim.substrate
-        .entities
-        .get_mut(power)
+        .disguise_mut(power, 0)
         .unwrap()
-        .seldom
-        .disguise
-        .get_or_insert_with(|| DisguiseRuntime::new(0))
         .acquire(0, None, Some(americans));
     Simulation::flash_object(
         &sim.interner,

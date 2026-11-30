@@ -397,6 +397,7 @@ fn retail_parachute_actual_emitter_matches_original_component_planes() {
                 None,
                 None,
                 Some(scene.runtime.simulation.interner()),
+                &|id| scene.runtime.simulation.substrate().disguise(id).copied(),
             )
             .expect("physical E1 and all live PARACH frames");
             (format, batch, atlas)

@@ -443,7 +443,9 @@ fn slice6_baseline_hash(ares: bool) -> u64 {
         0x949A_7C55_B2F8_4F0B
     } else {
         // The Ground display set's order changed (`DisplayLayers::submit`).
-        0x3A0E_D950_8413_8E77
+        // E43: an absent disguise row folds `0u8` (was `1u8` + inline default).
+        // Previous: 0x3A0E_D950_8413_8E77.
+        0xAC86_83B1_CED2_01A8
     }
 }
 

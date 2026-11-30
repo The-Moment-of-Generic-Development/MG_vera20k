@@ -1304,6 +1304,11 @@ impl Simulation {
             .iter()
             .map(|&(entity, _)| self.substrate.spawn_manager(entity.stable_id()))
             .collect();
+        // The disguise rows (Techno+1D8 region); absent folds the zero tag.
+        let disguises: Vec<Option<&crate::sim::cloak_disguise::DisguiseRuntime>> = entities
+            .iter()
+            .map(|&(entity, _)| self.substrate.disguise(entity.stable_id()))
+            .collect();
         let rows: Vec<(
             &GameEntity,
             u32,
@@ -1319,6 +1324,7 @@ impl Simulation {
             Option<&crate::sim::slave_manager::SlaveManager>,
             Option<&crate::sim::cloak_disguise::CloakRuntime>,
             Option<&crate::sim::spawn_manager::SpawnManagerState>,
+            Option<&crate::sim::cloak_disguise::DisguiseRuntime>,
         )> = entities
             .into_iter()
             .zip(miner_rows)
@@ -1333,7 +1339,9 @@ impl Simulation {
             .zip(slave_managers)
             .zip(cloaks)
             .zip(spawn_managers)
+            .zip(disguises)
             .map(|zipped| {
+                let (zipped, disguise) = zipped;
                 let (zipped, spawn_manager) = zipped;
                 let (zipped, cloak) = zipped;
                 let (zipped, slave_manager) = zipped;
@@ -1362,6 +1370,7 @@ impl Simulation {
                     slave_manager,
                     cloak,
                     spawn_manager,
+                    disguise,
                 )
             })
             .collect();
@@ -1383,6 +1392,7 @@ impl Simulation {
                 slave_manager,
                 cloak,
                 spawn_manager,
+                disguise,
             ),
              hasher| {
                 hash_entity_owed(
@@ -1401,6 +1411,7 @@ impl Simulation {
                     slave_manager,
                     cloak,
                     spawn_manager,
+                    disguise,
                     hasher,
                 );
                 if network {

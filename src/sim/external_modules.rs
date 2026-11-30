@@ -636,7 +636,7 @@ fn builtin_probe(module: BuiltinModule) -> AttachedFn {
             |e| e.modules.contains(BuiltinModule::LowBridgeTube.index())
         }
         BuiltinModule::AresSuper => |e| e.modules.contains(BuiltinModule::AresSuper.index()),
-        BuiltinModule::Disguise => |e| e.seldom.disguise.is_some(),
+        BuiltinModule::Disguise => |e| e.modules.contains(BuiltinModule::Disguise.index()),
         BuiltinModule::Ammo => |e| e.seldom.ammo.is_some(),
         BuiltinModule::BehindAnim => |e| e.modules.contains(BuiltinModule::BehindAnim.index()),
     }
@@ -689,7 +689,7 @@ pub(crate) fn sync_bits(entity: &GameEntity, catalog: &ModuleCatalog) -> ModuleB
 /// store row without its bit is refused by [debug_check_module_rows].
 ///
 /// Ported type gates: `miner`, `locomotor`, `infantry`, `building`, `ammo`,
-/// `disguise`, `spawn`, `slave` and `bomb` ([type_declared]).
+/// `spawn`, `slave` and `bomb` ([type_declared]).
 /// The remaining ten still take their bit from the install probe above until each
 /// one's type gate is ported; that gap is recorded in Plan §2.5.5.
 pub(crate) fn declared_bits(
@@ -740,8 +740,11 @@ fn type_declared(
         )),
         // RecoilConfig's own gate (`gunner_and_recoil` phase).
         BuiltinModule::VoxelRecoil => Some(object.recoil.enabled()),
-        // `0x006F41FE..0x006F4271` reads both keys (`perma_disguise` phase).
-        BuiltinModule::Disguise => Some(object.can_disguise && object.perma_disguise),
+        // Disguise keeps the install probe: the runtime row is created by the
+        // first disguise write (`ObjectSubstrate::disguise_mut`) and grants
+        // arrive per entity (CanDisguise, DisguiseWhenStill, spy
+        // infiltration), so its bit means "installed" for this module.
+        BuiltinModule::Disguise => None,
         // The spawn descriptor: `Spawns=` resolving to an aircraft and
         // `SpawnsNumber>0` (SpawnManagerClass ctor 0x006B6C90).
         BuiltinModule::Spawn => Some(object.spawns.is_some() && object.spawns_number > 0),
@@ -809,7 +812,7 @@ fn type_declared(
 /// that is `behind_anim` (E30), `ares_super` (E31), `voxel_recoil` (E32),
 /// `damage_fires` (E34), `low_bridge_tube` (E35), `rocking` (E36),
 /// `invulnerability` (E37), `bomb` (E38), `capture_manager` (E39),
-/// `slave_manager` (E40), `cloak` (E41) and `spawn_manager` (E42); the check grows with each moved module.
+/// `slave_manager` (E40), `cloak` (E41), `spawn_manager` (E42) and `disguise` (E43); the check grows with each moved module.
 #[cfg(debug_assertions)]
 pub(crate) fn debug_check_module_rows(
     entities: &crate::sim::entity_store::EntityStore,
@@ -929,6 +932,14 @@ pub(crate) fn debug_check_module_rows(
         assert!(
             entity.modules.contains(cloak),
             "entity {id} carries a cloak row but no cloak module bit (§2.5.5: bit 0, row 1 is forbidden)"
+        );
+    }
+    let disguise = BuiltinModule::Disguise.index();
+    for id in module_rows.disguise.ids() {
+        let entity = entities.get(id).unwrap_or_else(|| panic!("disguise row for entity {id} outlives its entity (§2.5.5: a row belongs to a live entity)"));
+        assert!(
+            entity.modules.contains(disguise),
+            "entity {id} carries a disguise row but no disguise module bit (§2.5.5: bit 0, row 1 is forbidden)"
         );
     }
     let spawn = BuiltinModule::Spawn.index();

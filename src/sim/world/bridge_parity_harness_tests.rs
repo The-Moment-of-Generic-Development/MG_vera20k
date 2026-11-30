@@ -451,7 +451,9 @@ fn bridge_harness_final_hash(ares: bool) -> u64 {
     if ares {
         0xA06F_A011_54C1_FA40
     } else {
-        0x0D31_C373_DA29_2EB6
+        // E43: an absent disguise row folds `0u8`; the old inline default
+        // field folded `1u8` plus its state. Previous: 0x0D31_C373_DA29_2EB6.
+        0xE0EC_0381_62D7_CC39
     }
 }
 

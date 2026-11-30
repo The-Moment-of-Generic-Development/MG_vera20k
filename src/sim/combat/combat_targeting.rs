@@ -348,6 +348,7 @@ pub(crate) fn should_retaliate(
             Some(&world.fog),
             Some(&world.house_alliances),
             interner,
+            world.substrate.disguise(source.stable_id()),
         )
     {
         return false;

@@ -901,12 +901,10 @@ fn deployed_model_overrides_disguise_no_spawn_alt_and_miner_display_hints() {
         manager.slots_mut_for_test().clear();
         sim.substrate_mut_for_test()
             .install_spawn_manager_for_test(id, Some(manager));
-        let entity = sim.entity_mut_for_test(id).unwrap();
-        entity
-            .seldom
-            .disguise
-            .get_or_insert_with(Default::default)
-            .acquire(0, Some(disguise), None);
+        let mut runtime = sim.substrate().disguise(id).copied().unwrap_or_default();
+        runtime.acquire(0, Some(disguise), None);
+        sim.substrate_mut_for_test()
+            .install_disguise_for_test(id, Some(runtime));
     }
     let model = |sim: &Simulation, id| {
         drawn_model_id(
@@ -932,26 +930,27 @@ fn deployed_model_overrides_disguise_no_spawn_alt_and_miner_display_hints() {
         .unwrap()
         .set_unit_simple_deploy_for_test(true, false, false);
     assert_eq!(model(&sim, id), "GUNNED");
-    sim.entity_mut_for_test(id)
-        .unwrap()
-        .seldom
-        .disguise
-        .as_mut()
-        .unwrap()
-        .clear_unit();
+    let mut runtime = sim.substrate().disguise(id).copied().unwrap_or_default();
+    runtime.clear_unit();
+    sim.substrate_mut_for_test()
+        .install_disguise_for_test(id, Some(runtime));
     assert_eq!(model(&sim, id), "GUNNED");
     sim.entity_mut_for_test(id)
         .unwrap()
         .set_unit_simple_deploy_for_test(false, false, false);
     assert_eq!(model(&sim, id), "HELIWO");
 
-    let entity = sim.entity_mut_for_test(no_model).unwrap();
-    entity
-        .seldom
-        .disguise
-        .get_or_insert_with(Default::default)
-        .acquire(0, Some(disguise), None);
-    entity.set_unit_simple_deploy_for_test(true, false, false);
+    let mut runtime = sim
+        .substrate()
+        .disguise(no_model)
+        .copied()
+        .unwrap_or_default();
+    runtime.acquire(0, Some(disguise), None);
+    sim.substrate_mut_for_test()
+        .install_disguise_for_test(no_model, Some(runtime));
+    sim.entity_mut_for_test(no_model)
+        .unwrap()
+        .set_unit_simple_deploy_for_test(true, false, false);
     assert_eq!(model(&sim, no_model), "DECOY");
 }
 
@@ -1113,8 +1112,7 @@ fn retail_mirage_unit_route_matches_original_observer_dispatch() {
             // DrawState's original-byte test covers that supplied input leaf.
             continue;
         }
-        let actor = sim.entity_mut_for_test(id).unwrap();
-        let disguise = actor.seldom.disguise.as_mut().unwrap();
+        let mut disguise = sim.substrate().disguise(id).copied().unwrap_or_default();
         if input["raw_disguised"].as_bool().unwrap() {
             disguise.acquire(
                 input["creation"].as_i64().unwrap() as u32,
@@ -1124,6 +1122,8 @@ fn retail_mirage_unit_route_matches_original_observer_dispatch() {
         } else {
             disguise.clear_unit();
         }
+        sim.substrate_mut_for_test()
+            .install_disguise_for_test(id, Some(disguise));
         let observer = crate::render::draw_state::ObserverDrawContext {
             owner_is_current_player: input["owner"].as_bool().unwrap(),
             disguise_owner_visible: input["owner"].as_bool().unwrap(),

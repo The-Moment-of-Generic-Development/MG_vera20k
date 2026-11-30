@@ -99,6 +99,7 @@ impl crate::sim::world::Simulation {
                         Some(fog),
                         Some(house_alliances),
                         interner,
+                        substrate.disguise(id),
                     )
                 });
                 if !hidden {
@@ -112,7 +113,12 @@ impl crate::sim::world::Simulation {
                 return;
             }
         }
-        substrate.entities.get_mut(id).unwrap().flash_base(frames);
+        let disguise = substrate.disguise(id).cloned();
+        substrate
+            .entities
+            .get_mut(id)
+            .unwrap()
+            .flash_base(frames, disguise.as_ref());
     }
 
     /// Phobos "Flashing Technos on selecting": the `ObjectClass_Select` hooks

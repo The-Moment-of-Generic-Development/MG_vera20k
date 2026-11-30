@@ -271,8 +271,9 @@ impl crate::sim::world::ObjectSubstrate {
     /// ([`GameEntity::flash_base`]), then the slot-anim relight. Its redraw
     /// flag (`+0x80`) is presentation.
     pub(crate) fn flash_building(&mut self, id: u64, frames: i32, frame: u32) {
+        let disguise = self.disguise(id).cloned();
         if let Some(entity) = self.entities.get_mut(id) {
-            entity.flash_base(frames);
+            entity.flash_base(frames, disguise.as_ref());
         }
         self.relight_building_anims(id, frame);
     }

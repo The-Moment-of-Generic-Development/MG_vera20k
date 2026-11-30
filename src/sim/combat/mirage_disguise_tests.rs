@@ -190,19 +190,15 @@ fn damage_receiver_matches_original_packet_result_and_disguise_consequence() {
             y: int(&before["xyz"][1]),
             z: int(&before["xyz"][2]),
         });
-        target.seldom.disguise = Some(restore_disguise(before, &mut interner));
-        assert_disguise(
-            target.seldom.disguise.as_ref().unwrap(),
-            before,
-            &interner,
-            context,
-        );
+        let disguise = restore_disguise(before, &mut interner);
+        assert_disguise(&disguise, before, &interner, context);
         let owner = target.owner();
         let mut world = crate::sim::world::Simulation::new();
         world
             .houses
             .register(HouseState::new(owner, 0, Some(owner), false, 0, 0));
         world.substrate.entities.insert(target);
+        world.substrate.install_disguise(1, Some(disguise));
         world.session.set_binary_frame_for_test(frame);
         let warhead = interner.intern(input["warhead"].as_str().unwrap());
         // The original receiver controls have no attacker or sourceHouse.
@@ -260,7 +256,7 @@ fn damage_receiver_matches_original_packet_result_and_disguise_consequence() {
             "{context}: committed HP"
         );
         assert_disguise(
-            target.seldom.disguise.as_ref().unwrap(),
+            world.substrate.disguise(1).unwrap(),
             after,
             &interner,
             context,
@@ -289,8 +285,8 @@ fn damage_receiver_matches_original_packet_result_and_disguise_consequence() {
                 "{context}: staged death continuation"
             );
             assert_eq!(
-                target.seldom.disguise.as_ref().unwrap(),
-                &restore_disguise(before, &mut interner),
+                world.substrate.disguise(1),
+                Some(&restore_disguise(before, &mut interner)),
                 "result4 skips every disguise/reveal mutation"
             );
         }

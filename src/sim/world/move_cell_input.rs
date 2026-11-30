@@ -671,13 +671,16 @@ impl Simulation {
                     .entities
                     .get(target_id)
                     .is_some_and(|target| {
-                        target
-                            .seldom
-                            .disguise
-                            .as_ref()
+                        self.substrate
+                            .disguise(target_id)
                             .is_some_and(|disguise| disguise.is_disguised())
                             && target
-                                .disguise_house(true, Some(entity.owner()), false)
+                                .disguise_house(
+                                    true,
+                                    Some(entity.owner()),
+                                    false,
+                                    self.substrate.disguise(target_id),
+                                )
                                 .is_none()
                     })
             }
@@ -1060,11 +1063,9 @@ impl Simulation {
     /// (vt+0xCC(1), 0x15), as a Mirage worn as a tree. The Unit, Infantry and
     /// Aircraft tails make a NoMove over it Move.
     fn worn_as_terrain(&self, viewer: InternedId, target: u64, rules: &RuleSet) -> bool {
+        let disguise = self.substrate.disguise(target);
         self.substrate.entities.get(target).is_some_and(|target| {
-            target
-                .seldom
-                .disguise
-                .as_ref()
+            disguise
                 .filter(|disguise| disguise.is_disguised())
                 .and_then(|disguise| disguise.type_id())
                 .is_some_and(|worn| {
@@ -1072,7 +1073,9 @@ impl Simulation {
                         .terrain_object_type_case_insensitive(self.interner.resolve(worn))
                         .is_some()
                 })
-                && target.disguise_house(true, Some(viewer), false).is_none()
+                && target
+                    .disguise_house(true, Some(viewer), false, disguise)
+                    .is_none()
         })
     }
 

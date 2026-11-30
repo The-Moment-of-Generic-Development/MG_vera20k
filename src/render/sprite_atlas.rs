@@ -865,9 +865,16 @@ impl SpriteAtlas {
         extra_building_types: &[&str],
         anim_remaps: &HashSet<AnimRemapKey>,
         interner: Option<&crate::sim::intern::StringInterner>,
+        disguise_of: &dyn Fn(u64) -> Option<crate::sim::cloak_disguise::DisguiseRuntime>,
     ) -> bool {
-        object_pairs(entities, house_colors, extra_building_types, interner)
-            .all(|(type_id, color)| self.covers_object(type_id, color))
+        object_pairs(
+            entities,
+            house_colors,
+            extra_building_types,
+            interner,
+            disguise_of,
+        )
+        .all(|(type_id, color)| self.covers_object(type_id, color))
             && anim_remaps.is_subset(&self.covered_anim_remaps)
             && self.covers_harvest_overlay(entities.values())
     }
@@ -1136,6 +1143,7 @@ pub fn atlas_covers_world(
     extra_building_types: &[&str],
     anim_remaps: &HashSet<AnimRemapKey>,
     interner: Option<&crate::sim::intern::StringInterner>,
+    disguise_of: &dyn Fn(u64) -> Option<crate::sim::cloak_disguise::DisguiseRuntime>,
 ) -> bool {
     match atlas {
         Some(atlas) => atlas.covers_world(
@@ -1144,11 +1152,18 @@ pub fn atlas_covers_world(
             extra_building_types,
             anim_remaps,
             interner,
+            disguise_of,
         ),
         None => {
-            object_pairs(entities, house_colors, extra_building_types, interner)
-                .next()
-                .is_none()
+            object_pairs(
+                entities,
+                house_colors,
+                extra_building_types,
+                interner,
+                disguise_of,
+            )
+            .next()
+            .is_none()
                 && anim_remaps.is_empty()
         }
     }
@@ -1163,11 +1178,12 @@ fn object_pairs<'a>(
     house_colors: &'a HouseColorMap,
     extra_building_types: &'a [&'a str],
     interner: Option<&'a crate::sim::intern::StringInterner>,
+    disguise_of: &'a dyn Fn(u64) -> Option<crate::sim::cloak_disguise::DisguiseRuntime>,
 ) -> impl Iterator<Item = (&'a str, HouseColorIndex)> + 'a {
     let deploy_targets = extra_building_types
         .iter()
         .flat_map(move |&type_id| house_colors.values().map(move |&color| (type_id, color)));
-    entity_pairs(entities.values(), house_colors, interner).chain(deploy_targets)
+    entity_pairs(entities.values(), house_colors, interner, disguise_of).chain(deploy_targets)
 }
 
 /// The (type, house colour) pairs `objects` draw: each non-voxel object in
@@ -1178,6 +1194,7 @@ fn entity_pairs<'a>(
     objects: impl Iterator<Item = &'a crate::sim::game_entity::GameEntity> + 'a,
     house_colors: &'a HouseColorMap,
     interner: Option<&'a crate::sim::intern::StringInterner>,
+    disguise_of: &'a dyn Fn(u64) -> Option<crate::sim::cloak_disguise::DisguiseRuntime>,
 ) -> impl Iterator<Item = (&'a str, HouseColorIndex)> + 'a {
     let mut asked = crate::util::lookup_hash::LookupSet::default();
     objects
@@ -1188,10 +1205,7 @@ fn entity_pairs<'a>(
             // images resident across the viewer-dependent cycle, even when
             // no real infantryman supplies that type/colour to the atlas.
             let disguise = if entity.category() == EntityCategory::Infantry {
-                entity
-                    .seldom
-                    .disguise
-                    .as_ref()
+                disguise_of(entity.stable_id())
                     .filter(|disguise| disguise.is_disguised())
                     .and_then(|disguise| {
                         Some((
@@ -1440,8 +1454,14 @@ pub(crate) fn atlas_covers_changes<'a>(
     interner: &crate::sim::intern::StringInterner,
     rules: Option<&RuleSet>,
     house_colors: &HouseColorMap,
+    disguise_of: &dyn Fn(u64) -> Option<crate::sim::cloak_disguise::DisguiseRuntime>,
 ) -> bool {
-    let mut pairs = entity_pairs(objects.iter().copied(), house_colors, Some(interner));
+    let mut pairs = entity_pairs(
+        objects.iter().copied(),
+        house_colors,
+        Some(interner),
+        disguise_of,
+    );
     let mut remaps = anim_remap_keys(anims.iter().copied(), interner, house_colors);
     let frozen = rules.map_or_else(HashSet::new, |rules| {
         fogged_sprite_keys(records, interner, rules, house_colors)
@@ -2298,6 +2318,7 @@ pub fn build_sprite_atlas(
     cell_palette: Option<&Palette>,
     existing: Option<SpriteAtlas>,
     interner: Option<&crate::sim::intern::StringInterner>,
+    disguise_of: &dyn Fn(u64) -> Option<crate::sim::cloak_disguise::DisguiseRuntime>,
 ) -> Option<SpriteAtlas> {
     let prepared = prepare_sprite_atlas(
         device.limits().max_texture_dimension_2d,
@@ -2316,6 +2337,7 @@ pub fn build_sprite_atlas(
         cell_palette,
         existing.as_ref(),
         interner,
+        disguise_of,
     );
     let mut atlas = existing;
     match prepared {
@@ -2345,6 +2367,7 @@ pub(crate) fn prepare_sprite_atlas(
     cell_palette: Option<&Palette>,
     existing: Option<&SpriteAtlas>,
     interner: Option<&crate::sim::intern::StringInterner>,
+    disguise_of: &dyn Fn(u64) -> Option<crate::sim::cloak_disguise::DisguiseRuntime>,
 ) -> PreparedSpriteAtlas {
     let started = Instant::now();
     let previous_atlas = existing;
@@ -2355,11 +2378,16 @@ pub(crate) fn prepare_sprite_atlas(
     let collected = |type_id: &str, color| {
         previous_atlas.is_some_and(|atlas| atlas.covers_object(type_id, color))
     };
-    let new_objects: HashSet<(String, HouseColorIndex)> =
-        object_pairs(entities, house_colors, extra_building_types, interner)
-            .filter(|&(type_id, color)| !collected(type_id, color))
-            .map(|(type_id, color)| (type_id.to_string(), color))
-            .collect();
+    let new_objects: HashSet<(String, HouseColorIndex)> = object_pairs(
+        entities,
+        house_colors,
+        extra_building_types,
+        interner,
+        disguise_of,
+    )
+    .filter(|&(type_id, color)| !collected(type_id, color))
+    .map(|(type_id, color)| (type_id.to_string(), color))
+    .collect();
     let new_remaps: HashSet<AnimRemapKey> = anim_remap_keys
         .iter()
         .filter(|remap| {

@@ -2474,11 +2474,7 @@ pub(super) fn emit_admitted_fire(
     // computer's disguise detection.
     if snap.category == EntityCategory::Unit
         && obj.disguise_when_still
-        && let Some(disguise) = world
-            .substrate
-            .entities
-            .get_mut(snap.stable_id)
-            .and_then(|entity| entity.seldom.disguise.as_mut())
+        && let Some(disguise) = world.substrate.module_rows.disguise.get_mut(snap.stable_id)
     {
         disguise.start_fire_blink(binary_frame, weapon.disguise_fake_blink_time);
         world.note_disguise_blink_started();

@@ -1258,8 +1258,14 @@ impl RadarFacts {
                 .seldom
                 .radar_combat_flash
                 .remaining(binary_frame as i32),
-            disguise_house: [false, true]
-                .map(|allied| entity.disguise_house(false, observer, allied)),
+            disguise_house: [false, true].map(|allied| {
+                entity.disguise_house(
+                    false,
+                    observer,
+                    allied,
+                    sim.substrate().disguise(entity.stable_id()),
+                )
+            }),
             click_cell: sim
                 .navigation_target_coordinate(
                     crate::sim::components::NavTargetRef::object(entity.stable_id()),

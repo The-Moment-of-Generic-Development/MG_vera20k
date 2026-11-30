@@ -42,8 +42,7 @@ fn install(sim: &mut Simulation, rules: &RuleSet, event_record: &str) -> usize {
 /// PermaDisguise spy in its owner side's Rules disguise from construction.
 /// Cases about the current player's side fallback take that identity off.
 fn without_stored_disguise(sim: &mut Simulation, actor: u64) {
-    let entity = sim.substrate.entities.get_mut(actor).unwrap();
-    entity.seldom.disguise.as_mut().unwrap().clear_unit();
+    sim.substrate.disguise_mut(actor, 0).unwrap().clear_unit();
 }
 
 fn rng(sim: &Simulation) -> [String; 3] {
@@ -99,15 +98,7 @@ fn spy_house_event_reads_forced_display_owner_and_first_country_house() {
             Some(houses[2]);
         let event = sim.trigger_runtime.definitions.trigger_types[typ].events[0].clone();
         let timer = sim.trigger_runtime.trigger(live).unwrap().timer;
-        let disguise = sim
-            .substrate
-            .entities
-            .get_mut(actor)
-            .unwrap()
-            .seldom
-            .disguise
-            .as_mut()
-            .unwrap();
+        let disguise = sim.substrate.disguise_mut(actor, 0).unwrap();
         disguise.acquire(
             0,
             None,
@@ -168,11 +159,8 @@ fn network_spy_house_event_has_no_current_player_fallback() {
         .spawn_object("SPY", "House0", 15, 15, 0, &rules)
         .unwrap();
     let live = install(&mut sim, &rules, "1,53,0,7");
-    let disguise = sim.substrate.entities.get_mut(actor).unwrap();
-    disguise
-        .seldom
-        .disguise
-        .as_mut()
+    sim.substrate
+        .disguise_mut(actor, 0)
         .unwrap()
         .acquire(0, None, None);
     sim.session.set_current_house_for_test(Some(houses[1]));
@@ -447,24 +435,11 @@ fn forced_defaults_and_makeup_kit_copy_use_the_same_retained_type_owner() {
         .spawn_object("SPY", "House0", 16, 15, 0, &rules)
         .unwrap();
     sim.substrate
-        .entities
-        .get_mut(target)
-        .unwrap()
-        .seldom
-        .disguise
-        .as_mut()
+        .disguise_mut(target, 0)
         .unwrap()
         .acquire(0, None, None);
     sim.disguise_as(actor, Some(target), true, &rules);
-    let disguise = sim
-        .substrate
-        .entities
-        .get(actor)
-        .unwrap()
-        .seldom
-        .disguise
-        .as_ref()
-        .unwrap();
+    let disguise = sim.substrate.disguise(actor).unwrap();
     assert_eq!(disguise.type_id(), sim.interner.get("E2"));
     assert_eq!(disguise.house(), Some(houses[1]));
 }
@@ -552,8 +527,7 @@ fn spy_type_event_uses_forced_identity_side_fallback_and_native_persistence_gate
         let live = install(&mut sim, &rules, &format!("1,54,0,{expected_index}"));
         if let Some(name) = stored {
             let typ = sim.interner.get(name).unwrap();
-            let entity = sim.substrate.entities.get_mut(actor).unwrap();
-            let disguise = entity.seldom.disguise.as_mut().unwrap();
+            let disguise = sim.substrate.disguise_mut(actor, 0).unwrap();
             disguise.acquire(0, Some(typ), None);
             disguise.receive_damage_reveal(0, 1, EntityCategory::Infantry);
             assert!(!disguise.is_disguised(), "GetDisguise(1) ignores the flag");

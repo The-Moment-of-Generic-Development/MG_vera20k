@@ -183,6 +183,7 @@ fn retail_parachute_canopy_uses_each_attached_house_remap_in_gpu_pixels() {
         None,
         None,
         Some(sim.interner()),
+        &|id| sim.substrate().disguise(id).copied(),
     )
     .expect("retail E1 and live PARACH remap atlas");
 

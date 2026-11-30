@@ -3556,7 +3556,11 @@ mod retail_construction_tests {
                 if capturing.is_none()
                     && entity.mission.current().known() == Some(MissionType::Capture)
                 {
-                    let worn = entity.seldom.disguise.as_ref().filter(|d| d.is_disguised());
+                    let worn = scenario
+                        .sim()
+                        .substrate()
+                        .disguise(spy)
+                        .filter(|d| d.is_disguised());
                     capturing = Some((frame, worn.map(|d| (d.type_id(), d.house()))));
                 }
             }

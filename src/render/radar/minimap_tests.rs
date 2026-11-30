@@ -583,6 +583,16 @@ fn radar_frame(
     observer: Option<crate::sim::intern::InternedId>,
     binary_frame: u32,
 ) -> crate::app::presentation::frame::PresentationFrame {
+    radar_frame_with_disguise(entities, interner, observer, binary_frame, None)
+}
+
+fn radar_frame_with_disguise(
+    entities: &crate::sim::entity_store::EntityStore,
+    interner: &crate::sim::intern::StringInterner,
+    observer: Option<crate::sim::intern::InternedId>,
+    binary_frame: u32,
+    disguise: Option<(u64, crate::sim::cloak_disguise::DisguiseRuntime)>,
+) -> crate::app::presentation::frame::PresentationFrame {
     let mut sim = crate::sim::world::Simulation::new();
     *sim.interner_mut_for_test() = interner.clone();
     *sim.entities_mut_for_test() = entities.clone();
@@ -590,6 +600,10 @@ fn radar_frame(
         .set_current_house_for_test(observer);
     sim.session_mut_for_test()
         .set_binary_frame_for_test(binary_frame);
+    if let Some((id, disguise)) = disguise {
+        sim.substrate_mut_for_test()
+            .install_disguise_for_test(id, Some(disguise));
+    }
     crate::app::presentation::frame::PresentationFrame::of_test(
         &sim,
         crate::rules::ruleset::RuleSet::empty_for_test(),
@@ -602,13 +616,20 @@ fn radar_record(
     interner: &crate::sim::intern::StringInterner,
     observer: Option<crate::sim::intern::InternedId>,
     binary_frame: u32,
+    disguise: Option<crate::sim::cloak_disguise::DisguiseRuntime>,
 ) -> crate::app::presentation::frame::ObjectRecord {
     let mut entities = crate::sim::entity_store::EntityStore::new();
     entities.insert(entity.clone());
-    radar_frame(&entities, interner, observer, binary_frame)
-        .object(entity.stable_id())
-        .cloned()
-        .expect("the inserted entity has a record")
+    radar_frame_with_disguise(
+        &entities,
+        interner,
+        observer,
+        binary_frame,
+        disguise.map(|disguise| (entity.stable_id(), disguise)),
+    )
+    .object(entity.stable_id())
+    .cloned()
+    .expect("the inserted entity has a record")
 }
 
 fn radar_gate_rules(fields: &str) -> RuleSet {
@@ -971,7 +992,7 @@ fn radar_building_tracker_pixels_use_owner_color_not_khaki() {
     let mut colors = HouseColorMap::new();
     colors.insert("Americans".to_string(), HouseColorIndex(1));
     let color = radar_entity_owner_color(
-        &radar_record(&entity, &interner, None, 0),
+        &radar_record(&entity, &interner, None, 0, None),
         Some(&interner),
         &colors,
         &test_ramps(),
@@ -988,7 +1009,6 @@ fn radar_tracker_color_uses_active_disguise_house_without_changing_priority_owne
     let soviet = test_intern("Soviet");
     let mut disguise = crate::sim::cloak_disguise::DisguiseRuntime::default();
     disguise.acquire(0, None, Some(soviet));
-    entity.seldom.disguise = Some(disguise);
     let interner = crate::sim::intern::test_interner();
     let mut colors = HouseColorMap::new();
     colors.insert("Americans".to_string(), HouseColorIndex(1));
@@ -996,7 +1016,7 @@ fn radar_tracker_color_uses_active_disguise_house_without_changing_priority_owne
     let ramps = test_ramps();
     assert_eq!(
         radar_entity_owner_color(
-            &radar_record(&entity, &interner, None, 0),
+            &radar_record(&entity, &interner, None, 0, Some(disguise)),
             Some(&interner),
             &colors,
             &ramps,
@@ -1019,15 +1039,11 @@ fn radar_disguise_house_preserves_owner_alliance_and_spy_null_fallback() {
         ("Soviet".to_owned(), HouseColorIndex(2)),
     ]);
     let ramps = test_ramps();
-    entity
-        .seldom
-        .disguise
-        .as_mut()
-        .unwrap()
-        .acquire(0, None, None);
+    let mut disguise = crate::sim::cloak_disguise::DisguiseRuntime::default();
+    disguise.acquire(0, None, None);
     assert_eq!(
         radar_entity_owner_color(
-            &radar_record(&entity, &interner, Some(observer), 0),
+            &radar_record(&entity, &interner, Some(observer), 0, Some(disguise)),
             Some(&interner),
             &colors,
             &ramps,
@@ -1039,7 +1055,7 @@ fn radar_disguise_house_preserves_owner_alliance_and_spy_null_fallback() {
     entity.set_category_for_test(crate::map::entities::EntityCategory::Infantry);
     assert_eq!(
         radar_entity_owner_color(
-            &radar_record(&entity, &interner, Some(observer), 0),
+            &radar_record(&entity, &interner, Some(observer), 0, Some(disguise)),
             Some(&interner),
             &colors,
             &ramps,
@@ -1077,7 +1093,7 @@ fn mirage_radar_house_and_null_pixel_match_original_executable() {
     for row in corpus["observer"].as_array().unwrap() {
         let input = &row["input"];
         let disguised = input["raw_disguised"].as_bool().unwrap();
-        let disguise = entity.seldom.disguise.as_mut().unwrap();
+        let mut disguise = crate::sim::cloak_disguise::DisguiseRuntime::default();
         if disguised {
             disguise.acquire(0, None, None);
         } else {
@@ -1104,7 +1120,7 @@ fn mirage_radar_house_and_null_pixel_match_original_executable() {
         };
         assert_eq!(
             radar_entity_owner_color(
-                &radar_record(&entity, &interner, Some(observer), 0),
+                &radar_record(&entity, &interner, Some(observer), 0, Some(disguise)),
                 Some(&interner),
                 &colors,
                 &ramps,
@@ -1147,7 +1163,7 @@ fn the_radar_combat_flash_inverts_on_odd_periods_for_the_current_player() {
     entity.seldom.radar_combat_flash = crate::sim::timer::CdTimer::started(100, 49);
     let inverted = |entity: &crate::sim::game_entity::GameEntity, frame: u32, viewer| {
         crate::render::radar::tracker::radar_combat_flash_inverts(
-            &radar_record(entity, &interner, Some(viewer), frame),
+            &radar_record(entity, &interner, Some(viewer), frame, None),
             Some(viewer),
             Some(&rules),
         )
@@ -1171,7 +1187,7 @@ fn the_radar_combat_flash_inverts_on_odd_periods_for_the_current_player() {
     assert!(!inverted(&entity, 149, owner), "the flash is over");
     rules.general.flash_frame_time = 0;
     assert!(!crate::render::radar::tracker::radar_combat_flash_inverts(
-        &radar_record(&entity, &interner, Some(owner), 107),
+        &radar_record(&entity, &interner, Some(owner), 107, None),
         Some(owner),
         Some(&rules)
     ));

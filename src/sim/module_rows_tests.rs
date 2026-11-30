@@ -644,3 +644,48 @@ fn a_spawn_manager_row_carries_its_bit_and_leaves_with_its_entity() {
     sim.substrate.forget_module_rows(18);
     assert!(sim.substrate.spawn_manager(18).is_none());
 }
+
+/// §2.5.5 + E43: the disguise installer names the `Disguise` bit with the row
+/// it inserts, so the gate accepts the pair, and the row cannot outlive its
+/// entity.
+#[test]
+fn a_disguise_row_carries_its_bit_and_leaves_with_its_entity() {
+    let mut sim = crate::sim::world::Simulation::new();
+    sim.substrate
+        .entities
+        .insert(GameEntity::test_default(19, "SPY", "Americans", 20, 10));
+    let index = BuiltinModule::Disguise.index();
+    // The row is materialized by the first disguise write, not the constructor.
+    assert!(sim.substrate.disguise(19).is_none());
+    assert!(
+        !sim.substrate
+            .entities
+            .get(19)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    sim.substrate.install_disguise(
+        19,
+        Some(crate::sim::cloak_disguise::DisguiseRuntime::new(0)),
+    );
+    assert!(sim.substrate.disguise(19).is_some());
+    assert!(
+        sim.substrate
+            .entities
+            .get(19)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    crate::sim::external_modules::debug_check_module_rows(
+        &sim.substrate.entities,
+        &crate::sim::miner::MinerStore::default(),
+        &sim.substrate.module_rows,
+        crate::sim::external_modules::table(),
+    );
+    // A row cannot outlive its entity.
+    sim.substrate.entities.remove(19);
+    sim.substrate.forget_module_rows(19);
+    assert!(sim.substrate.disguise(19).is_none());
+}

@@ -313,8 +313,7 @@ pub(super) fn perma_disguise(ctx: &mut InstallCtx<'_>) {
         .map(|name| ctx.interner.intern(name));
         let owner = ctx.ge.owner();
         let frame = ctx.frame();
-        ctx.ge
-            .disguise_mut(frame)
+        crate::sim::module_rows::disguise_row_mut(ctx.module_rows, ctx.ge, frame)
             .wear_from_construction(worn, owner);
     }
 }

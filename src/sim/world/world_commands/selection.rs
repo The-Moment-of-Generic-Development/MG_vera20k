@@ -129,6 +129,7 @@ impl Simulation {
                 Some(&self.fog),
                 Some(&self.house_alliances),
                 &self.interner,
+                self.substrate.disguise(stable_id),
             )
         }) {
             return false;

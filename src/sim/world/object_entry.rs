@@ -107,6 +107,7 @@ impl<'a> EntryReadContext<'a> {
                 self.sim.session.binary_frame(),
                 self.sim.substrate.invulnerability(id),
                 self.sim.substrate.cloak(id),
+                self.sim.substrate.disguise(id),
             )
         };
         let facts = match self.facts {
@@ -294,10 +295,10 @@ fn infantry_disguised_to(
     entity: &GameEntity,
     observer: InternedId,
 ) -> Result<bool, String> {
-    let Some(disguise) = entity
-        .seldom
-        .disguise
-        .as_ref()
+    let Some(disguise) = live
+        .sim
+        .substrate
+        .disguise(entity.stable_id())
         .filter(|state| state.is_disguised())
     else {
         return Ok(false);

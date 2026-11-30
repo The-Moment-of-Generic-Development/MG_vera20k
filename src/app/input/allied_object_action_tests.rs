@@ -821,7 +821,8 @@ fn a_ground_owner_moves_onto_an_ally_worn_as_a_tree() {
         let tree = sim.intern("TREE01");
         let mut disguise = crate::sim::cloak_disguise::DisguiseRuntime::new(0);
         disguise.acquire(0, Some(tree), None);
-        sim.entity_mut_for_test(target).unwrap().seldom.disguise = Some(disguise);
+        sim.substrate_mut_for_test()
+            .install_disguise_for_test(target, Some(disguise));
         assert_eq!(
             attack_action(
                 &sim,
@@ -1083,6 +1084,7 @@ fn a_terrain_fire_weapon_attacks_an_enemy_worn_as_a_tree() {
     let tree = sim.intern("TREE01");
     let mut disguise = crate::sim::cloak_disguise::DisguiseRuntime::new(0);
     disguise.acquire(0, Some(tree), None);
-    sim.entity_mut_for_test(target).unwrap().seldom.disguise = Some(disguise);
+    sim.substrate_mut_for_test()
+        .install_disguise_for_test(target, Some(disguise));
     assert_eq!(action(&sim), AttackAction::Attack);
 }

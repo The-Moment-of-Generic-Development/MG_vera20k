@@ -20,6 +20,7 @@ fn atlas_covers_anim_remaps(
         sim.interner(),
         None,
         colors,
+        &|_| None,
     )
 }
 
@@ -413,6 +414,7 @@ fn a_map_load_build_missing_a_cell_drawer_shp_is_abandoned() {
         None,
         None,
         None,
+        &|_| None,
     );
     let PreparedSpriteAtlas::Abandoned(failure) = prepared else {
         panic!("a map load with a missing cell-drawer SHP is abandoned");
@@ -791,6 +793,14 @@ fn retail_gapowr_atlas_registers_native_embedded_shadow_frames() {
         Some(&theater.iso_palette),
         None,
         Some(scenario.runtime.simulation.interner()),
+        &|id| {
+            scenario
+                .runtime
+                .simulation
+                .substrate()
+                .disguise(id)
+                .copied()
+        },
     )
     .expect("the production object atlas builds from retail rules, ART, theater and SHPs");
     assert_eq!(sprites.object_shp_frame_count("GAPOWR"), Some(6));
@@ -898,7 +908,7 @@ fn registered_underscore_building_requests_make_frames_from_buildup_asset() {
     vehicle.set_is_voxel_for_test(false);
     world.insert(vehicle);
     let interner = crate::sim::intern::test_interner();
-    let new_objects: HashSet<_> = object_pairs(&world, &colors, &[], Some(&interner))
+    let new_objects: HashSet<_> = object_pairs(&world, &colors, &[], Some(&interner), &|_| None)
         .map(|(type_id, color)| (type_id.to_owned(), color))
         .collect();
 
@@ -1437,6 +1447,7 @@ fn infantry_nonempty_shadow_is_uploaded_and_selected_from_the_second_half() {
         None,
         None,
         Some(&interner),
+        &|_| None,
     )
     .unwrap();
     let key = ShpSpriteKey {
@@ -2455,7 +2466,15 @@ fn object_and_remap_coverage_are_separate_and_follow_the_world() {
     )]);
     let none = HashSet::new();
     let covers = |atlas: Option<&SpriteAtlas>, remaps| {
-        atlas_covers_world(atlas, &world, &colors, &[], remaps, Some(&interner))
+        atlas_covers_world(
+            atlas,
+            &world,
+            &colors,
+            &[],
+            remaps,
+            Some(&interner),
+            &|_| None,
+        )
     };
     assert!(
         !covers(None, &none),
@@ -2488,7 +2507,8 @@ fn object_and_remap_coverage_are_separate_and_follow_the_world() {
             &recoloured,
             &[],
             &remap,
-            Some(&interner)
+            Some(&interner),
+            &|_| None
         ),
         "a new house colour is a new pair"
     );
@@ -2499,7 +2519,8 @@ fn object_and_remap_coverage_are_separate_and_follow_the_world() {
             &colors,
             &["GACNST"],
             &remap,
-            Some(&interner)
+            Some(&interner),
+            &|_| None
         ),
         "deploy targets are pairs in every house colour"
     );
@@ -2521,6 +2542,7 @@ fn a_collected_pair_is_covered_even_when_nothing_of_it_is_drawable() {
             &[],
             &HashSet::new(),
             Some(&interner),
+            &|_| None,
         )
     };
     atlas.unrenderable.insert(make_shp_key("NOSHAPE", 0));
@@ -2901,6 +2923,7 @@ fn cell_anim_keeps_particle_and_object_images_independent_across_load() {
             Some(&palette),
             None,
             None,
+            &|_| None,
         )
         .unwrap();
         let key = |context| ShpSpriteKey {
@@ -3028,6 +3051,7 @@ fn building_palette_groups_survive_refresh_and_palette_texture_growth() {
                 Some(&cell),
                 existing,
                 None,
+                &|_| None,
             )
             .unwrap()
         };
@@ -3223,6 +3247,7 @@ fn building_palette_groups_survive_refresh_and_palette_texture_growth() {
                 Some(&cell),
                 previous,
                 Some(sim.interner()),
+                &|id| sim.substrate().disguise(id).copied(),
             )
             .unwrap()
         };
@@ -3725,6 +3750,7 @@ fn building_type_bounds_publish_with_color_growth_type_growth_and_abort() {
             None,
             old,
             None,
+            &|_| None,
         )
     };
     // No GPU pages are needed to exercise the metadata publication owner.
@@ -3801,7 +3827,7 @@ fn object_pairs_give_each_type_and_owner_once() {
         world.insert(entity);
     }
     let interner = crate::sim::intern::test_interner();
-    let pairs: Vec<_> = object_pairs(&world, &colors, &[], Some(&interner)).collect();
+    let pairs: Vec<_> = object_pairs(&world, &colors, &[], Some(&interner), &|_| None).collect();
     assert_eq!(
         pairs,
         [("E1", HouseColorIndex(2)), ("E1", HouseColorIndex(5))]
@@ -3822,15 +3848,16 @@ fn retail_spy_atlas_loads_its_default_disguise_without_a_real_infantryman() {
     let spy = sim
         .spawn_object_at_height("SPY", "Americans", 10, 10, 0, 0, &rules)
         .unwrap();
-    let entity = sim.entities().get(spy).unwrap();
-    let disguise = entity.seldom.disguise.as_ref().unwrap();
+    let disguise = sim.substrate().disguise(spy).unwrap();
     let worn = sim.interner().resolve(disguise.type_id().unwrap());
     assert_eq!(worn, "E1");
     assert_eq!(sim.entities().len(), 1);
     let colors = HouseColorMap::from([("Americans".to_owned(), HouseColorIndex(2))]);
-    let pairs = object_pairs(sim.entities(), &colors, &[], Some(sim.interner()))
-        .map(|(kind, color)| (kind.to_owned(), color))
-        .collect();
+    let pairs = object_pairs(sim.entities(), &colors, &[], Some(sim.interner()), &|id| {
+        sim.substrate().disguise(id).copied()
+    })
+    .map(|(kind, color)| (kind.to_owned(), color))
+    .collect();
     let mut needed = HashSet::new();
     let sources = insert_new_object_keys(
         &mut needed,
@@ -3882,14 +3909,10 @@ fn spy_atlas_growth_tracks_each_active_disguise_and_its_house_color() {
     let enemy = crate::sim::intern::test_intern("Russians");
     let e1 = crate::sim::intern::test_intern("E1");
     let e2 = crate::sim::intern::test_intern("E2");
-    world
-        .get_mut_for_test(1)
-        .unwrap()
-        .seldom
-        .disguise
-        .as_mut()
-        .unwrap()
-        .acquire(0, Some(e1), Some(owner));
+    let mut disguises = std::collections::HashMap::new();
+    let mut first = crate::sim::cloak_disguise::DisguiseRuntime::default();
+    first.acquire(0, Some(e1), Some(owner));
+    disguises.insert(1, first);
     let mut second = crate::sim::game_entity::GameEntity::test_default_of_category(
         2,
         "SPY",
@@ -3899,12 +3922,9 @@ fn spy_atlas_growth_tracks_each_active_disguise_and_its_house_color() {
         EntityCategory::Infantry,
     );
     second.set_is_voxel_for_test(false);
-    second
-        .seldom
-        .disguise
-        .as_mut()
-        .unwrap()
-        .acquire(0, Some(e2), Some(enemy));
+    let mut worn = crate::sim::cloak_disguise::DisguiseRuntime::default();
+    worn.acquire(0, Some(e2), Some(enemy));
+    disguises.insert(2, worn);
     world.insert(second);
     let interner = crate::sim::intern::test_interner();
     let colors = HouseColorMap::from([
@@ -3919,6 +3939,8 @@ fn spy_atlas_growth_tracks_each_active_disguise_and_its_house_color() {
             .or_default()
             .insert(HouseColorIndex(2));
     }
+    let disguise_map = disguises.clone();
+    let disguise_of = move |id: u64| disguise_map.get(&id).copied();
     let covered = |atlas: &SpriteAtlas, world: &crate::sim::entity_store::EntityStore| {
         atlas_covers_world(
             Some(atlas),
@@ -3927,6 +3949,7 @@ fn spy_atlas_growth_tracks_each_active_disguise_and_its_house_color() {
             &[],
             &HashSet::new(),
             Some(&interner),
+            &disguise_of,
         )
     };
     assert!(
@@ -3939,14 +3962,7 @@ fn spy_atlas_growth_tracks_each_active_disguise_and_its_house_color() {
         .or_default()
         .insert(HouseColorIndex(5));
     assert!(covered(&atlas, &world));
-    world
-        .get_mut_for_test(2)
-        .unwrap()
-        .seldom
-        .disguise
-        .as_mut()
-        .unwrap()
-        .clear_unit();
+    disguises.get_mut(&2).unwrap().clear_unit();
     atlas.covered_objects.remove("E2");
     assert!(
         covered(&atlas, &world),
@@ -3999,7 +4015,11 @@ fn the_atlas_check_asks_for_the_full_check_only_for_an_uncovered_look() {
     check.checked(&sim, &colors);
 
     let second = spawn(&mut sim, 11);
-    assert!(sim.entities_mut_for_test().remove_for_test(second).is_some());
+    assert!(
+        sim.entities_mut_for_test()
+            .remove_for_test(second)
+            .is_some()
+    );
     check.note(sim.take_looks());
     assert!(!finds_miss(&check, &sim, &colors));
     check.checked(&sim, &colors);

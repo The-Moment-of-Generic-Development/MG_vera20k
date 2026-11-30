@@ -330,10 +330,9 @@ fn tactical_world_tip_text_for_viewer(
         // GetDisguise(1) @522640 supplies a default when retained +518 is null.
         // Source: `tools.native_inspect disasm 0x51F2C0 --bytes 0x65`.
         EntityCategory::Infantry
-            if entity
-                .seldom
-                .disguise
-                .as_ref()
+            if sim
+                .substrate()
+                .disguise(entity.stable_id())
                 .is_some_and(|d| d.is_disguised())
                 && !crate::sim::combat::combat_weapon::is_ally_by_object(
                     Some(sim.house_alliances()),
@@ -375,9 +374,18 @@ fn tactical_world_tip_text_for_viewer(
                 Some(view.fog()),
                 Some(sim.house_alliances()),
                 view.interner(),
+                sim.substrate().disguise(entity.stable_id()),
             ) && let Some(kind) = sim.forced_disguise_type(entity.stable_id(), rules)
             {
-                if entity.disguise_house(true, Some(viewer), false).is_none() {
+                if entity
+                    .disguise_house(
+                        true,
+                        Some(viewer),
+                        false,
+                        sim.substrate().disguise(entity.stable_id()),
+                    )
+                    .is_none()
+                {
                     return String::new();
                 }
                 return rules.object(view.interner().resolve(kind)).map_or_else(
@@ -1377,13 +1385,14 @@ mod tests {
         let sim = &mut fixture.runtime.simulation;
         let worn = sim.intern("E2");
         let viewer = sim.intern("British");
-        sim.entity_mut_for_test(fixture.entity_id)
-            .unwrap()
-            .seldom
-            .disguise
-            .as_mut()
-            .unwrap()
-            .acquire(0, Some(worn), Some(viewer));
+        let mut disguise = sim
+            .substrate()
+            .disguise(fixture.entity_id)
+            .copied()
+            .unwrap_or_default();
+        disguise.acquire(0, Some(worn), Some(viewer));
+        sim.substrate_mut_for_test()
+            .install_disguise_for_test(fixture.entity_id, Some(disguise));
         // Infantry51F2C0 asks raw +C4, not observer-sensitive +C8: neither
         // disguise detectors nor a reverse-only alliance change its name.
         sim.fog_mut_for_test()
@@ -1424,15 +1433,19 @@ mod tests {
             (Some(worn), None, None),
             (Some(worn), Some(viewer), Some("Name:SREF")),
         ] {
+            let mut disguise = fixture
+                .runtime
+                .simulation
+                .substrate()
+                .disguise(fixture.entity_id)
+                .copied()
+                .unwrap_or_default();
+            disguise.acquire(0, kind, house);
             fixture
                 .runtime
                 .simulation
-                .entity_mut_for_test(fixture.entity_id)
-                .unwrap()
-                .seldom
-                .disguise
-                .get_or_insert_with(|| crate::sim::cloak_disguise::DisguiseRuntime::new(0))
-                .acquire(0, kind, house);
+                .substrate_mut_for_test()
+                .install_disguise_for_test(fixture.entity_id, Some(disguise));
             let before = fixture.runtime.simulation.state_hash();
             let text = tactical_world_tip_text(
                 fixture.runtime.view(),

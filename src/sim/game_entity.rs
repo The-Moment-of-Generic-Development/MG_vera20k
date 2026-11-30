@@ -18,7 +18,7 @@
 use crate::map::entities::EntityCategory;
 use crate::sim::ammo::TechnoAmmo;
 use crate::sim::animation::Animation;
-use crate::sim::cloak_disguise::{DisguiseRuntime, StealthAbility};
+use crate::sim::cloak_disguise::StealthAbility;
 use crate::sim::combat::base_defense_response::BaseDefenseResponseState;
 use crate::sim::combat::{Health, TarCom};
 use crate::sim::components::{NavigationState, Position};
@@ -485,9 +485,6 @@ pub struct Seldom {
     /// The Foot's MegaMission order, the attack-move (`FootClass +0x5C4..+0x5D1`), owned by; native notes: docs/zh-CN/game-entity-native-notes.md §mega_mission
     #[serde(default)]
     pub(crate) mega_mission: crate::sim::mission::mega_mission::MegaMission,
-    /// Core disguise identity, timestamp, and reveal tuple, owned by `cloak_disguise`; native notes: docs/zh-CN/game-entity-native-notes.md §disguise
-    #[serde(default)]
-    pub disguise: Option<DisguiseRuntime>,
     /// A spawned child's SpawnOwner (`TechnoClass+0x2D4`), a [`SpawnOwner`] that; native notes: docs/zh-CN/game-entity-native-notes.md §spawn_owner_id
     #[serde(default)]
     pub spawn_owner_id: crate::sim::spawn_manager::SpawnOwner,
@@ -1655,13 +1652,12 @@ impl GameEntity {
     }
 
     /// vt+0x148 `Flash(frames)` for a building or aircraft, whose IsDisguisedTo (vt+0xC8; native notes: docs/zh-CN/game-entity-native-notes.md §flash_base
-    pub(crate) fn flash_base(&mut self, frames: i32) {
-        if !self
-            .seldom
-            .disguise
-            .as_ref()
-            .is_some_and(|disguise| disguise.is_disguised())
-        {
+    pub(crate) fn flash_base(
+        &mut self,
+        frames: i32,
+        disguise: Option<&crate::sim::cloak_disguise::DisguiseRuntime>,
+    ) {
+        if !disguise.is_some_and(|disguise| disguise.is_disguised()) {
             self.flashing.start(frames);
         }
     }
@@ -1901,7 +1897,6 @@ impl GameEntity {
                 runtime_bridge_transition: Default::default(),
                 slave: Default::default(),
                 mega_mission: Default::default(),
-                disguise: Some(DisguiseRuntime::new(construction_frame)),
                 spawn_owner_id: Default::default(),
                 airstrike: Default::default(),
                 mind_control: Default::default(),

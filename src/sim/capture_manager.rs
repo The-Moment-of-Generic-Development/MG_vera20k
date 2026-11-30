@@ -1379,10 +1379,9 @@ impl Simulation {
             return;
         };
         let owner = entity.owner();
-        let disguised = entity
-            .seldom
-            .disguise
-            .as_ref()
+        let disguised = self
+            .substrate
+            .disguise(id)
             .is_some_and(|d| d.is_disguised());
         if disguised && self.session.execution_topology().is_lockstep() {
             self.substrate

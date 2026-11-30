@@ -363,11 +363,10 @@ pub(super) fn commit_receiver_health(
             && !ty.perma_disguise
         {
             let category = target.category();
-            target.disguise_mut(binary_frame).receive_damage_reveal(
-                binary_frame,
-                final_packet,
-                category,
-            );
+            // The row belongs to the module table; no derived index reads it.
+            if let Some(disguise) = world.substrate.module_rows.disguise.get_mut(target_id) {
+                disguise.receive_damage_reveal(binary_frame, final_packet, category);
+            }
         }
         //Object5's early return skips Techno70202E's independent HP override.
         entered_techno_death |=

@@ -2830,15 +2830,19 @@ fn evaluate_candidate(
     // Otherwise a disguised candidate is refused unless its firing blink
     // (`+0x1EC`/`+0x1F4`, armed by `UnitClass::Fire_At @ 0x0074143E`) is
     // running and a computer attacker's detection roll succeeds.
-    let candidate_disguised_to_attacker =
-        candidate.is_disguised_to(ctx.attacker.owner, ctx.fog, ctx.alliances(), ctx.interner);
+    let candidate_disguised_to_attacker = candidate.is_disguised_to(
+        ctx.attacker.owner,
+        ctx.fog,
+        ctx.alliances(),
+        ctx.interner,
+        ctx.module_rows.disguise(candidate.stable_id()),
+    );
     let frame = ctx
         .fire_world
         .map_or(0, |world| world.session.binary_frame());
-    let blink = candidate
-        .seldom
-        .disguise
-        .as_ref()
+    let blink = ctx
+        .module_rows
+        .disguise(candidate.stable_id())
         .map_or(0, |disguise| disguise.blink_remaining(frame));
     match crate::sim::cloak_disguise::disguise_rejects_candidate(
         candidate_disguised_to_attacker,

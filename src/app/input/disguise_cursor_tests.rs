@@ -25,14 +25,9 @@ fn scene(patch: &str) -> Option<(RuleSet, OverlayTypeRegistry, Simulation, u64, 
         .unwrap();
     sim.advance_tick(&[], Some(&rules), None, None, 67);
     assert!(
-        sim.entities()
-            .get(mirage)
-            .unwrap()
-            .seldom
-            .disguise
-            .as_ref()
-            .unwrap()
-            .is_disguised()
+        sim.substrate()
+            .disguise(mirage)
+            .is_some_and(|disguise| disguise.is_disguised())
     );
     let actor = sim
         .spawn_object("MTNK", "Americans", 14, 16, 0, &rules)
@@ -55,6 +50,7 @@ fn disguised_to_actor(sim: &Simulation, actor: u64, target: u64) -> bool {
         Some(sim.fog()),
         Some(sim.house_alliances()),
         sim.interner(),
+        sim.substrate().disguise(target),
     )
 }
 
@@ -153,15 +149,7 @@ fn attack_cursor_disguise_rule_and_firing_blink_reach_click_admission() {
         Some(&overlays),
         &mut FrameEffects::default(),
     );
-    let timer = sim
-        .entities()
-        .get(mirage)
-        .unwrap()
-        .seldom
-        .disguise
-        .as_ref()
-        .unwrap()
-        .blink_timer();
+    let timer = sim.substrate().disguise(mirage).unwrap().blink_timer();
     assert!(
         timer.duration() > 0,
         "the real MGTK shot armed its firing blink"
@@ -203,13 +191,14 @@ fn attack_cursor_disguise_keeps_permanent_and_terrain_weapon_exceptions() {
     assert!(rules.object("MGTK").unwrap().perma_disguise);
     let kind = sim.entities().get(actor).unwrap().type_ref();
     let frame = sim.session().binary_frame();
-    sim.entity_mut_for_test(mirage)
-        .unwrap()
-        .seldom
-        .disguise
-        .as_mut()
-        .unwrap()
-        .acquire(frame, Some(kind), Some(house));
+    let mut disguise = sim
+        .substrate()
+        .disguise(mirage)
+        .copied()
+        .unwrap_or_default();
+    disguise.acquire(frame, Some(kind), Some(house));
+    sim.substrate_mut_for_test()
+        .install_disguise_for_test(mirage, Some(disguise));
     assert!(disguised_to_actor(&sim, actor, mirage));
     assert_eq!(
         action(&sim, &rules, &overlays, actor, mirage, false),

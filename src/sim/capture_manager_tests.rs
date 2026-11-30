@@ -267,14 +267,20 @@ fn native_mirage_ring_tail_uses_current_house_or_campaign_control_flags() {
                 .insert(viewer_name);
         }
         let tree = sim.interner.intern("TREE01");
-        let entity = sim.substrate.entities.get_mut(target).unwrap();
-        let disguise = entity.seldom.disguise.as_mut().unwrap();
+        let frame = sim.session.binary_frame();
+        let disguise = sim.substrate.disguise_mut(target, frame).unwrap();
         if input["raw_disguised"] == 1 {
             disguise.acquire(1, Some(tree), None);
         } else {
             disguise.clear_unit();
         }
-        let link = entity.seldom.mind_control;
+        let link = sim
+            .substrate
+            .entities
+            .get(target)
+            .unwrap()
+            .seldom
+            .mind_control;
         let ring = link.ring_anim.expect("existing owner attached the ring");
         let runtime = sim.anim(ring).unwrap().runtime().clone();
         let coord = sim.anim_absolute_coord(ring);
@@ -330,14 +336,20 @@ fn a_network_disguised_ring_is_hidden_per_viewer_whoever_is_local() {
         sim.session
             .set_current_house_for_test(sim.interner.get(local));
         let tree = sim.interner.intern("TREE01");
-        let entity = sim.substrate.entities.get_mut(target).unwrap();
-        entity
-            .seldom
-            .disguise
-            .as_mut()
+        let frame = sim.session.binary_frame();
+        sim.substrate
+            .disguise_mut(target, frame)
             .unwrap()
             .acquire(1, Some(tree), None);
-        let ring = entity.seldom.mind_control.ring_anim.unwrap();
+        let ring = sim
+            .substrate
+            .entities
+            .get(target)
+            .unwrap()
+            .seldom
+            .mind_control
+            .ring_anim
+            .unwrap();
         sim.update_disguise_ring_visibility(target);
         (sim, ring)
     };

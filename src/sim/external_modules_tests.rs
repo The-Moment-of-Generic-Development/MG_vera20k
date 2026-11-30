@@ -69,7 +69,7 @@ fn ported_type_gates_read_the_type_not_the_install() {
 }
 
 #[test]
-fn zero_speed_infantry_declares_locomotor_and_disguise_needs_both_keys() {
+fn zero_speed_infantry_declares_locomotor_and_disguise_is_an_install_probe() {
     let spy = object(
         "SPY",
         "[InfantryTypes]\n0=SPY\n[SPY]\nSpeed=0\nCanDisguise=yes\nPermaDisguise=yes\n",
@@ -83,14 +83,16 @@ fn zero_speed_infantry_declares_locomotor_and_disguise_needs_both_keys() {
         super::type_declared(BuiltinModule::Miner, EntityCategory::Infantry, &spy),
         Some(false)
     );
+    // Disguise keeps the install probe: the row is created by the first
+    // disguise write, so neither key set is a type declaration.
     assert_eq!(
         super::type_declared(BuiltinModule::Disguise, EntityCategory::Infantry, &spy),
-        Some(true)
+        None
     );
     let partial = object("SPY2", "[InfantryTypes]\n0=SPY2\n[SPY2]\nCanDisguise=yes\n");
     assert_eq!(
         super::type_declared(BuiltinModule::Disguise, EntityCategory::Infantry, &partial),
-        Some(false)
+        None
     );
 }
 

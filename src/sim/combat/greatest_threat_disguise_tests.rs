@@ -33,7 +33,8 @@ fn scene(rules: &RuleSet, mirage_house: &str) -> (Simulation, u64, u64) {
         observer,
         None,
         None,
-        &sim.interner
+        &sim.interner,
+        sim.substrate.disguise(mirage),
     ));
     (sim, mirage, rhino)
 }
@@ -41,12 +42,7 @@ fn scene(rules: &RuleSet, mirage_house: &str) -> (Simulation, u64, u64) {
 fn blink(sim: &mut Simulation, mirage: u64, duration: i32) {
     let frame = sim.session.binary_frame();
     sim.substrate
-        .entities
-        .get_mut(mirage)
-        .unwrap()
-        .seldom
-        .disguise
-        .as_mut()
+        .disguise_mut(mirage, frame)
         .unwrap()
         .start_fire_blink(frame, duration);
 }
@@ -91,17 +87,7 @@ fn a_retail_mirage_shot_starts_its_blink_for_its_weapons_fake_blink_time() {
         },
         Some(rules)
     ));
-    let timer = |sim: &Simulation| {
-        sim.substrate
-            .entities
-            .get(mirage)
-            .unwrap()
-            .seldom
-            .disguise
-            .as_ref()
-            .unwrap()
-            .blink_timer()
-    };
+    let timer = |sim: &Simulation| sim.substrate.disguise(mirage).unwrap().blink_timer();
     let mut fired = None;
     for _ in 0..90 {
         let frame = sim.session.binary_frame();

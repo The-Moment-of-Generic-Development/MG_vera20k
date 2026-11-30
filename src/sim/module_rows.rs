@@ -19,7 +19,7 @@ use crate::rules::recoil::{RecoilConfig, RecoilControl};
 use crate::sim::anim_class::{AnimId, DamageFires};
 use crate::sim::bomb::Bomb;
 use crate::sim::capture_manager::CaptureManagerState;
-use crate::sim::cloak_disguise::CloakRuntime;
+use crate::sim::cloak_disguise::{CloakRuntime, DisguiseRuntime};
 use crate::sim::entity_layout::BuiltinModule;
 use crate::sim::module_pool::ModulePool;
 use crate::sim::movement::tube_movement::LowBridgeTubeMovementState;
@@ -113,6 +113,12 @@ pub(crate) struct ModuleRows {
     /// docs/zh-CN/game-entity-native-notes.md §spawn_manager
     #[serde(default)]
     pub(crate) spawn_manager: ModulePool<SpawnManagerState>,
+    /// A Techno's disguise identity (`+0x1D8` flag, `+0x1EC`/`+0x1F4` the
+    /// reveal pair, the worn type and house plus the blink timer): created on
+    /// the first disguise write, as native keeps the fields inline. Native
+    /// notes: docs/zh-CN/game-entity-native-notes.md §disguise
+    #[serde(default)]
+    pub(crate) disguise: ModulePool<DisguiseRuntime>,
 }
 
 impl ModuleRows {
@@ -135,6 +141,10 @@ impl ModuleRows {
     /// pointer-expiry listener index).
     pub(crate) fn spawn_manager(&self, id: u64) -> Option<&SpawnManagerState> {
         self.spawn_manager.get(id)
+    }
+    /// The disguise row, for readers that hold the table alone.
+    pub(crate) fn disguise(&self, id: u64) -> Option<&DisguiseRuntime> {
+        self.disguise.get(id)
     }
 }
 
@@ -807,6 +817,49 @@ impl ObjectSubstrate {
         }
     }
 
+    /// The disguise row `id` carries, if any.
+    pub fn disguise(&self, id: u64) -> Option<&DisguiseRuntime> {
+        self.module_rows.disguise.get(id)
+    }
+
+    /// The disguise row `id` carries, mutably: native keeps the disguise fields
+    /// inline, so the first disguise write creates the row (and its bit) here
+    /// rather than at construction.
+    pub(crate) fn disguise_mut(&mut self, id: u64, frame: u32) -> Option<&mut DisguiseRuntime> {
+        let ObjectSubstrate {
+            entities,
+            module_rows,
+            ..
+        } = self;
+        let entity = entities.get_mut(id)?;
+        Some(disguise_row_mut(module_rows, entity, frame))
+    }
+
+    /// Install or clear the disguise row and its module bit (§2.5.5).
+    pub(crate) fn install_disguise(&mut self, id: u64, disguise: Option<DisguiseRuntime>) {
+        let ObjectSubstrate {
+            entities,
+            module_rows,
+            ..
+        } = self;
+        let Some(entity) = entities.get_mut(id) else {
+            return;
+        };
+        install_disguise_row(module_rows, entity, disguise);
+    }
+
+    /// Client tests install the row through the substrate: `None` clears it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn install_disguise_for_test(&mut self, id: u64, disguise: Option<DisguiseRuntime>) {
+        self.install_disguise(id, disguise);
+    }
+
+    fn note_disguise_row(&mut self, id: u64, installed: bool) {
+        if let Some(entity) = self.entities.get_mut(id) {
+            entity.note_module(BuiltinModule::Disguise, installed);
+        }
+    }
+
     fn note_rocking_row(&mut self, id: u64, installed: bool) {
         if let Some(entity) = self.entities.get_mut(id) {
             entity.note_module(BuiltinModule::Rocking, installed);
@@ -865,6 +918,7 @@ impl ObjectSubstrate {
         self.module_rows.slave_manager.remove(id);
         self.module_rows.cloak.remove(id);
         self.module_rows.spawn_manager.remove(id);
+        self.module_rows.disguise.remove(id);
     }
 
     /// Re-name the bits of every row that moved to the module table.
@@ -886,6 +940,7 @@ impl ObjectSubstrate {
         let slave_managers: Vec<u64> = self.module_rows.slave_manager.ids().collect();
         let cloaks: Vec<u64> = self.module_rows.cloak.ids().collect();
         let spawn_managers: Vec<u64> = self.module_rows.spawn_manager.ids().collect();
+        let disguises: Vec<u64> = self.module_rows.disguise.ids().collect();
         for id in behind_anims {
             self.note_behind_anim_row(id, true);
         }
@@ -925,6 +980,9 @@ impl ObjectSubstrate {
         }
         for id in spawn_managers {
             self.note_spawn_manager_row(id, true);
+        }
+        for id in disguises {
+            self.note_disguise_row(id, true);
         }
     }
 }
@@ -1294,6 +1352,56 @@ pub(crate) fn install_spawn_manager_row(
         None => {
             rows.spawn_manager.remove(id);
         }
+    }
+}
+
+/// The disguise row `id` carries, mutably, creating the default row on the
+/// first write (native keeps the fields inline; the row stays sparse).
+pub(crate) fn disguise_row_mut<'a>(
+    rows: &'a mut ModuleRows,
+    entity: &'a mut crate::sim::game_entity::GameEntity,
+    frame: u32,
+) -> &'a mut DisguiseRuntime {
+    let id = entity.stable_id();
+    if rows.disguise.get(id).is_none() {
+        install_disguise_row(rows, entity, Some(DisguiseRuntime::new(frame)));
+    }
+    rows.disguise
+        .get_mut(id)
+        .expect("the disguise row was just installed")
+}
+
+/// The one place a disguise row and its bit are installed together: the first
+/// disguise write creates the row (native keeps the fields inline), and `None`
+/// clears both.
+pub(crate) fn install_disguise_row(
+    rows: &mut ModuleRows,
+    entity: &mut crate::sim::game_entity::GameEntity,
+    disguise: Option<DisguiseRuntime>,
+) {
+    let id = entity.stable_id();
+    entity.note_module(BuiltinModule::Disguise, disguise.is_some());
+    match disguise {
+        Some(disguise) => rows.disguise.insert(id, disguise),
+        None => {
+            rows.disguise.remove(id);
+        }
+    }
+}
+
+/// Hash the disguise row exactly where the entity's `Option<DisguiseRuntime>`
+/// field was hashed (`1u8` then `hash_state`, `0u8` when absent), so moving the
+/// row keeps the state digest byte for byte.
+pub(crate) fn hash_disguise(
+    disguise: Option<&DisguiseRuntime>,
+    hasher: &mut impl std::hash::Hasher,
+) {
+    match disguise {
+        Some(disguise) => {
+            1u8.hash(hasher);
+            disguise.hash_state(hasher);
+        }
+        None => 0u8.hash(hasher),
     }
 }
 

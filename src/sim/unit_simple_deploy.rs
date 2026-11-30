@@ -240,11 +240,7 @@ impl Simulation {
         // Undeploy739E56..739E6C: IsDisguised41C010 then ClearDisguise746720.
         // The latter's radar invalidation callback changes no simulation state.
         if !deploying
-            && let Some(disguise) = self
-                .substrate
-                .entities
-                .get_mut(id)
-                .and_then(|e| e.seldom.disguise.as_mut())
+            && let Some(disguise) = self.substrate.disguise_mut(id, self.session.binary_frame())
             && disguise.is_disguised()
         {
             disguise.clear_unit();
@@ -317,10 +313,9 @@ impl Simulation {
         );
         // GetRemapColour705D70 freezes the owner's current/disguised palette
         // at this producer, rather than following later owner/disguise changes.
-        let remap_house = entity
-            .seldom
-            .disguise
-            .as_ref()
+        let remap_house = self
+            .substrate
+            .disguise(id)
             .filter(|state| state.is_disguised())
             .and_then(|state| state.house())
             .unwrap_or(entity.owner());

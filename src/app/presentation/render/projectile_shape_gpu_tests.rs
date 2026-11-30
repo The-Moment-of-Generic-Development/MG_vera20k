@@ -234,6 +234,7 @@ fn compare_shape_corpus(
                 None,
                 atlas,
                 None,
+                &|_| None,
             );
         }
         let atlas = atlas.expect("physical projectile atlas");

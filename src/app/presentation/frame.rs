@@ -581,12 +581,14 @@ impl Seen {
             ),
             sim.substrate().cloak(entity.stable_id()),
         );
+        let disguise = sim.substrate().disguise(entity.stable_id());
         let disguised_to = |viewer| {
             entity.is_disguised_to(
                 viewer,
                 Some(sim.fog()),
                 Some(sim.house_alliances()),
                 sim.interner(),
+                disguise,
             )
         };
         let hides_house = |viewer| {
@@ -595,6 +597,7 @@ impl Seen {
                 Some(sim.fog()),
                 Some(sim.house_alliances()),
                 sim.interner(),
+                disguise,
             )
         };
         Self {
@@ -725,7 +728,7 @@ impl ObjectRecord {
             tether: Tether {
                 partner: entity.seldom.tether.partner().is_some(),
             },
-            disguise: entity.seldom.disguise,
+            disguise: at.sim.substrate().disguise(entity.stable_id()).copied(),
             display_type_override: DisplayTypeOverride {
                 image: entity.seldom.display_type_override.image(),
             },

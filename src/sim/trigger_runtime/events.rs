@@ -86,7 +86,10 @@ impl Simulation {
                 if input.kind != 53 || self.buildup_bypass_active() {
                     return false;
                 }
-                let Some(actor) = input.actor.and_then(|id| self.substrate.entities.get(id)) else {
+                let Some(actor_id) = input.actor else {
+                    return false;
+                };
+                let Some(actor) = self.substrate.entities.get(actor_id) else {
                     return false;
                 };
                 // VERA network adaptation: an undisguised agent falls back
@@ -96,7 +99,8 @@ impl Simulation {
                 let viewer = (!self.session.execution_topology().is_lockstep())
                     .then(|| self.session.current_house())
                     .flatten();
-                let displayed = actor.disguise_house(true, viewer, false);
+                let displayed =
+                    actor.disguise_house(true, viewer, false, self.substrate.disguise(actor_id));
                 let selected = self.event_value_house(condition.value, rules);
                 let matched = displayed.is_some() && displayed == selected;
                 if matched {

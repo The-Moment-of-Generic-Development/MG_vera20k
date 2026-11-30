@@ -120,6 +120,7 @@ pub(super) fn hash_entity_owed(
     slave_manager: Option<&crate::sim::slave_manager::SlaveManager>,
     cloak: Option<&crate::sim::cloak_disguise::CloakRuntime>,
     spawn_manager: Option<&crate::sim::spawn_manager::SpawnManagerState>,
+    disguise: Option<&crate::sim::cloak_disguise::DisguiseRuntime>,
     hasher: &mut StateHasher,
 ) {
     entity.stable_id().hash(hasher);
@@ -729,12 +730,7 @@ pub(super) fn hash_entity_owed(
         b"ares-attached-stealth-v1".hash(hasher);
     }
     crate::sim::module_rows::hash_cloak(cloak, hasher);
-    if let Some(disguise) = entity.seldom.disguise.as_ref() {
-        1u8.hash(hasher);
-        disguise.hash_state(hasher);
-    } else {
-        0u8.hash(hasher);
-    }
+    crate::sim::module_rows::hash_disguise(disguise, hasher);
 
     crate::sim::module_rows::hash_invulnerability(invulnerability, hasher);
 

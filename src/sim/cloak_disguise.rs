@@ -679,8 +679,9 @@ impl crate::sim::game_entity::GameEntity {
         fog: Option<&crate::sim::vision::FogState>,
         alliances: Option<&crate::sim::house_diplomacy::HouseAlliances>,
         interner: &crate::sim::intern::StringInterner,
+        disguise: Option<&DisguiseRuntime>,
     ) -> bool {
-        let Some(disguise) = self.seldom.disguise.as_ref() else {
+        let Some(disguise) = disguise else {
             return false;
         };
         // Building and Aircraft keep the Techno base (`0x0041C020`): the raw
@@ -721,13 +722,10 @@ impl crate::sim::game_entity::GameEntity {
         skip_own: bool,
         current_player: Option<InternedId>,
         owner_allied_with_player: bool,
+        disguise: Option<&DisguiseRuntime>,
     ) -> Option<InternedId> {
         use crate::map::entities::EntityCategory;
-        let worn = self
-            .seldom
-            .disguise
-            .as_ref()
-            .and_then(DisguiseRuntime::house);
+        let worn = disguise.and_then(DisguiseRuntime::house);
         match self.category() {
             EntityCategory::Unit | EntityCategory::Infantry
                 if owner_allied_with_player && !skip_own =>
@@ -752,9 +750,11 @@ impl crate::sim::game_entity::GameEntity {
         fog: Option<&crate::sim::vision::FogState>,
         alliances: Option<&crate::sim::house_diplomacy::HouseAlliances>,
         interner: &crate::sim::intern::StringInterner,
+        disguise: Option<&DisguiseRuntime>,
     ) -> bool {
-        self.disguise_house(true, Some(player), false).is_none()
-            && self.is_disguised_to(player, fog, alliances, interner)
+        self.disguise_house(true, Some(player), false, disguise)
+            .is_none()
+            && self.is_disguised_to(player, fog, alliances, interner, disguise)
     }
 }
 
@@ -840,18 +840,7 @@ impl Default for DisguiseRuntime {
     }
 }
 
-impl crate::sim::game_entity::GameEntity {
-    /// The disguise runtime, created at `frame` when the object has none yet.
-    /// Native keeps the disguise fields inline; sparse Rust storage creates
-    /// them on the first disguise write, stamped with that frame. A stored
-    /// object's writer that puts a disguise on also calls
-    /// `EntityStore::note_look`, which the atlas check reads.
-    pub(crate) fn disguise_mut(&mut self, frame: u32) -> &mut DisguiseRuntime {
-        self.seldom
-            .disguise
-            .get_or_insert_with(|| DisguiseRuntime::new(frame))
-    }
-}
+impl crate::sim::game_entity::GameEntity {}
 
 impl DisguiseRuntime {
     pub const fn new(construction_frame: u32) -> Self {
@@ -1005,10 +994,9 @@ impl crate::sim::world::Simulation {
         ) {
             return None;
         }
-        if let Some(kind) = entity
-            .seldom
-            .disguise
-            .as_ref()
+        if let Some(kind) = self
+            .substrate
+            .disguise(actor)
             .and_then(DisguiseRuntime::type_id)
         {
             return Some(kind);
@@ -1087,7 +1075,11 @@ impl crate::sim::world::Simulation {
                     return;
                 };
                 Some(
-                    match target.seldom.disguise.as_ref().filter(|d| d.is_disguised()) {
+                    match self
+                        .substrate
+                        .disguise(target.stable_id())
+                        .filter(|d| d.is_disguised())
+                    {
                         Some(disguise) => (
                             self.forced_disguise_type(target.stable_id(), rules),
                             disguise.house().or(self.session.current_house()),
@@ -1106,12 +1098,9 @@ impl crate::sim::world::Simulation {
         let frame = self.session.binary_frame();
         // A worn type and house are a new look for the atlas check.
         self.substrate.entities.note_look(firer);
-        let disguise = self
-            .substrate
-            .entities
-            .get_mut(firer)
-            .expect("present firer")
-            .disguise_mut(frame);
+        let Some(disguise) = self.substrate.disguise_mut(firer, frame) else {
+            return;
+        };
         match worn {
             Some((kind, house)) => disguise.acquire(frame, kind, house),
             None => disguise.raise(frame),
@@ -1148,21 +1137,15 @@ impl crate::sim::world::Simulation {
         // predicate has no intervening simulation writer on this route.
         let moving = crate::sim::movement::motion_query::is_moving(entity)
             .ok_or_else(|| format!("UpdateDisguise7468C0: Unit {id} has no locomotor"))?;
-        let acquire = !entity
-            .seldom
-            .disguise
-            .as_ref()
+        let acquire = !self
+            .substrate
+            .disguise(id)
             .is_some_and(|d| d.is_disguised())
             && !moving
             && object_type.disguise_when_still
             && entity.seldom.radio_contacts.slot(0).is_none();
         if moving {
-            if let Some(disguise) = self
-                .substrate
-                .entities
-                .get_mut(id)
-                .and_then(|e| e.seldom.disguise.as_mut())
-            {
+            if let Some(disguise) = self.substrate.disguise_mut(id, frame) {
                 disguise.clear_unit();
             }
         } else {
@@ -1224,17 +1207,14 @@ impl crate::sim::world::Simulation {
             if adjacent_enemy {
                 let state = self
                     .substrate
-                    .entities
-                    .get_mut(id)
-                    .expect("live disguise owner")
-                    .disguise_mut(frame);
+                    .disguise_mut(id, frame)
+                    .expect("live disguise owner");
                 state.block_reacquisition(frame, rules.general.infantry_blink_disguise_time);
                 state.clear_unit();
             } else if acquire
-                && !entity
-                    .seldom
-                    .disguise
-                    .as_ref()
+                && !self
+                    .substrate
+                    .disguise(id)
                     .is_some_and(|d| d.reveal_blocks(frame))
             {
                 //Native has no empty-vector guard and reaches an invalid slot.
@@ -1254,10 +1234,8 @@ impl crate::sim::world::Simulation {
                     .intern(&rules.general.default_mirage_disguises[picked]);
                 self.substrate.entities.note_look(id);
                 self.substrate
-                    .entities
-                    .get_mut(id)
+                    .disguise_mut(id, frame)
                     .expect("live disguise owner")
-                    .disguise_mut(frame)
                     .acquire(frame, Some(disguise_type), None);
             }
         }

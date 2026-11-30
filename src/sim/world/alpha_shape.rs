@@ -430,10 +430,9 @@ impl Simulation {
         let disguised_as_terrain = matches!(
             entity.category(),
             EntityCategory::Unit | EntityCategory::Infantry
-        ) && entity
-            .seldom
-            .disguise
-            .as_ref()
+        ) && self
+            .substrate
+            .disguise(entity.stable_id())
             .filter(|disguise| disguise.is_disguised())
             .and_then(|disguise| disguise.type_id())
             .is_some_and(|disguise| {
@@ -505,10 +504,9 @@ impl Simulation {
                     crate::sim::cloak_disguise::VisualCharacterQuery::sensor(true, false, false),
                     self.substrate.cloak(techno.stable_id()),
                 );
-                let disguised = techno
-                    .seldom
-                    .disguise
-                    .as_ref()
+                let disguised = self
+                    .substrate
+                    .disguise(techno.stable_id())
                     .is_some_and(|disguise| disguise.is_disguised());
                 if character != 0 || disguised {
                     return None;

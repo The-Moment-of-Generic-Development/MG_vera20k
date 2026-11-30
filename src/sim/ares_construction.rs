@@ -61,12 +61,13 @@ fn on_construct(ctx: &mut InstallCtx<'_>) {
 /// the owner's house (ParentCountry projection). Capture never rewrites it;
 /// the MCV/slave conversion transfer is the only other writer.
 fn factory_country(ctx: &mut InstallCtx<'_>) {
-    ctx.ge.initialize_factory_country(ctx.houses.get(&ctx.ge.owner()).and_then(|house| {
-        crate::sim::factory_owners::parent_or_self_country(
-            ctx.rules,
-            ctx.interner.resolve(house.house_type_id()),
-        )
-    }));
+    ctx.ge
+        .initialize_factory_country(ctx.houses.get(&ctx.ge.owner()).and_then(|house| {
+            crate::sim::factory_owners::parent_or_self_country(
+                ctx.rules,
+                ctx.interner.resolve(house.house_type_id()),
+            )
+        }));
 }
 
 /// Ares 3.0 UnitClass_CTOR_TurretROT (1004BC40, hook 0x735584) and
@@ -96,7 +97,8 @@ fn building_sell_rate(ctx: &mut InstallCtx<'_>) {
         return;
     };
     if category == EntityCategory::Structure && ctx.rules.ares_form() {
-        ctx.ge.bind_building_sell_rate(ctx.rules.buildup_sell_rate(&obj.id));
+        ctx.ge
+            .bind_building_sell_rate(ctx.rules.buildup_sell_rate(&obj.id));
     }
 }
 
@@ -131,7 +133,8 @@ fn sides_disguise(ctx: &mut InstallCtx<'_>) {
         let worn = Some(ctx.interner.intern(name));
         let owner = ctx.ge.owner();
         let frame = ctx.frame();
-        ctx.ge.disguise_mut(frame).wear_from_construction(worn, owner);
+        crate::sim::module_rows::disguise_row_mut(ctx.module_rows, ctx.ge, frame)
+            .wear_from_construction(worn, owner);
     }
 }
 

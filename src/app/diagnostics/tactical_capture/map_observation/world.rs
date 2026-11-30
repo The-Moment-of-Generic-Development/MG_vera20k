@@ -47,15 +47,15 @@ pub(super) fn disguise_inputs(
     entity: &crate::sim::game_entity::GameEntity,
 ) -> Result<Value> {
     use crate::app::presentation::instances;
-    let Some(disguise) = entity.seldom.disguise.as_ref() else {
-        return Ok(Value::Null);
-    };
     let runtime = state
         .match_state
         .sim_runtime
         .runtime()
         .context("disguise simulation absent")?;
     let sim = &runtime.simulation;
+    let Some(disguise) = sim.substrate().disguise(entity.stable_id()) else {
+        return Ok(Value::Null);
+    };
     let draw = if entity.category() == crate::map::entities::EntityCategory::Unit {
         // The record the draw reads (`presentation::frame`).
         let frame = state
