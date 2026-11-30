@@ -14,7 +14,7 @@
 //!   refusal at once; nothing in this path asserts or panics on bad declarations.
 //!
 //! Lifecycle claims (construction / update) go through the SDK registrar
-//! (sim::sdk, ModuleTrail-proposal v2): a module's sdk_register announces hooks
+//! (sim::mod_api, ModuleTrail-proposal v2): a module's sdk_register announces hooks
 //! and named capabilities, and the engine drives them from the merged SDK tables.
 //! The catalog row keeps only the probe + the fixed registration entry.
 
@@ -25,7 +25,7 @@ use crate::rules::object_type::ObjectType;
 use crate::sim::entity_layout::{
     BUILTIN_MODULE_COUNT, BuiltinModule, ModuleBits, ModuleIndex, ModuleMeta, ModuleRegistry,
 };
-use crate::sim::sdk::ModuleRegistrar;
+use crate::sim::mod_api::ModuleRegistrar;
 
 use super::GameEntity;
 
@@ -469,7 +469,7 @@ fn declare_shield(catalog: &mut ModuleCatalogBuilder) {
         "shield",
         |_| false,
         |reg| {
-            reg.lifecycle(crate::sim::sdk::LifecycleCaps::construction(|_| {}));
+            reg.lifecycle(crate::sim::mod_api::LifecycleCaps::construction(|_| {}));
         },
     );
 }

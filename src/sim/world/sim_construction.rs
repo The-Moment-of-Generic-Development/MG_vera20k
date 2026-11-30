@@ -359,7 +359,7 @@ impl Simulation {
         let assembly = self.module_assembly();
         let result = assembly.sdk().query(
             crate::sim::miner::STATUS_CAPABILITY,
-            crate::sim::sdk::CallArgs { entity: stable_id },
+            crate::sim::mod_api::CallArgs { entity: stable_id },
             self.substrate.store_set(),
         );
         result

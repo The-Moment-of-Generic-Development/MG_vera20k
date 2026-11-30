@@ -13,7 +13,7 @@ use crate::rules::external_module::ExternalModuleDecl;
 use crate::rules::ruleset::RuleSet;
 use crate::sim::entity_layout::ModuleIndex;
 use crate::sim::external_modules::{self, CatalogErrors, ModuleCatalog, ModuleKind};
-use crate::sim::sdk::{self, SdkErrors, SdkTables};
+use crate::sim::mod_api::{self, SdkErrors, SdkTables};
 
 /// One match's module tables: the catalog it declared, the update chain those
 /// declarations ordered, and the SDK tables built from both.
@@ -30,7 +30,7 @@ impl ModuleAssembly {
     }
 
     /// The merged SDK tables: lifecycle hooks, update slot rows, capabilities,
-    /// and the frozen [crate::sim::sdk::ApiSnapshot].
+    /// and the frozen [crate::sim::mod_api::ApiSnapshot].
     pub(crate) fn sdk(&self) -> &SdkTables {
         &self.sdk
     }
@@ -48,7 +48,7 @@ impl ModuleAssembly {
             .map_err(ModuleAssemblyErrors::from_catalog)?;
         let update_order = plan_update_order(&catalog, rules.external_modules().decls())
             .map_err(ModuleAssemblyErrors::from_update_plan)?;
-        let sdk = sdk::tables_for_catalog_ordered(&catalog, &update_order)
+        let sdk = mod_api::tables_for_catalog_ordered(&catalog, &update_order)
             .map_err(ModuleAssemblyErrors::from_sdk)?;
         Ok(Self {
             catalog,
@@ -68,8 +68,8 @@ impl Default for ModuleAssembly {
         .unwrap_or_else(|errors| panic!("module catalog refused: {errors}"));
         let update_order = plan_update_order(&catalog, &[])
             .unwrap_or_else(|errors| panic!("update chain refused: {errors}"));
-        let sdk = sdk::tables_for_catalog_ordered(&catalog, &update_order)
-            .unwrap_or_else(|errors| panic!("module SDK registration refused: {errors}"));
+        let sdk = mod_api::tables_for_catalog_ordered(&catalog, &update_order)
+            .unwrap_or_else(|errors| panic!("module API registration refused: {errors}"));
         Self {
             catalog,
             update_order,

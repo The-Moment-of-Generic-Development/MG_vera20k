@@ -6,7 +6,7 @@ use super::*;
 #[test]
 fn saved_manifest_equals_the_sdk_projection() {
     let manifest = SavedModuleManifest::current();
-    let snapshot = crate::sim::sdk::sdk_tables().snapshot();
+    let snapshot = crate::sim::mod_api::api_tables().snapshot();
     let names: Vec<String> = snapshot
         .modules()
         .iter()

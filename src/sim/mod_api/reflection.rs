@@ -1,7 +1,7 @@
-//! Type-erased capability answers: the SDK's one use of `Any`.
+//! Type-erased capability answers: the module API's one use of `Any`.
 //!
 //! A capability answers in one of two shapes: a plain number
-//! (`crate::sim::sdk::CallResult::Ok`) or a typed value the caller recovers
+//! (`crate::sim::mod_api::CallResult::Ok`) or a typed value the caller recovers
 //! with [`ReflectValue::take`]. Reflection sits in its own module so the rest
 //! of the SDK names neither `Any` nor `TypeId`: the registration table, the
 //! lifecycle tables and every callee are concrete `fn` pointers.
@@ -13,7 +13,7 @@
 //! needs no exemption for this file.
 //!
 //! ## Not a dispatch mechanism
-//! Dispatch is by capability *name* into `crate::sim::sdk::CallTable`.
+//! Dispatch is by capability *name* into `crate::sim::mod_api::CallTable`.
 //! `ReflectValue` only carries the answer back; a caller that receives the
 //! wrong type gets [`ReflectError::WrongType`], never a different callee.
 

@@ -1,4 +1,4 @@
-//! The SDK's read boundary: what a capability callee may look at.
+//! The module API's read boundary: what a capability callee may look at.
 //!
 //! A query callee receives a [`StoreSet`] by value. It is a read-only façade
 //! over the substrate's module stores — the store stays the single owner of its

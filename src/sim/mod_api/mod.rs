@@ -1,4 +1,6 @@
-//! Module SDK: cold registration, the capability table and the lifecycle
+//! Module API: cold registration, the capability table, the lifecycle and the
+//! hot call routing. Module-owned adapters (a view over one module's row, the
+//! `register_*` entry a module bootstraps with) live beside that module, not here.
 //! tables (docs/zh-CN/ModuleTrail-proposal.md v2, stage M2).
 //!
 //! Two stages, one contract:
@@ -649,9 +651,9 @@ impl<'a> ReleaseCtx<'a> {
 ///
 /// A binary whose modules contradict each other fails here, loudly, with every
 /// refusal listed — models are static, so this cannot fail mid-match.
-pub fn sdk_tables() -> &'static SdkTables {
+pub fn api_tables() -> &'static SdkTables {
     static TABLES: OnceLock<SdkTables> = OnceLock::new();
-    TABLES.get_or_init(|| match build_sdk_tables() {
+    TABLES.get_or_init(|| match build_api_tables() {
         Ok(tables) => tables,
         Err(errors) => panic!("{errors}"),
     })
@@ -659,7 +661,7 @@ pub fn sdk_tables() -> &'static SdkTables {
 
 /// Cold-path build: register every catalog module through the fixed entry and
 /// merge the claims. Pure over the catalog, so tests exercise it directly.
-fn build_sdk_tables() -> Result<SdkTables, SdkErrors> {
+fn build_api_tables() -> Result<SdkTables, SdkErrors> {
     tables_for_catalog(crate::sim::external_modules::table())
 }
 

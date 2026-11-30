@@ -284,7 +284,7 @@ impl SavedModuleManifest {
     /// entry, and a narrowed per-match table (§2.5.4) still writes the build
     /// set so another player on the same build can read it.
     pub fn current() -> Self {
-        let snapshot = crate::sim::sdk::sdk_tables().snapshot();
+        let snapshot = crate::sim::mod_api::api_tables().snapshot();
         Self {
             entries: snapshot
                 .modules()

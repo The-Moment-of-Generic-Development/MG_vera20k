@@ -37,8 +37,8 @@ pub fn register_external_modules(
 /// (its only engine-driven lifecycle claim; the runtime tail
 /// `ares_after_runtime_construct` stays a construction-driver call, after
 /// `sync_module_bits`, where retail's Init tail runs).
-fn sdk_register(reg: &mut crate::sim::sdk::ModuleRegistrar<'_>) {
-    reg.lifecycle(crate::sim::sdk::LifecycleCaps::construction(on_construct));
+fn sdk_register(reg: &mut crate::sim::mod_api::ModuleRegistrar<'_>) {
+    reg.lifecycle(crate::sim::mod_api::LifecycleCaps::construction(on_construct));
 }
 
 /// The Ares halves of construction, in the order their native hooks run in

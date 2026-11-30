@@ -737,8 +737,8 @@ fn attached(entity: &crate::sim::game_entity::GameEntity) -> bool {
 }
 
 /// The `phobos_attach_effect` module's fixed SDK registration entry.
-fn sdk_register(reg: &mut crate::sim::sdk::ModuleRegistrar<'_>) {
-    reg.lifecycle(crate::sim::sdk::LifecycleCaps::construction(on_construct));
+fn sdk_register(reg: &mut crate::sim::mod_api::ModuleRegistrar<'_>) {
+    reg.lifecycle(crate::sim::mod_api::LifecycleCaps::construction(on_construct));
 }
 
 /// Phobos attaches the type's `AttachEffect.AttachTypes` at creation, before

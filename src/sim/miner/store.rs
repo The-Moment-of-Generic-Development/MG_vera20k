@@ -18,7 +18,7 @@
 //! reaches rows by id — and writes never draw.
 
 use crate::sim::miner::{MinerKind, MinerState};
-use crate::sim::sdk::{CallResult, Callee, ModuleRegistrar, QueryCtx, ReflectValue, Reflected};
+use crate::sim::mod_api::{CallResult, Callee, ModuleRegistrar, QueryCtx, ReflectValue, Reflected};
 
 /// The capability name the miner module publishes.
 pub const STATUS_CAPABILITY: &str = "miner.status";
@@ -66,11 +66,11 @@ fn miner_status(ctx: QueryCtx<'_>) -> CallResult {
 /// release hook that drops the row (§2.5.3).
 pub(crate) fn register_miner_sdk(reg: &mut ModuleRegistrar<'_>) {
     reg.provide(STATUS_CAPABILITY, Callee::Query(miner_status));
-    reg.lifecycle(crate::sim::sdk::LifecycleCaps::release(release_miner));
+    reg.lifecycle(crate::sim::mod_api::LifecycleCaps::release(release_miner));
 }
 
 /// Release hook: the entity is `Releasing` and its row still exists, so drop
 /// the row (and its bit) before the entity leaves the store.
-pub(crate) fn release_miner(ctx: &mut crate::sim::sdk::ReleaseCtx<'_>) {
+pub(crate) fn release_miner(ctx: &mut crate::sim::mod_api::ReleaseCtx<'_>) {
     ctx.remove_miner();
 }

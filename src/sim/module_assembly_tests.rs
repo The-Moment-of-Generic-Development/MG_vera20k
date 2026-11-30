@@ -20,9 +20,9 @@ fn rules(text: &str) -> RuleSet {
 fn the_default_assembly_matches_the_process_tables() {
     let assembly =
         ModuleAssembly::from_rules(&rules("[General]\nName=Test\n")).expect("default pack set");
-    let process = crate::sim::sdk::sdk_tables().snapshot();
+    let process = crate::sim::mod_api::api_tables().snapshot();
     let match_snapshot = assembly.sdk().snapshot();
-    let names = |snapshot: &crate::sim::sdk::ApiSnapshot| {
+    let names = |snapshot: &crate::sim::mod_api::ApiSnapshot| {
         snapshot
             .modules()
             .iter()

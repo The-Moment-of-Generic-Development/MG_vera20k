@@ -373,7 +373,7 @@ impl Simulation {
             // `Releasing`; the engine owns the cascade, and a panicking hook is
             // isolated so the remaining modules still release.
             let assembly = self.module_assembly();
-            let mut release = crate::sim::sdk::ReleaseCtx::new(&mut self.substrate, stable_id);
+            let mut release = crate::sim::mod_api::ReleaseCtx::new(&mut self.substrate, stable_id);
             assembly.sdk().run_release(&mut release);
         }
         let foot = self

@@ -11,11 +11,11 @@ use crate::sim::entity_layout::ModuleIndex;
 use crate::sim::miner::{
     Miner, MinerConfig, MinerKind, MinerState, MinerStatusView, STATUS_CAPABILITY,
 };
-use crate::sim::sdk::reflection::ReflectError;
-use crate::sim::sdk::{
+use crate::sim::mod_api::reflection::ReflectError;
+use crate::sim::mod_api::{
     CallArgs, CallEntry, CallResult, Callee, LifecycleCaps, ModuleClaims, ModuleRegistrar,
     QueryCtx, ReflectValue, Reflected, RegisterError, ReleaseCtx, UpdateCtx, merge_claims,
-    merge_claims_in_order, sdk_tables, tables_for_catalog_ordered,
+    merge_claims_in_order, api_tables, tables_for_catalog_ordered,
 };
 use crate::sim::world::{InstallCtx, ObjectSubstrate};
 
@@ -56,7 +56,7 @@ fn claim(index: u8, name: &'static str) -> ModuleClaims {
 /// The cold path ran and the pilot's capability is listed by name.
 #[test]
 fn cold_registration_lists_the_miner_status_capability() {
-    let tables = sdk_tables();
+    let tables = api_tables();
     assert!(
         tables.calls().names().any(|name| name == STATUS_CAPABILITY),
         "the miner module's provide reached the merged CallTable"
@@ -86,7 +86,7 @@ fn miner_status_answers_through_the_capability() {
         ));
     substrate.install_miner(7, Some(miner));
 
-    let answer = sdk_tables().query(
+    let answer = api_tables().query(
         STATUS_CAPABILITY,
         CallArgs { entity: 7 },
         substrate.store_set(),
@@ -102,7 +102,7 @@ fn miner_status_answers_through_the_capability() {
     // No entity in the store: the FSM cursor reads as the first state.
     assert!(matches!(view.state, MinerState::SearchOre));
 
-    let declined = sdk_tables().query(
+    let declined = api_tables().query(
         STATUS_CAPABILITY,
         CallArgs { entity: 404 },
         substrate.store_set(),
@@ -117,7 +117,7 @@ fn miner_status_answers_through_the_capability() {
 #[test]
 fn unknown_capability_answers_unknown_name() {
     let substrate = ObjectSubstrate::new();
-    let answer = sdk_tables().query("no.such.op", CallArgs::default(), substrate.store_set());
+    let answer = api_tables().query("no.such.op", CallArgs::default(), substrate.store_set());
     assert!(matches!(answer, CallResult::UnknownName));
 }
 
@@ -215,7 +215,7 @@ fn every_linked_pack_is_declared_in_every_build() {
     // one module set in every build, and the snapshot layout is what refuses a
     // cross-build save.
     assert_eq!(
-        sdk_tables().lifecycle.construction.len(),
+        api_tables().lifecycle.construction.len(),
         3,
         "ares, phobos_attach_effect and shield claim construction in every build"
     );
@@ -226,7 +226,7 @@ fn every_linked_pack_is_declared_in_every_build() {
 #[test]
 fn every_catalog_module_owns_an_update_slot() {
     let catalog = crate::sim::external_modules::table();
-    let slots = &sdk_tables().lifecycle.update;
+    let slots = &api_tables().lifecycle.update;
     let catalog_rows: Vec<_> = catalog.iter().map(|m| (m.index, m.name)).collect();
     let slot_rows: Vec<_> = slots.iter().map(|s| (s.module, s.name)).collect();
     assert_eq!(
@@ -237,7 +237,7 @@ fn every_catalog_module_owns_an_update_slot() {
         slots.iter().all(|slot| !slot.is_claimed()),
         "no module claims an update hook yet"
     );
-    assert_eq!(sdk_tables().lifecycle.claimed_updates(), 0);
+    assert_eq!(api_tables().lifecycle.claimed_updates(), 0);
 }
 
 static UPDATE_ORDER: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
@@ -479,7 +479,7 @@ fn an_anchored_pack_runs_after_the_stage_it_names() {
 fn api_snapshot_lists_the_hosted_modules_and_hashes_stably() {
     let catalog = crate::sim::external_modules::table();
     let miner = catalog.by_name("miner").expect("miner row").index;
-    let snapshot = sdk_tables().snapshot();
+    let snapshot = api_tables().snapshot();
 
     assert_eq!(snapshot.modules().len(), catalog.len());
     assert_eq!(snapshot.update_rows().len(), catalog.len());
@@ -494,7 +494,7 @@ fn api_snapshot_lists_the_hosted_modules_and_hashes_stably() {
     );
 
     assert_ne!(snapshot.hash(), 0);
-    assert_eq!(snapshot.hash(), sdk_tables().snapshot().hash());
+    assert_eq!(snapshot.hash(), api_tables().snapshot().hash());
 }
 
 /// The snapshot hash is the thing a save manifest or the rules digest records,

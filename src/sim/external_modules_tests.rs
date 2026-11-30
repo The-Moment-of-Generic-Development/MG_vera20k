@@ -12,7 +12,7 @@ use crate::sim::entity_store::EntityStore;
 use crate::sim::external_modules::{CatalogError, ModuleCatalogBuilder, ModuleKind, table};
 use crate::sim::game_entity::GameEntity;
 use crate::sim::miner::{Miner, MinerConfig, MinerKind};
-use crate::sim::sdk::ModuleRegistrar;
+use crate::sim::mod_api::ModuleRegistrar;
 
 fn declared(_entity: &crate::sim::game_entity::GameEntity) -> bool {
     false

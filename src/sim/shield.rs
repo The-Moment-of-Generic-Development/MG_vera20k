@@ -37,8 +37,8 @@ pub fn register_external_modules(catalog: &mut ModuleCatalogBuilder) {
 }
 
 /// The `shield` module's fixed SDK registration entry.
-fn sdk_register(reg: &mut crate::sim::sdk::ModuleRegistrar<'_>) {
-    reg.lifecycle(crate::sim::sdk::LifecycleCaps::construction(on_construct));
+fn sdk_register(reg: &mut crate::sim::mod_api::ModuleRegistrar<'_>) {
+    reg.lifecycle(crate::sim::mod_api::LifecycleCaps::construction(on_construct));
 }
 
 /// Phobos `TechnoClass_Init` (`Hooks.cpp:297..301`): allocate the ShieldClass

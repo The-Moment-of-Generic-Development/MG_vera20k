@@ -779,7 +779,7 @@ impl Simulation {
             let assembly = self.module_assembly();
             let tables = assembly.sdk();
             if tables.lifecycle.claimed_updates() > 0 {
-                let mut ctx = crate::sim::sdk::UpdateCtx::new(&mut self.substrate, frame);
+                let mut ctx = crate::sim::mod_api::UpdateCtx::new(&mut self.substrate, frame);
                 tables.run_update(&mut ctx);
             }
         }
