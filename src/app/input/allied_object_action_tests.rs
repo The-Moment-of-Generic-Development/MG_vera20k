@@ -343,8 +343,8 @@ fn allied_object_ivan_bomb_refusal_matches_native_consumer() {
         // can make GetFireError leave Attack before the native53/54 consumer.
         assert_eq!(
             ivan_bomb_refused(
-                entity,
-                sim.interner().object_type(entity.type_ref(), &battle.rules)
+                sim.interner().object_type(entity.type_ref(), &battle.rules),
+                sim.substrate().bomb(target).is_some(),
             ),
             row["output"]["action"] == 54,
             "{}",

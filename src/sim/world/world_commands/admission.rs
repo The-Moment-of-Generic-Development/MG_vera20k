@@ -358,11 +358,14 @@ impl Simulation {
             crate::sim::command::DETONATE_OPCODE => {
                 crate::sim::command::DetonateRecord::decode(record)
                     .and_then(|event| u64::try_from(event.entity_id).ok())
-                    .and_then(|id| self.substrate.entities.get(id))
-                    .map_or(CommandSubject::Local, |entity| match &entity.bomb {
-                        Some(bomb) => CommandSubject::House(bomb.house(), Tactical),
-                        None => CommandSubject::House(entity.owner(), PrimaryHouse),
+                    .and_then(|id| {
+                        let entity = self.substrate.entities.get(id)?;
+                        Some(match self.substrate.bomb(id) {
+                            Some(bomb) => CommandSubject::House(bomb.house(), Tactical),
+                            None => CommandSubject::House(entity.owner(), PrimaryHouse),
+                        })
                     })
+                    .unwrap_or(CommandSubject::Local)
             }
             crate::sim::command::ARCHIVE_OPCODE => ArchiveRecord::decode(record)
                 .and_then(|event| u64::try_from(event.entity_id).ok())

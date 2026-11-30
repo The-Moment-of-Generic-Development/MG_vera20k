@@ -158,7 +158,7 @@ impl HudFacts {
             } else {
                 Vec::new()
             },
-            bomb: entity.bomb.is_some().then(|| HudBomb {
+            bomb: sim.substrate().bomb(id).is_some().then(|| HudBomb {
                 seen_by_observer: at
                     .observer_id
                     .is_some_and(|viewer| sim.bomb_seen_by(id, viewer)),
@@ -2821,8 +2821,7 @@ fn scale_pip_rows(
         // Phobos `GetControlledCount` may sum `MindControlSize=` instead of
         // the node count; the fill and overload read that effective count.
         let effective = sim.capture_effective_count(entity.stable_id(), rules);
-        let count =
-            entity.techno_pip_fill_level(object, rules, effective, None);
+        let count = entity.techno_pip_fill_level(object, rules, effective, None);
         //Canonical708C30 owns count/max rounding, including signed numeric
         //boundaries. Draw70A0B5 uses frame1 below fill, frame0 afterward.
         pips.extend(

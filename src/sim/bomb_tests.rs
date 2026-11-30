@@ -226,10 +226,7 @@ fn kill(sim: &mut Simulation, rules: &RuleSet, id: u64) {
 }
 
 fn bomb(sim: &Simulation, id: u64) -> Option<&Bomb> {
-    sim.substrate
-        .entities
-        .get(id)
-        .and_then(|entity| entity.bomb.as_deref())
+    sim.substrate.bomb(id)
 }
 
 /// The human Americans send every order, a computer House's unit's too:
@@ -510,7 +507,7 @@ fn native_world(input: &serde_json::Value, rules: &RuleSet) -> NativeWorld {
         if technos[slot]["visible"].as_u64() == Some(1) {
             bomb.seen_by = house_bit(&sim.houses.order(), local);
         }
-        sim.substrate.entities.get_mut(ids[slot]).unwrap().bomb = Some(Box::new(bomb));
+        sim.substrate.install_bomb(ids[slot], Some(bomb));
         sim.bombs.carriers.insert(ids[slot]);
     }
     sim.sound_events.clear_for_test();
@@ -834,11 +831,7 @@ fn a_crazy_ivan_bombs_a_tank() {
     assert_eq!(went_off, start_frame + 451, "IvanTimedDelay + 1");
     assert_eq!(entity(&sim, tank).health.current(), 1000 - 450);
     assert!(
-        sim.substrate
-            .entities
-            .values()
-            .filter(|entity| entity.stable_id() != tank)
-            .all(|entity| entity.bomb.is_none()),
+        sim.substrate.bomb_ids().all(|id| id == tank),
         "the Ivan fires no bomb elsewhere"
     );
 }
@@ -1358,12 +1351,7 @@ fn who_sees_a_bomb_follows_the_native_refresh() {
     // The refresh writes no hashed state.
     let before = sim.state_hash();
     sim.bombs.visibility_countdown = 0;
-    if let Some(bomb) = sim
-        .substrate
-        .entities
-        .get_mut(tank)
-        .and_then(|entity| entity.bomb.as_mut())
-    {
+    if let Some(bomb) = sim.substrate.bomb_mut(tank) {
         bomb.seen_by = 0;
     }
     crate::sim::world::Simulation::bomb_list_update(

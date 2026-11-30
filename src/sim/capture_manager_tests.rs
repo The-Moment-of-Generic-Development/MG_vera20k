@@ -2445,23 +2445,15 @@ fn a_due_ivan_bomb_precedes_the_same_turn_mastermind_overload() {
     scene
         .simulation_mut()
         .bomb_attach_for_test(ivan, Some(mind), &rules);
-    assert!(
-        scene
-            .simulation()
-            .entities()
-            .get(mind)
-            .unwrap()
-            .bomb
-            .is_some()
-    );
+    assert!(scene.simulation().substrate.bomb(mind).is_some());
 
     for _ in 0..=fuse_visits {
         let sim = scene.simulation();
         let controller = sim.entities().get(mind).unwrap();
         assert!(controller.lifecycle.object_alive());
-        let expired = controller
-            .bomb
-            .as_ref()
+        let expired = sim
+            .substrate
+            .bomb(mind)
             .unwrap()
             .expired(sim.session.binary_frame() as i32);
         if expired {

@@ -620,7 +620,7 @@ fn builtin_probe(module: BuiltinModule) -> AttachedFn {
         BuiltinModule::Spawn => |e| e.spawn_manager.is_some(),
         BuiltinModule::Cloak => |e| e.cloak.is_some(),
         BuiltinModule::Slave => |e| e.slave_manager.is_some(),
-        BuiltinModule::Bomb => |e| e.bomb.is_some(),
+        BuiltinModule::Bomb => |e| e.modules.contains(BuiltinModule::Bomb.index()),
         BuiltinModule::VoxelRecoil => |e| e.modules.contains(BuiltinModule::VoxelRecoil.index()),
         BuiltinModule::Infantry => |e| e.infantry.is_some(),
         BuiltinModule::Building => |e| e.building.building_body.is_some(),
@@ -793,11 +793,11 @@ fn type_declared(
 /// Coverage is partial by design of what exists today: this function walks the
 /// miner store (the only module store) and the bits. It does not close the
 /// row-without-bit direction for the modules whose rows are created after the
-/// stamp without recording it — capture, damage fires, animation, rocking
-/// (production never installs it) and building art — or for container fields
-/// such as `disguise`; those are the stamping-time gap Plan §2.5.4 records, not
-/// something this gate can see. Cloak, invulnerability, Ares superweapons,
-/// behind anims and the foot tube row are covered: their installers record the
+/// stamp without recording it — capture, animation and building art — or for
+/// container fields such as `disguise`; those are the stamping-time gap Plan
+/// §2.5.4 records, not something this gate can see. Cloak, invulnerability,
+/// Ares superweapons, behind anims, the foot tube row, damage fires, rocking,
+/// the voxel recoil row and the bomb are covered: their installers record the
 /// bit through `GameEntity::note_module`.
 ///
 /// Debug-only. `sync_module_bits` checks the other direction (a stamped bit
@@ -807,8 +807,9 @@ fn type_declared(
 /// Every module whose payload moved to the module table (§2.5.1) is checked
 /// here too: a row must belong to a live entity that carries its bit. Today
 /// that is `behind_anim` (E30), `ares_super` (E31), `voxel_recoil` (E32),
-/// `damage_fires` (E34), `low_bridge_tube` (E35) and `rocking` (E36); the check
-/// grows with each moved module.
+/// `damage_fires` (E34), `low_bridge_tube` (E35), `rocking` (E36),
+/// `invulnerability` (E37) and `bomb` (E38); the check grows with each moved
+/// module.
 #[cfg(debug_assertions)]
 pub(crate) fn debug_check_module_rows(
     entities: &crate::sim::entity_store::EntityStore,
@@ -882,6 +883,16 @@ pub(crate) fn debug_check_module_rows(
         assert!(
             entity.modules.contains(tube),
             "entity {id} carries a foot tube row but no foot tube module bit (§2.5.5: bit 0, row 1 is forbidden)"
+        );
+    }
+    let bomb = BuiltinModule::Bomb.index();
+    for id in module_rows.bomb.ids() {
+        let entity = entities.get(id).unwrap_or_else(|| {
+            panic!("bomb row for entity {id} outlives its entity (§2.5.5: a row belongs to a live entity)")
+        });
+        assert!(
+            entity.modules.contains(bomb),
+            "entity {id} carries a bomb row but no bomb module bit (§2.5.5: bit 0, row 1 is forbidden)"
         );
     }
     let recoil = BuiltinModule::VoxelRecoil.index();

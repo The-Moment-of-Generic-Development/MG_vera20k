@@ -99,7 +99,8 @@ fn hash_mission_leaf(leaf: &crate::sim::mission::MissionLeafState, hasher: &mut 
 /// the entity carries no miner bit. `behind_anim` is the same for the
 /// behind-anim row (E30), `ares_super` for the attached-super row (E31),
 /// `damage_fires` for the damage-fire row (E34), `tube` for the foot tube row
-/// (E35) and `rocking` for the body-rocking row (E36).
+/// (E35), `rocking` for the body-rocking row (E36), `invulnerability` for the
+/// curtain row (E37) and `bomb` for the carried bomb (E38).
 pub(super) fn hash_entity_owed(
     entity: &GameEntity,
     frame: u32,
@@ -111,6 +112,7 @@ pub(super) fn hash_entity_owed(
     tube: Option<crate::sim::movement::tube_movement::LowBridgeTubeMovementState>,
     rocking: Option<crate::sim::rocking::RockingState>,
     invulnerability: Option<crate::sim::superweapon::invulnerability::InvulnerabilityState>,
+    bomb: Option<&crate::sim::bomb::Bomb>,
     hasher: &mut StateHasher,
 ) {
     entity.stable_id().hash(hasher);
@@ -1019,10 +1021,7 @@ pub(super) fn hash_entity_owed(
         entity.temporal.hash(hasher);
     }
     // A carried bomb (+38); an unbombed object folds nothing.
-    if let Some(bomb) = &entity.bomb {
-        0x38_u32.hash(hasher);
-        bomb.hash(hasher);
-    }
+    crate::sim::module_rows::hash_bomb(bomb, hasher);
     // Gattling stage, value and report latch (+140, +144, +4B8); an
     // object that never spun folds nothing.
     if entity.gattling != crate::sim::combat::gattling::GattlingState::default() {

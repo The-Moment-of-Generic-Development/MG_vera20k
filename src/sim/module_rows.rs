@@ -17,6 +17,7 @@ use std::hash::Hash;
 use crate::rules::object_type::ObjectType;
 use crate::rules::recoil::{RecoilConfig, RecoilControl};
 use crate::sim::anim_class::{AnimId, DamageFires};
+use crate::sim::bomb::Bomb;
 use crate::sim::entity_layout::BuiltinModule;
 use crate::sim::module_pool::ModulePool;
 use crate::sim::movement::tube_movement::LowBridgeTubeMovementState;
@@ -71,6 +72,12 @@ pub(crate) struct ModuleRows {
     /// entity's life once installed — its timer says whether it still protects.
     #[serde(default)]
     pub(crate) invulnerability: ModulePool<InvulnerabilityState>,
+    /// The Crazy Ivan bomb a carrier holds (`ObjectClass+0x38`), installed by
+    /// `BombListClass::Attach @ 0x00438E70` and removed when it goes off, is
+    /// defused or the object changes hands. Native notes:
+    /// docs/zh-CN/game-entity-native-notes.md §bomb
+    #[serde(default)]
+    pub(crate) bomb: ModulePool<Bomb>,
 }
 
 impl ObjectSubstrate {
@@ -427,6 +434,63 @@ impl ObjectSubstrate {
         }
     }
 
+    /// The bomb row `id` carries, if any: its fuse, planter and retained cue.
+    pub fn bomb(&self, id: u64) -> Option<&Bomb> {
+        self.module_rows.bomb.get(id)
+    }
+
+    /// The ids carrying a bomb row, in slot order. The carrier index sorts them.
+    pub(crate) fn bomb_ids(&self) -> impl Iterator<Item = u64> + '_ {
+        self.module_rows.bomb.ids()
+    }
+
+    /// The bomb row `id` carries, mutably: `BombListClass::UpdateAll`'s
+    /// visibility pass and the planter-expiry null write it.
+    pub(crate) fn bomb_mut(&mut self, id: u64) -> Option<&mut Bomb> {
+        self.module_rows.bomb.get_mut(id)
+    }
+
+    /// Install or clear the bomb row and its module bit (§2.5.5).
+    ///
+    /// `BombClass::Attach` runs after the construction stamp, and a bomb leaves
+    /// on detonate, defuse, a hand change or the carrier's death, so the bit
+    /// follows the row both ways. A replaced bomb keeps the bit (both are one
+    /// installation).
+    pub(crate) fn install_bomb(&mut self, id: u64, bomb: Option<Bomb>) {
+        let ObjectSubstrate {
+            entities,
+            module_rows,
+            ..
+        } = self;
+        let Some(entity) = entities.get_mut(id) else {
+            return;
+        };
+        install_bomb_row(module_rows, entity, bomb);
+    }
+
+    /// Take the carrier's bomb out: `BombClass::Detonate` and `Defuse` remove
+    /// the record first, so the row and its bit go with it.
+    pub(crate) fn take_bomb(&mut self, id: u64) -> Option<Bomb> {
+        let bomb = self.module_rows.bomb.remove(id);
+        if bomb.is_some() {
+            self.note_bomb_row(id, false);
+        }
+        bomb
+    }
+
+    /// Client tests arm a bomb through the substrate: the row stays a
+    /// simulation row, and the app crate sees only this door.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn install_bomb_for_test(&mut self, id: u64, bomb: Option<Bomb>) {
+        self.install_bomb(id, bomb);
+    }
+
+    fn note_bomb_row(&mut self, id: u64, installed: bool) {
+        if let Some(entity) = self.entities.get_mut(id) {
+            entity.note_module(BuiltinModule::Bomb, installed);
+        }
+    }
+
     fn note_rocking_row(&mut self, id: u64, installed: bool) {
         if let Some(entity) = self.entities.get_mut(id) {
             entity.note_module(BuiltinModule::Rocking, installed);
@@ -480,6 +544,7 @@ impl ObjectSubstrate {
         self.module_rows.low_bridge_tube.remove(id);
         self.module_rows.rocking.remove(id);
         self.module_rows.invulnerability.remove(id);
+        self.module_rows.bomb.remove(id);
     }
 
     /// Re-name the bits of every row that moved to the module table.
@@ -496,6 +561,7 @@ impl ObjectSubstrate {
         let tubes: Vec<u64> = self.module_rows.low_bridge_tube.ids().collect();
         let rockings: Vec<u64> = self.module_rows.rocking.ids().collect();
         let invulnerabilities: Vec<u64> = self.module_rows.invulnerability.ids().collect();
+        let bombs: Vec<u64> = self.module_rows.bomb.ids().collect();
         for id in behind_anims {
             self.note_behind_anim_row(id, true);
         }
@@ -520,6 +586,9 @@ impl ObjectSubstrate {
         }
         for id in invulnerabilities {
             self.note_invulnerability_row(id, true);
+        }
+        for id in bombs {
+            self.note_bomb_row(id, true);
         }
     }
 }
@@ -743,6 +812,34 @@ pub(crate) fn hash_rocking(state: Option<RockingState>, hasher: &mut impl std::h
             state.native_bits().hash(hasher);
         }
         None => 0u8.hash(hasher),
+    }
+}
+
+/// The one place a bomb row and its bit are written together: `Attach` holds
+/// the carrier's id, the step holds the store and the rows.
+pub(crate) fn install_bomb_row(
+    rows: &mut ModuleRows,
+    entity: &mut crate::sim::game_entity::GameEntity,
+    bomb: Option<Bomb>,
+) {
+    let id = entity.stable_id();
+    entity.note_module(BuiltinModule::Bomb, bomb.is_some());
+    match bomb {
+        Some(bomb) => rows.bomb.insert(id, bomb),
+        None => {
+            rows.bomb.remove(id);
+        }
+    }
+}
+
+/// Hash the bomb row where the entity's `Option<Box<Bomb>>` field was hashed:
+/// the `+0x38` fold only while a bomb is carried, so an unbombed object keeps
+/// its established stream and moving the row keeps the state digest byte for
+/// byte.
+pub(crate) fn hash_bomb(bomb: Option<&Bomb>, hasher: &mut impl std::hash::Hasher) {
+    if let Some(bomb) = bomb {
+        0x38_u32.hash(hasher);
+        bomb.hash(hasher);
     }
 }
 

@@ -475,74 +475,80 @@ impl<'a> FireSubject<'a> {
                 TargetTypeFacts::default(),
             ),
             Some(TargetKind::Entity(_)) => match (resolved.entity, resolved.obj) {
-                (Some(entity), Some(target_obj)) => (
-                    TargetFacts {
-                        kind: match entity.category() {
-                            EntityCategory::Unit => FireTargetKind::Unit,
-                            EntityCategory::Infantry => FireTargetKind::Infantry,
-                            EntityCategory::Aircraft => FireTargetKind::Aircraft,
-                            EntityCategory::Structure => FireTargetKind::Building,
+                (Some(entity), Some(target_obj)) => {
+                    let carries_bomb = self.world.substrate.bomb(entity.stable_id()).is_some();
+                    (
+                        TargetFacts {
+                            kind: match entity.category() {
+                                EntityCategory::Unit => FireTargetKind::Unit,
+                                EntityCategory::Infantry => FireTargetKind::Infantry,
+                                EntityCategory::Aircraft => FireTargetKind::Aircraft,
+                                EntityCategory::Structure => FireTargetKind::Building,
+                            },
+                            bomb: carries_bomb,
+                            bomb_fixed: self.rules.ares()
+                                && carries_bomb
+                                && !self.world.bomb_detachable(entity.stable_id(), self.rules),
+                            in_limbo: entity.lifecycle.in_limbo(),
+                            sinking: entity.sinking.is_active(),
+                            on_bridge: entity.on_bridge(),
+                            z: self.terrain().map_or(0, |terrain| {
+                                crate::sim::movement::ground_pose::object_world_z_leptons(
+                                    entity,
+                                    Some(terrain),
+                                )
+                            }),
+                            mission: entity.mission.current().raw(),
+                            iron_curtained:
+                                crate::sim::superweapon::invulnerability::is_invulnerable(
+                                    self.world.substrate.invulnerability(entity.stable_id()),
+                                    frame,
+                                ),
+                            draining_me: entity.drain.draining_me().is_some(),
+                            warped_out: entity.is_warped_out(),
+                            chrono_warp_latch: entity.chrono_warp_latch(),
+                            bunkered: entity.bunker.link().installed_in().is_some(),
+                            // T18 reads the target's `+0x418` tether latch.
+                            tethered: entity.seldom.tether.partner().is_some(),
+                            health: entity.health,
+                            parasite_lock_until: entity.parasite.launch_lock() as i32,
+                            deploying: entity.unit_deploying(),
+                            ..TargetFacts::default()
                         },
-                        bomb: entity.bomb.is_some(),
-                        bomb_fixed: self.rules.ares()
-                            && entity.bomb.is_some()
-                            && !self.world.bomb_detachable(entity.stable_id(), self.rules),
-                        in_limbo: entity.lifecycle.in_limbo(),
-                        sinking: entity.sinking.is_active(),
-                        on_bridge: entity.on_bridge(),
-                        z: self.terrain().map_or(0, |terrain| {
-                            crate::sim::movement::ground_pose::object_world_z_leptons(
-                                entity,
-                                Some(terrain),
-                            )
-                        }),
-                        mission: entity.mission.current().raw(),
-                        iron_curtained: crate::sim::superweapon::invulnerability::is_invulnerable(
-                            self.world.substrate.invulnerability(entity.stable_id()),
-                            frame,
-                        ),
-                        draining_me: entity.drain.draining_me().is_some(),
-                        warped_out: entity.is_warped_out(),
-                        chrono_warp_latch: entity.chrono_warp_latch(),
-                        bunkered: entity.bunker.link().installed_in().is_some(),
-                        // T18 reads the target's `+0x418` tether latch.
-                        tethered: entity.seldom.tether.partner().is_some(),
-                        health: entity.health,
-                        parasite_lock_until: entity.parasite.launch_lock() as i32,
-                        deploying: entity.unit_deploying(),
-                        ..TargetFacts::default()
-                    },
-                    TargetTypeFacts {
-                        strength: target_obj.strength,
-                        drainable: target_obj.drainable,
-                        berserk_friendly: target_obj.berserk_friendly,
-                        unnatural: target_obj.unnatural,
-                        // Ares TechnoClass_CanFire_PsionicsImmune (10049EF0,
-                        // hook 0x6FC417): the rank's PSIONICSIMMUNE joins the
-                        // type flag and `ImmuneToBerserk` overrides both.
-                        immune_to_psionics: if self.rules.ares() {
-                            target_obj.techno_combat().combat().immune_to_berserk(
+                        TargetTypeFacts {
+                            strength: target_obj.strength,
+                            drainable: target_obj.drainable,
+                            berserk_friendly: target_obj.berserk_friendly,
+                            unnatural: target_obj.unnatural,
+                            // Ares TechnoClass_CanFire_PsionicsImmune (10049EF0,
+                            // hook 0x6FC417): the rank's PSIONICSIMMUNE joins the
+                            // type flag and `ImmuneToBerserk` overrides both.
+                            immune_to_psionics: if self.rules.ares() {
+                                target_obj.techno_combat().combat().immune_to_berserk(
+                                    target_obj.immune_to_psionics
+                                        || target_obj.promotion_abilities().is_some_and(
+                                            |abilities| {
+                                                abilities.psionics_immune(entity.veterancy.raw())
+                                            },
+                                        ),
+                                )
+                            } else {
                                 target_obj.immune_to_psionics
-                                    || target_obj.promotion_abilities().is_some_and(|abilities| {
-                                        abilities.psionics_immune(entity.veterancy.raw())
-                                    }),
-                            )
-                        } else {
-                            target_obj.immune_to_psionics
+                            },
+                            spawned: target_obj.spawned,
+                            balloon_hover: target_obj.balloon_hover,
+                            jumpjet: target_obj.jumpjet,
+                            organic: target_obj.organic,
+                            is_simple_deployer: target_obj.is_simple_deployer,
+                            non_vehicle: target_obj.non_vehicle,
+                            is_1x1_with_undeploy: target_obj.is_1x1_with_undeploy(),
+                            #[cfg(feature = "phobos")]
+                            allow_airstrike: target_obj.allow_airstrike,
+                            #[cfg(feature = "phobos")]
+                            can_c4: target_obj.can_c4,
                         },
-                        spawned: target_obj.spawned,
-                        balloon_hover: target_obj.balloon_hover,
-                        jumpjet: target_obj.jumpjet,
-                        organic: target_obj.organic,
-                        is_simple_deployer: target_obj.is_simple_deployer,
-                        non_vehicle: target_obj.non_vehicle,
-                        is_1x1_with_undeploy: target_obj.is_1x1_with_undeploy(),
-                        #[cfg(feature = "phobos")]
-                        allow_airstrike: target_obj.allow_airstrike,
-                        #[cfg(feature = "phobos")]
-                        can_c4: target_obj.can_c4,
-                    },
-                ),
+                    )
+                }
                 // GetFireError6FC177 preserves the original Object receiver
                 // but derives EBP only from Techno bit0. Terrain enters the
                 // common coordinate/range path and skips Techno-only facts.

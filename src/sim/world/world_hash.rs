@@ -1278,6 +1278,11 @@ impl Simulation {
             .iter()
             .map(|&(entity, _)| self.substrate.invulnerability(entity.stable_id()).copied())
             .collect();
+        // The carried bomb rows (ObjectClass+38, one BombClass each).
+        let bombs: Vec<Option<&crate::sim::bomb::Bomb>> = entities
+            .iter()
+            .map(|&(entity, _)| self.substrate.bomb(entity.stable_id()))
+            .collect();
         let rows: Vec<(
             &GameEntity,
             u32,
@@ -1288,6 +1293,7 @@ impl Simulation {
             Option<crate::sim::movement::tube_movement::LowBridgeTubeMovementState>,
             Option<crate::sim::rocking::RockingState>,
             Option<crate::sim::superweapon::invulnerability::InvulnerabilityState>,
+            Option<&crate::sim::bomb::Bomb>,
         )> = entities
             .into_iter()
             .zip(miner_rows)
@@ -1297,16 +1303,23 @@ impl Simulation {
             .zip(tubes)
             .zip(rockings)
             .zip(invulnerabilities)
+            .zip(bombs)
             .map(
                 |(
                     (
                         (
-                            (((((entity, owed), miner), behind_anim), ares_super), damage_fires),
-                            tube,
+                            (
+                                (
+                                    ((((entity, owed), miner), behind_anim), ares_super),
+                                    damage_fires,
+                                ),
+                                tube,
+                            ),
+                            rocking,
                         ),
-                        rocking,
+                        invulnerability,
                     ),
-                    invulnerability,
+                    bomb,
                 )| {
                     (
                         entity,
@@ -1318,6 +1331,7 @@ impl Simulation {
                         tube,
                         rocking,
                         invulnerability,
+                        bomb,
                     )
                 },
             )
@@ -1335,6 +1349,7 @@ impl Simulation {
                 tube,
                 rocking,
                 invulnerability,
+                bomb,
             ),
              hasher| {
                 hash_entity_owed(
@@ -1348,6 +1363,7 @@ impl Simulation {
                     tube,
                     rocking,
                     invulnerability,
+                    bomb,
                     hasher,
                 );
                 if network {

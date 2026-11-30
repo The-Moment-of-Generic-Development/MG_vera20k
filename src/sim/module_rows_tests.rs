@@ -393,3 +393,57 @@ fn a_curtain_row_carries_its_bit_and_leaves_with_its_entity() {
     sim.substrate.forget_module_rows(13);
     assert!(sim.substrate.invulnerability(13).is_none());
 }
+/// §2.5.5 + E38: the bomb installer names the `Bomb` bit with the row it
+/// inserts, and taking the bomb takes the bit with it.
+#[test]
+fn a_bomb_row_carries_its_bit_and_leaves_with_its_entity() {
+    let mut sim = crate::sim::world::Simulation::new();
+    sim.substrate
+        .entities
+        .insert(GameEntity::test_default(14, "MTNK", "Americans", 22, 10));
+    let index = BuiltinModule::Bomb.index();
+    // A tank no Ivan visited carries neither row nor bit.
+    assert!(sim.substrate.bomb(14).is_none());
+    assert!(
+        !sim.substrate
+            .entities
+            .get(14)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    sim.substrate
+        .install_bomb(14, Some(crate::sim::bomb::Bomb::for_test(0, 100)));
+    assert!(sim.substrate.bomb(14).is_some());
+    assert!(
+        sim.substrate
+            .entities
+            .get(14)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    crate::sim::external_modules::debug_check_module_rows(
+        &sim.substrate.entities,
+        &crate::sim::miner::MinerStore::default(),
+        &sim.substrate.module_rows,
+        crate::sim::external_modules::table(),
+    );
+    // Defusing takes both: the row leaves and its bit goes with it.
+    assert!(sim.substrate.take_bomb(14).is_some());
+    assert!(sim.substrate.bomb(14).is_none());
+    assert!(
+        !sim.substrate
+            .entities
+            .get(14)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    // A row cannot outlive its entity.
+    sim.substrate
+        .install_bomb(14, Some(crate::sim::bomb::Bomb::for_test(0, 100)));
+    sim.substrate.entities.remove(14);
+    sim.substrate.forget_module_rows(14);
+    assert!(sim.substrate.bomb(14).is_none());
+}

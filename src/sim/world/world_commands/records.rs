@@ -105,7 +105,7 @@ impl Simulation {
     /// house byte is its bomb's house (`bomb+0x28`, its ArrayIndex). `None`
     /// without a bomb. Delegated control carries the issuing source.
     pub fn encode_detonate_record(&self, carrier: u64) -> Option<CommandRecord> {
-        let house = self.substrate.entities.get(carrier)?.bomb.as_ref()?.house();
+        let house = self.substrate.bomb(carrier)?.house();
         let typed = crate::sim::command::DetonateRecord {
             house_id: self.subject_command_sender(house, CommandCapability::Tactical)?,
             frame: self.session.binary_frame() as i32,

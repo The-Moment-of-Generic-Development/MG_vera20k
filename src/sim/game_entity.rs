@@ -225,9 +225,6 @@ pub struct GameEntity {
     /// TemporalClass state (`TechnoClass+0x274` TemporalImUsing and `+0x278`; native notes: docs/zh-CN/game-entity-native-notes.md §temporal
     #[serde(default)]
     pub temporal: crate::sim::temporal::TemporalState,
-    /// The Crazy Ivan bomb it carries (`ObjectClass+0x38` and its `BombClass`), written only; native notes: docs/zh-CN/game-entity-native-notes.md §bomb
-    #[serde(default)]
-    pub bomb: Option<Box<crate::sim::bomb::Bomb>>,
     /// Psychedelic/chaos runtime, separate from reversible mind control: a [`BerserkState`]; native notes: docs/zh-CN/game-entity-native-notes.md §berserk
     #[serde(default)]
     pub berserk: crate::sim::combat::BerserkState,
@@ -1861,7 +1858,6 @@ impl GameEntity {
             fall: ObjectFallState::default(),
             airstrike_tint: Default::default(),
             temporal: Default::default(),
-            bomb: None,
             berserk: Default::default(),
             pending_entry: Default::default(),
             mover_facts: Default::default(),

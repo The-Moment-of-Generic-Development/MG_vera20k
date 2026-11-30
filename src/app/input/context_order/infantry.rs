@@ -278,10 +278,7 @@ pub(super) fn disarm_bomb_engineers(
     target: u64,
     player: InternedId,
 ) -> Vec<u64> {
-    let bombed = sim
-        .entities()
-        .get(target)
-        .is_some_and(|entity| entity.bomb.is_some());
+    let bombed = sim.substrate().bomb(target).is_some();
     // Ares InfantryClass_GetActionOnObject2 (10056C00, hook 0x51E488) skips
     // a bomb that is not `IvanBomb.Detachable`.
     if !bombed || !sim.bomb_detachable(target, rules) || !sim.bomb_seen_by(target, player) {
@@ -399,7 +396,7 @@ pub(super) fn friendly_bomb_ivans(
 ) -> Vec<u64> {
     let bombable = sim.entities().get(target).is_some_and(|entity| {
         let obj = sim.interner().object_type(entity.type_ref(), rules);
-        !ivan_bomb_refused(entity, obj)
+        !ivan_bomb_refused(obj, sim.substrate().bomb(target).is_some())
     });
     if !bombable {
         return Vec::new();
@@ -433,10 +430,10 @@ pub(super) fn friendly_bomb_ivans(
 /// whose action is Attack answers NoIvanBomb over an object that carries a
 /// bomb (`+0x38`) or is not `Bombable=` (`+0x22E`), else IvanBomb.
 pub(crate) fn ivan_bomb_refused(
-    target: &crate::sim::game_entity::GameEntity,
     target_obj: Option<&crate::rules::object_type::ObjectType>,
+    bombed: bool,
 ) -> bool {
-    target.bomb.is_some() || !target_obj.is_some_and(|o| o.bombable)
+    bombed || !target_obj.is_some_and(|o| o.bombable)
 }
 
 /// [`ivan_bomb_refused`] for any object under the cursor, a Terrain object
@@ -450,7 +447,10 @@ pub(crate) fn ivan_bomb_object_refused(
     target_id: u64,
 ) -> bool {
     if let Some(target) = sim.entities().get(target_id) {
-        return ivan_bomb_refused(target, sim.interner().object_type(target.type_ref(), rules));
+        return ivan_bomb_refused(
+            sim.interner().object_type(target.type_ref(), rules),
+            sim.substrate().bomb(target_id).is_some(),
+        );
     }
     !sim.terrain_objects().get(target_id).is_some_and(|terrain| {
         rules

@@ -1785,11 +1785,8 @@ fn native_status_controls(fixture: &'static str, type_name: &str, category: Enti
                         row["name"],
                     );
                     assert_eq!(
-                        sim.entities()
-                            .get(id)
-                            .unwrap()
-                            .bomb
-                            .as_ref()
+                        sim.substrate()
+                            .bomb(id)
                             .unwrap()
                             .clock_frame(
                                 frame as i32,

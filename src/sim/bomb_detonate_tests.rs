@@ -80,11 +80,7 @@ impl BombScene {
     }
 
     pub(crate) fn armed(&self) -> bool {
-        self.sim
-            .substrate
-            .entities
-            .get(self.tank)
-            .is_some_and(|tank| tank.bomb.is_some())
+        self.sim.substrate.bomb(self.tank).is_some()
     }
 
     /// The player's click on the lone selected tank over itself: the
