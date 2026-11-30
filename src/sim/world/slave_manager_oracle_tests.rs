@@ -134,19 +134,14 @@ impl SlaveScene {
     /// Slave Miner's deploy made of it.
     fn holder(&self) -> u64 {
         let sim = &self.scene.sim;
-        if sim
-            .substrate
-            .entities
-            .get(self.master)
-            .is_some_and(|entity| entity.slave_manager.is_some())
-        {
+        if sim.substrate.slave_manager(self.master).is_some() {
             return self.master;
         }
         sim.substrate
             .entities
             .values()
             .find(|entity| {
-                entity.slave_manager.is_some()
+                sim.substrate.slave_manager(entity.stable_id()).is_some()
                     && entity.stable_id() != self.refinery
                     && entity.stable_id() != self.master
             })
@@ -224,11 +219,7 @@ pub(super) fn row_scene_edited(
     let master = if unit_owner {
         // The oracle's Slave Miner holds the manager; its fixture refinery
         // holds none (`+0x2D8` = 0), so it takes no manager turns.
-        sim.substrate
-            .entities
-            .get_mut(refinery)
-            .unwrap()
-            .slave_manager = None;
+        sim.substrate.install_slave_manager(refinery, None);
         // Facing north, YAREFN's DeployFacing, so UnitClass::Deploy converts.
         let smin = sim
             .spawn_object_with_overlay_registry("SMIN", "Americans", 15, 15, 0, rules, registry())
@@ -297,11 +288,7 @@ pub(super) fn row_scene_edited(
         None => input["manager_frame"].as_i64().unwrap_or(0) as i32,
     };
     sim.substrate
-        .entities
-        .get_mut(master)
-        .unwrap()
-        .slave_manager
-        .as_mut()
+        .slave_manager_mut(master)
         .expect("Enslaves= builds the manager")
         .set_for_test(
             manager_state,
@@ -464,14 +451,7 @@ fn compare_state(s: &SlaveScene, row: &Value, context: &str) {
     let native = &row["state"];
     let sim = &s.scene.sim;
     let holder = s.holder();
-    let manager = sim
-        .substrate
-        .entities
-        .get(holder)
-        .unwrap()
-        .slave_manager
-        .as_ref()
-        .unwrap();
+    let manager = sim.substrate.slave_manager(holder).unwrap();
     let frame = sim.session.binary_frame() as i64;
     let nodes: Vec<Value> = manager
         .nodes()

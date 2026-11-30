@@ -19,6 +19,7 @@ pub(crate) struct SlaveDepositQuery<'a> {
     pub terrain: &'a ResolvedTerrainGrid,
     pub rules: &'a RuleSet,
     pub interner: &'a StringInterner,
+    pub slave_managers: Option<&'a crate::sim::module_rows::ModuleRows>,
 }
 
 impl SlaveDepositQuery<'_> {
@@ -26,11 +27,8 @@ impl SlaveDepositQuery<'_> {
     /// existing empty manager remains admitted to the geometry/lookup body.
     pub(crate) fn master(&self, slave: u64) -> Option<u64> {
         let master = self.entities.get(slave)?.seldom.slave.owner()?;
-        self.entities
-            .get(master)?
-            .slave_manager
-            .is_some()
-            .then_some(master)
+        self.slave_managers?.slave_manager(master)?;
+        Some(master)
     }
 
     fn first_building(&self, cell: Cell) -> Option<u64> {
@@ -75,10 +73,11 @@ impl SlaveDepositQuery<'_> {
                 .is_some_and(|c| self.terrain.native_cell_identity(c) == queried);
         //6B09E0 only touches the manager list after geometry has matched.
         matched
-            && owner
-                .slave_manager
-                .as_ref()
-                .is_some_and(|manager| manager.holds(slave))
+            && self.slave_managers.is_some_and(|managers| {
+                managers
+                    .slave_manager(owner.stable_id())
+                    .is_some_and(|manager| manager.holds(slave))
+            })
     }
 
     /// Walk75C46A ->47C3D0(0,0,ground,null), then repeated input lookup at

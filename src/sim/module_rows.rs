@@ -23,6 +23,7 @@ use crate::sim::entity_layout::BuiltinModule;
 use crate::sim::module_pool::ModulePool;
 use crate::sim::movement::tube_movement::LowBridgeTubeMovementState;
 use crate::sim::rocking::RockingState;
+use crate::sim::slave_manager::SlaveManager;
 use crate::sim::superweapon::invulnerability::{InvulnKind, InvulnerabilityState};
 use crate::sim::timer::CdTimer;
 use crate::sim::world::ObjectSubstrate;
@@ -86,6 +87,14 @@ pub(crate) struct ModuleRows {
     /// installed. Native notes: docs/zh-CN/game-entity-native-notes.md
     #[serde(default)]
     pub(crate) capture_manager: ModulePool<CaptureManagerState>,
+    /// The slave manager a master owns (`TechnoClass+0x2D8`), installed by
+    /// `TechnoClass::Init_Managers` for an `Enslaves=` type (constructor
+    /// `0x006AF1A0`). It holds the slave nodes in walk order, the manager's own
+    /// AI state and the reload/regen rates, and it moves with the manager when a
+    /// deployed refinery or the undeployed Slave Miner takes it over.
+    /// Native notes: docs/zh-CN/game-entity-native-notes.md §slave_manager
+    #[serde(default)]
+    pub(crate) slave_manager: ModulePool<SlaveManager>,
 }
 
 impl ModuleRows {
@@ -93,6 +102,11 @@ impl ModuleRows {
     /// pointer-expiry listener index).
     pub(crate) fn capture_manager(&self, id: u64) -> Option<&CaptureManagerState> {
         self.capture_manager.get(id)
+    }
+    /// The slave manager row, for readers that hold the table alone (the
+    /// slave deposit query).
+    pub(crate) fn slave_manager(&self, id: u64) -> Option<&SlaveManager> {
+        self.slave_manager.get(id)
     }
 }
 
@@ -566,6 +580,61 @@ impl ObjectSubstrate {
         }
     }
 
+    /// The slave manager `id` owns, if any: its nodes, slaves and state.
+    pub fn slave_manager(&self, id: u64) -> Option<&SlaveManager> {
+        self.module_rows.slave_manager.get(id)
+    }
+
+    /// The slave manager `id` owns, mutably: the AI timer, the node list and the
+    /// manager state all rewrite the same row.
+    pub(crate) fn slave_manager_mut(&mut self, id: u64) -> Option<&mut SlaveManager> {
+        self.module_rows.slave_manager.get_mut(id)
+    }
+
+    /// Install or clear the slave manager and its module bit (§2.5.5).
+    ///
+    /// `None` clears both: a master that hands its manager to a refinery clears
+    /// its own row, and the receiver installs the same manager.
+    pub(crate) fn install_slave_manager(&mut self, id: u64, manager: Option<SlaveManager>) {
+        let ObjectSubstrate {
+            entities,
+            module_rows,
+            ..
+        } = self;
+        let Some(entity) = entities.get_mut(id) else {
+            return;
+        };
+        install_slave_manager_row(module_rows, entity, manager);
+    }
+
+    /// Take the manager out of `id`, clearing its row and bit: FreeSlaves keeps
+    /// the same manager for a later reattach (the Ares driver change), so the
+    /// caller owns it now.
+    pub(crate) fn take_slave_manager(&mut self, id: u64) -> Option<SlaveManager> {
+        let ObjectSubstrate {
+            entities,
+            module_rows,
+            ..
+        } = self;
+        let entity = entities.get_mut(id)?;
+        let manager = module_rows.slave_manager.remove(id)?;
+        entity.note_module(BuiltinModule::Slave, false);
+        Some(manager)
+    }
+
+    /// Client tests install a manager through the substrate: the row stays a
+    /// simulation row, and the app crate sees only this door.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn install_slave_manager_for_test(&mut self, id: u64, manager: Option<SlaveManager>) {
+        self.install_slave_manager(id, manager);
+    }
+
+    fn note_slave_manager_row(&mut self, id: u64, installed: bool) {
+        if let Some(entity) = self.entities.get_mut(id) {
+            entity.note_module(BuiltinModule::Slave, installed);
+        }
+    }
+
     fn note_rocking_row(&mut self, id: u64, installed: bool) {
         if let Some(entity) = self.entities.get_mut(id) {
             entity.note_module(BuiltinModule::Rocking, installed);
@@ -621,6 +690,7 @@ impl ObjectSubstrate {
         self.module_rows.invulnerability.remove(id);
         self.module_rows.bomb.remove(id);
         self.module_rows.capture_manager.remove(id);
+        self.module_rows.slave_manager.remove(id);
     }
 
     /// Re-name the bits of every row that moved to the module table.
@@ -639,6 +709,7 @@ impl ObjectSubstrate {
         let invulnerabilities: Vec<u64> = self.module_rows.invulnerability.ids().collect();
         let bombs: Vec<u64> = self.module_rows.bomb.ids().collect();
         let capture_managers: Vec<u64> = self.module_rows.capture_manager.ids().collect();
+        let slave_managers: Vec<u64> = self.module_rows.slave_manager.ids().collect();
         for id in behind_anims {
             self.note_behind_anim_row(id, true);
         }
@@ -669,6 +740,9 @@ impl ObjectSubstrate {
         }
         for id in capture_managers {
             self.note_capture_manager_row(id, true);
+        }
+        for id in slave_managers {
+            self.note_slave_manager_row(id, true);
         }
     }
 }
@@ -950,6 +1024,37 @@ pub(crate) fn hash_capture_manager(
 ) {
     if let Some(manager) = manager {
         3u8.hash(hasher);
+        manager.hash(hasher);
+    }
+}
+
+/// The one place a slave-manager row and its bit are installed together:
+/// `Init_Managers` runs inside the construction stamp, and the hand-off moves
+/// the same manager between two entities, clearing the giver's bit with its row.
+pub(crate) fn install_slave_manager_row(
+    rows: &mut ModuleRows,
+    entity: &mut crate::sim::game_entity::GameEntity,
+    manager: Option<SlaveManager>,
+) {
+    let id = entity.stable_id();
+    entity.note_module(BuiltinModule::Slave, manager.is_some());
+    match manager {
+        Some(manager) => rows.slave_manager.insert(id, manager),
+        None => {
+            rows.slave_manager.remove(id);
+        }
+    }
+}
+
+/// Hash the slave-manager row exactly where the entity's `Option<Box<_>>` field
+/// was hashed (`b"slave-manager-v209"`, then the manager), so moving the row
+/// keeps the state digest byte for byte; a master with no manager folds nothing.
+pub(crate) fn hash_slave_manager(
+    manager: Option<&SlaveManager>,
+    hasher: &mut impl std::hash::Hasher,
+) {
+    if let Some(manager) = manager {
+        b"slave-manager-v209".hash(hasher);
         manager.hash(hasher);
     }
 }

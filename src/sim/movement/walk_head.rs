@@ -181,6 +181,7 @@ impl crate::sim::world::Simulation {
             grid.as_deref(),
             rules,
             &self.interner,
+            Some(&self.substrate.module_rows),
             &mut self.scenario_rng,
             request,
         );
@@ -365,9 +366,14 @@ mod tests {
         master.set_owner_for_test(owner);
         master.set_type_ref_for_test(interner.intern("MASTER"));
         let slav = interner.intern("SLAV");
+        let mut slave_managers = crate::sim::module_rows::ModuleRows::default();
         // An existing manager that does not hold the slave refuses it.
-        master.slave_manager = Some(Box::new(SlaveManager::new(slav, [None; 0], 0, 0, 0)));
         entities.insert(master);
+        crate::sim::module_rows::install_slave_manager_row(
+            &mut slave_managers,
+            entities.get_mut(1).unwrap(),
+            Some(SlaveManager::new(slav, [None; 0], 0, 0, 0)),
+        );
         let mut slave = GameEntity::test_default(2, "SLAV", "Owner", 3, 4);
         slave.set_owner_for_test(owner);
         slave.set_type_ref_for_test(interner.intern("SLAV"));
@@ -419,6 +425,7 @@ mod tests {
             None,
             Some(&rules),
             &interner,
+            Some(&slave_managers),
             &mut rng
         ));
         assert_eq!(
@@ -426,8 +433,11 @@ mod tests {
             4,
             "failed selection restores the cleared current slot"
         );
-        entities.get_mut(1).unwrap().slave_manager =
-            Some(Box::new(SlaveManager::new(slav, [Some(2)], 0, 0, 0)));
+        crate::sim::module_rows::install_slave_manager_row(
+            &mut slave_managers,
+            entities.get_mut(1).unwrap(),
+            Some(SlaveManager::new(slav, [Some(2)], 0, 0, 0)),
+        );
         assert!(prepare_step_head(
             &mut entities,
             2,
@@ -437,6 +447,7 @@ mod tests {
             None,
             Some(&rules),
             &interner,
+            Some(&slave_managers),
             &mut rng
         ));
         assert_eq!(
@@ -732,6 +743,7 @@ mod tests {
                 None,
                 None,
                 &StringInterner::new(),
+                None,
                 &mut rng
             ));
             let entity = entities.get_mut(1).unwrap();
@@ -896,6 +908,7 @@ pub(super) fn prepare_step_head(
     grid: Option<&PathGrid>,
     rules: Option<&crate::rules::ruleset::RuleSet>,
     interner: &crate::sim::intern::StringInterner,
+    slave_managers: Option<&crate::sim::module_rows::ModuleRows>,
     rng: &mut crate::sim::rng::SimRng,
 ) -> bool {
     use crate::rules::locomotor_type::LocomotorKind;
@@ -924,7 +937,17 @@ pub(super) fn prepare_step_head(
         z: current.z,
     };
     prepare_step_head_at(
-        entities, id, occupancy, raw, terrain, grid, rules, interner, rng, input,
+        entities,
+        id,
+        occupancy,
+        raw,
+        terrain,
+        grid,
+        rules,
+        interner,
+        slave_managers,
+        rng,
+        input,
     )
 }
 
@@ -956,6 +979,7 @@ pub(super) fn select_step_head_at(
     grid: Option<&PathGrid>,
     rules: &crate::rules::ruleset::RuleSet,
     interner: &crate::sim::intern::StringInterner,
+    slave_managers: Option<&crate::sim::module_rows::ModuleRows>,
     rng: &mut crate::sim::rng::SimRng,
     input: Option<DriveCoord>,
 ) -> StepHead {
@@ -1030,6 +1054,7 @@ pub(super) fn select_step_head_at(
             terrain,
             rules,
             interner,
+            slave_managers,
         };
         let slave_priority = query.walk_priority(id, input);
         priority |= slave_priority;
@@ -1130,6 +1155,7 @@ pub(super) fn prepare_step_head_at(
     grid: Option<&PathGrid>,
     rules: Option<&crate::rules::ruleset::RuleSet>,
     interner: &crate::sim::intern::StringInterner,
+    slave_managers: Option<&crate::sim::module_rows::ModuleRows>,
     rng: &mut crate::sim::rng::SimRng,
     input: DriveCoord,
 ) -> bool {
@@ -1142,6 +1168,7 @@ pub(super) fn prepare_step_head_at(
         grid,
         rules.unwrap_or(crate::rules::ruleset::RuleSet::empty_for_test()),
         interner,
+        slave_managers,
         rng,
         Some(input),
     ) {

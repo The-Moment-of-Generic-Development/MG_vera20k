@@ -549,6 +549,7 @@ pub(crate) enum FixtureInstall {
         crate::sim::superweapon::invulnerability::InvulnerabilityState,
     ),
     Capture(u64, crate::sim::capture_manager::CaptureManagerState),
+    Slave(u64, crate::sim::slave_manager::SlaveManager),
 }
 
 pub(crate) fn commit_damage_events(
@@ -600,6 +601,11 @@ pub(crate) fn commit_damage_events(
                         world
                             .substrate
                             .install_capture_manager(*id, Some(manager.clone()));
+                    }
+                    FixtureInstall::Slave(id, manager) => {
+                        world
+                            .substrate
+                            .install_slave_manager(*id, Some(manager.clone()));
                     }
                 }
             }

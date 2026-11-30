@@ -309,7 +309,7 @@ pub(crate) fn should_retaliate(
     }
     if !victim_type.can_retaliate
         || victim.seldom.slave.owner().is_some()
-        || victim.slave_manager.is_some()
+        || world.substrate.slave_manager(victim_id).is_some()
     {
         return false;
     }

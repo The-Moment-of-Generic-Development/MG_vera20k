@@ -516,7 +516,7 @@ impl Simulation {
         let ordinary =
             self.local_techno_controllable(id, rules) && self.local_techno_is_active(id, rules);
         let miner = actor.category() == EntityCategory::Unit
-            && (actor.slave_manager.is_some() || self.substrate.is_harvester(id));
+            && (self.substrate.slave_manager(id).is_some() || self.substrate.is_harvester(id));
         if !ordinary && !miner {
             return None;
         }

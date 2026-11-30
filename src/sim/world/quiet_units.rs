@@ -73,6 +73,7 @@ impl Simulation {
                         self.substrate.active_tube(id).is_some(),
                         self.substrate.bomb(id).is_some(),
                         self.substrate.capture_manager(id).is_some(),
+                        self.substrate.slave_manager(id).is_some(),
                         self.substrate.rocking(id),
                         self.substrate.invulnerability(id),
                     )
@@ -118,6 +119,7 @@ impl Simulation {
                 self.substrate.active_tube(id).is_some(),
                 self.substrate.bomb(id).is_some(),
                 self.substrate.capture_manager(id).is_some(),
+                self.substrate.slave_manager(id).is_some(),
                 self.substrate.rocking(id),
                 self.substrate.invulnerability(id),
             ),
@@ -146,6 +148,7 @@ pub(crate) fn rests(
     in_tube: bool,
     bomb: bool,
     captured: bool,
+    enslaves: bool,
     rocking: Option<&crate::sim::rocking::RockingState>,
     curtain: Option<&crate::sim::superweapon::invulnerability::InvulnerabilityState>,
 ) -> bool {
@@ -197,7 +200,7 @@ pub(crate) fn rests(
         && !entity.navigation.destination_setter_owed()
         // The bomb, the managers and the cloak steps.
         && !bomb
-        && entity.slave_manager.is_none()
+        && !enslaves
         && !captured
         && entity.spawn_manager.is_none()
         && entity.cloak.is_none()

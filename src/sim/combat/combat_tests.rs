@@ -392,6 +392,39 @@ fn commit_hits(
     );
 }
 
+/// [`commit_hits`] with module rows the fixture must install inside the
+/// temporary world (its rows do not live on the entities it lends).
+fn commit_hits_with_installs(
+    events: &[EntityDamageEvent],
+    entities: &mut EntityStore,
+    rules: &RuleSet,
+    interner: &mut StringInterner,
+    houses: &mut crate::sim::houses::Houses,
+    current_tick: u64,
+    mut hooks: Option<&mut FixtureTrace>,
+    installs: &[crate::sim::combat::FixtureInstall],
+) {
+    let _ = commit_damage_events(
+        events,
+        entities,
+        &mut OccupancyGrid::new(),
+        rules,
+        interner,
+        houses,
+        &HouseAllianceMap::new(),
+        &mut SimRng::new(5),
+        &mut SimRng::new(7),
+        &mut Vec::new(),
+        None,
+        None,
+        None,
+        current_tick,
+        &mut hooks,
+        &mut None,
+        installs,
+    );
+}
+
 /// Put `entity` on `current` with `suspended` behind it; its queue, handler
 /// state and dispatch timer at rest.
 fn set_mission(entity: &mut GameEntity, current: MissionType, suspended: MissionId) {

@@ -1557,9 +1557,13 @@ fn per_cell_factory_clearance_starts_a_slave_miners_hunt() {
 
     let (mut sim, rules) = factory_per_cell_fixture(true, false, "");
     let slave_type = sim.intern("SLAV");
-    let unit = sim.substrate.entities.get_mut(1).unwrap();
-    unit.set_archive_target(Some(TargetKind::Cell(12, 10)));
-    unit.slave_manager = Some(Box::new(SlaveManager::new(slave_type, [None; 0], 0, 0, 0)));
+    sim.substrate
+        .entities
+        .get_mut(1)
+        .unwrap()
+        .set_archive_target(Some(TargetKind::Cell(12, 10)));
+    sim.substrate
+        .install_slave_manager(1, Some(SlaveManager::new(slave_type, [None; 0], 0, 0, 0)));
     sim.per_cell_process(
         1,
         super::super::PerCellReason::Arrival,
@@ -1576,7 +1580,7 @@ fn per_cell_factory_clearance_starts_a_slave_miners_hunt() {
     );
     let unit = sim.substrate.entities.get(1).unwrap();
     assert_eq!(
-        unit.slave_manager.as_ref().unwrap().state(),
+        sim.substrate.slave_manager(1).unwrap().state(),
         ManagerState::Scanning
     );
     assert_eq!(unit.navigation.nav_com(), None, "no archive destination");
@@ -2901,6 +2905,7 @@ fn the_unit_guard_pick_follows_house_iq_team_and_type() {
             &rules,
             &sim.interner
         ));
+        let mut install_slave_manager = None;
         let unit = sim.substrate.entities.get_mut(id).unwrap();
         match link {
             "slave" => {
@@ -2908,13 +2913,13 @@ fn the_unit_guard_pick_follows_house_iq_team_and_type() {
                     crate::sim::slave_manager::SlaveLink::for_test(Some(id + 1), vec![]);
             }
             "slave_manager" => {
-                unit.slave_manager = Some(Box::new(crate::sim::slave_manager::SlaveManager::new(
+                install_slave_manager = Some(crate::sim::slave_manager::SlaveManager::new(
                     slave_type,
                     [],
                     0,
                     0,
                     0,
-                )));
+                ));
             }
             "bunker" => unit.bunker.set_bunker_link_for_test(
                 crate::sim::docking::bunker_link::BunkerLink::Installed(id + 1),
@@ -2923,6 +2928,9 @@ fn the_unit_guard_pick_follows_house_iq_team_and_type() {
                 crate::sim::team_script_vm::join_team_for_test(&mut sim, &[id], false, false);
             }
             _ => {}
+        }
+        if let Some(manager) = install_slave_manager {
+            sim.substrate.install_slave_manager(id, Some(manager));
         }
         sim.unit_enter_idle_mode(
             id,

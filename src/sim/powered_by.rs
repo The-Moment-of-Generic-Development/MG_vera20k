@@ -441,12 +441,7 @@ impl Simulation {
             self.free_all_captures(id, rules, Some(rules.overlay_registry()), effects);
         }
         self.ares_update_spawn_manager(id, None, rules, effects);
-        if let Some(manager) = self
-            .substrate
-            .entities
-            .get_mut(id)
-            .and_then(|entity| entity.slave_manager.as_mut())
-        {
+        if let Some(manager) = self.substrate.slave_manager_mut(id) {
             manager.suspend_work();
         }
         false
@@ -506,12 +501,7 @@ impl Simulation {
         }
         self.ares_update_spawn_manager(id, None, rules, effects);
         let frame = self.session.binary_frame() as i32;
-        if let Some(manager) = self
-            .substrate
-            .entities
-            .get_mut(id)
-            .and_then(|entity| entity.slave_manager.as_mut())
-        {
+        if let Some(manager) = self.substrate.slave_manager_mut(id) {
             manager.resume_work(frame);
         }
         // Driverless units go Harmless; harvesters resume their saved

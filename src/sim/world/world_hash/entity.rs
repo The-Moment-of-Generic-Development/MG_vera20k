@@ -100,8 +100,9 @@ fn hash_mission_leaf(leaf: &crate::sim::mission::MissionLeafState, hasher: &mut 
 /// behind-anim row (E30), `ares_super` for the attached-super row (E31),
 /// `damage_fires` for the damage-fire row (E34), `tube` for the foot tube row
 /// (E35), `rocking` for the body-rocking row (E36), `invulnerability` for the
-/// curtain row (E37), `bomb` for the carried bomb (E38) and `capture_manager`
-/// for the mind-control manager row (E39).
+/// curtain row (E37), `bomb` for the carried bomb (E38), `capture_manager`
+/// for the mind-control manager row (E39) and `slave_manager` for the master's
+/// manager row (E40).
 pub(super) fn hash_entity_owed(
     entity: &GameEntity,
     frame: u32,
@@ -115,6 +116,7 @@ pub(super) fn hash_entity_owed(
     invulnerability: Option<crate::sim::superweapon::invulnerability::InvulnerabilityState>,
     bomb: Option<&crate::sim::bomb::Bomb>,
     capture_manager: Option<&crate::sim::capture_manager::CaptureManagerState>,
+    slave_manager: Option<&crate::sim::slave_manager::SlaveManager>,
     hasher: &mut StateHasher,
 ) {
     entity.stable_id().hash(hasher);
@@ -276,10 +278,7 @@ pub(super) fn hash_entity_owed(
         latches.hash(hasher);
     }
     entity.native_unique_id().hash(hasher);
-    if let Some(manager) = entity.slave_manager.as_ref() {
-        b"slave-manager-v209".hash(hasher);
-        manager.hash(hasher);
-    }
+    crate::sim::module_rows::hash_slave_manager(slave_manager, hasher);
     if entity.seldom.slave.owner().is_some() || !entity.seldom.slave.cargo().is_empty() {
         b"slave-v209".hash(hasher);
         entity.seldom.slave.owner().hash(hasher);

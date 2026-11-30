@@ -1388,6 +1388,7 @@ fn gsi_04_07_damage_spawn_and_slave_managers_block_retaliation() {
         let victim_type = interner.intern(victim_type_name);
         let hit_wh = interner.intern("HitWH");
 
+        let mut slave_manager = None;
         let mut entities = EntityStore::new();
         let source = marked_entity(1, "SOURCE", 6, 5, 100, source_owner, source_type);
         entities.insert(source);
@@ -1407,18 +1408,21 @@ fn gsi_04_07_damage_spawn_and_slave_managers_block_retaliation() {
                 .object("SLAVEMASTER")
                 .and_then(|object| object.enslaves.as_deref())
                 .expect("resolved Enslaves profile creates native SlaveManager");
-            victim.slave_manager = Some(Box::new(crate::sim::slave_manager::SlaveManager::new(
+            slave_manager = Some(crate::sim::slave_manager::SlaveManager::new(
                 interner.intern(slave_type),
                 [None; 0],
                 0,
                 0,
                 0,
-            )));
+            ));
         }
         entities.insert(victim);
+        let installs: Vec<crate::sim::combat::FixtureInstall> = slave_manager
+            .map(|manager| vec![crate::sim::combat::FixtureInstall::Slave(2, manager)])
+            .unwrap_or_default();
 
         let event = EntityDamageEvent::area(2, 1, 0, 1, Some(source_owner), hit_wh);
-        commit_hits(
+        commit_hits_with_installs(
             &[event],
             &mut entities,
             &rules,
@@ -1426,6 +1430,7 @@ fn gsi_04_07_damage_spawn_and_slave_managers_block_retaliation() {
             &mut crate::sim::houses::Houses::default(),
             0,
             None,
+            &installs,
         );
         let victim = entities.get(2).expect("victim survives");
         assert_eq!(victim.health.current(), 99);

@@ -719,12 +719,7 @@ mod receiver {
                 self.free_all_captures(target, rules, Some(rules.overlay_registry()), effects);
             }
             self.ares_update_spawn_manager(target, source, rules, effects);
-            if let Some(manager) = self
-                .substrate
-                .entities
-                .get_mut(target)
-                .and_then(|entity| entity.slave_manager.as_mut())
-            {
+            if let Some(manager) = self.substrate.slave_manager_mut(target) {
                 manager.suspend_work();
             }
             self.announce_ares_emp_attack(target, rules, effects);
@@ -875,12 +870,7 @@ mod receiver {
             // resumes the spawn timers, then the inlined ResumeWork.
             self.ares_update_spawn_manager(target, None, rules, effects);
             let frame = self.session.binary_frame() as i32;
-            if let Some(manager) = self
-                .substrate
-                .entities
-                .get_mut(target)
-                .and_then(|entity| entity.slave_manager.as_mut())
-            {
+            if let Some(manager) = self.substrate.slave_manager_mut(target) {
                 manager.resume_work(frame);
             }
             self.retire_ares_emp_sparkle(target);

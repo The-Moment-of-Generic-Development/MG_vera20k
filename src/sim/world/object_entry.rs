@@ -1273,6 +1273,7 @@ fn full_foot_entry<'a>(
                 terrain: live.terrain(),
                 rules: live.rules,
                 interner: &live.sim.interner,
+                slave_managers: Some(&live.sim.substrate.module_rows),
             };
             if query.admits(id, blocker_id, cell) {
                 //51C2CA clears the local vehicle latch and CONTINUES; earlier
@@ -2311,15 +2312,15 @@ mod tests {
             crate::sim::slave_manager::SlaveLink::for_test(Some(hut), Vec::new());
         let slav = sim.intern("SLAV");
         let manager = |slaves: &[u64]| {
-            Some(Box::new(crate::sim::slave_manager::SlaveManager::new(
+            Some(crate::sim::slave_manager::SlaveManager::new(
                 slav,
                 slaves.iter().copied().map(Some),
                 0,
                 0,
                 0,
-            )))
+            ))
         };
-        sim.substrate.entities.get_mut(hut).unwrap().slave_manager = manager(&[slave]);
+        sim.substrate.install_slave_manager(hut, manager(&[slave]));
         sim.substrate.raw_cell_occupation.mark_ground(16, 15, 0x20);
         let cell = sim
             .resolved_terrain
@@ -2343,9 +2344,9 @@ mod tests {
             0,
             "receiver clears only a local latch"
         );
-        sim.substrate.entities.get_mut(hut).unwrap().slave_manager = manager(&[]);
+        sim.substrate.install_slave_manager(hut, manager(&[]));
         assert!(probe(&mut sim), "empty manager cannot skip the blocker");
-        sim.substrate.entities.get_mut(hut).unwrap().slave_manager = manager(&[slave]);
+        sim.substrate.install_slave_manager(hut, manager(&[slave]));
         // Supplied overlapping Building list tests native continuation, not
         // ordinary construction legality or a retail repair footprint scene.
         let mut later = GameEntity::test_default_of_category(

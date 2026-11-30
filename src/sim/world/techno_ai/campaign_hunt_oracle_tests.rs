@@ -129,6 +129,7 @@ fn fixture(row: &Value, corpus: &Value) -> (Simulation, RuleSet) {
     path.set_path_blocked_for_test(false);
     path.set_movement_timer_for_test(CdTimer::from_raw(-1, 0));
     path.set_blocked_timer_for_test(CdTimer::from_raw(-1, 0));
+    let mut install_slave_manager = None;
     if !input["manager"].is_null() {
         let prior = &input["manager"];
         assert_eq!(signed(&prior["state"]), ManagerState::Working as i32);
@@ -139,9 +140,12 @@ fn fixture(row: &Value, corpus: &Value) -> (Simulation, RuleSet) {
             vec![],
             CdTimer::from_raw(-1, 0),
         );
-        actor.slave_manager = Some(Box::new(manager));
+        install_slave_manager = Some(manager);
     }
     sim.substrate.entities.insert(actor);
+    if let Some(manager) = install_slave_manager {
+        sim.substrate.install_slave_manager(ACTOR, Some(manager));
+    }
     sim.scenario_rng = SimRng::from_native_state_hex_for_test(row["rng_before"].as_str().unwrap());
     (sim, rules)
 }
@@ -169,7 +173,7 @@ fn state(sim: &Simulation) -> Value {
         "nav": nav,
         "destination": xyz(drive.destination()),
         "head": xyz(drive.head_to()),
-        "manager": actor.slave_manager.as_ref().map(|manager| json!({
+        "manager": sim.substrate.slave_manager(ACTOR).map(|manager| json!({
             "state": manager.state() as i32,
             "frame": manager.frame(),
         })),

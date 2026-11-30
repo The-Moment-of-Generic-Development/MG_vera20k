@@ -2093,9 +2093,7 @@ fn techno_constructor_manager_pools_draw_parent_then_children_and_cancel_as_one_
             .expect("factory-held slave miner constructor");
         let slave_ids = sim
             .substrate
-            .entities
-            .get(parent_id)
-            .and_then(|parent| parent.slave_manager.as_ref())
+            .slave_manager(parent_id)
             .expect("constructor slave manager")
             .slaves()
             .collect::<Vec<_>>();
@@ -2162,11 +2160,7 @@ fn techno_constructor_manager_pools_survive_delivery_without_reconstruction() {
                 .collect::<Vec<_>>()
         } else {
             sim.substrate
-                .entities
-                .get(parent_id)
-                .unwrap()
-                .slave_manager
-                .as_ref()
+                .slave_manager(parent_id)
                 .unwrap()
                 .slaves()
                 .collect::<Vec<_>>()
@@ -2202,11 +2196,7 @@ fn techno_constructor_manager_pools_survive_delivery_without_reconstruction() {
                 .collect::<Vec<_>>()
         } else {
             sim.substrate
-                .entities
-                .get(parent_id)
-                .unwrap()
-                .slave_manager
-                .as_ref()
+                .slave_manager(parent_id)
                 .unwrap()
                 .slaves()
                 .collect::<Vec<_>>()

@@ -206,6 +206,7 @@ impl Simulation {
             terrain,
             rules,
             interner: &self.interner,
+            slave_managers: Some(&self.substrate.module_rows),
         };
         // SlaveOwner+2DC, its manager+2D8 and this ground
         // Building must match before the shared6B0880 deposit predicate.

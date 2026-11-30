@@ -1764,7 +1764,7 @@ fn unit_idle_guard_pick(sim: &Simulation, id: u64, rules: &RuleSet) -> MissionTy
     if wide
         && sim.team_script_vm.team_for_member(id).is_none()
         && entity.seldom.slave.owner().is_none()
-        && entity.slave_manager.is_none()
+        && sim.substrate.slave_manager(id).is_none()
         && entity.bunker.link().installed_in().is_none()
     {
         MissionType::AreaGuard

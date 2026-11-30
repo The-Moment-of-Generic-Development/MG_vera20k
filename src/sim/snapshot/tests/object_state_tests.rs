@@ -562,14 +562,11 @@ fn slave_manager_roundtrips_and_hashes_its_nodes_and_links() {
         crate::sim::game_entity::GameEntity::test_default(1, "SMIN", "Americans", 4, 5);
     parent.set_techno_ctor_random_word_for_test(0x1111);
     let slav = sim.intern("SLAV");
-    parent.slave_manager = Some(Box::new(SlaveManager::new(
-        slav,
-        [Some(2), Some(3)],
-        500,
-        25,
-        7,
-    )));
     sim.substrate.entities.insert(parent);
+    sim.substrate.install_slave_manager(
+        1,
+        Some(SlaveManager::new(slav, [Some(2), Some(3)], 500, 25, 7)),
+    );
     for (stable_id, word) in [(2, 0x2222), (3, 0x3333)] {
         let mut slave =
             crate::sim::game_entity::GameEntity::test_default(stable_id, "SLAV", "Americans", 4, 5);
@@ -594,8 +591,8 @@ fn slave_manager_roundtrips_and_hashes_its_nodes_and_links() {
     let restored = GameSnapshot::load(&bytes).unwrap().sim;
     assert_eq!(restored.scenario_rng.logical_state(), source_rng);
     assert_eq!(
-        restored.substrate.entities.get(1).unwrap().slave_manager,
-        sim.substrate.entities.get(1).unwrap().slave_manager
+        restored.substrate.slave_manager(1),
+        sim.substrate.slave_manager(1)
     );
     for (stable_id, word) in [(2, 0x2222), (3, 0x3333)] {
         let slave = restored.substrate.entities.get(stable_id).unwrap();
@@ -617,14 +614,7 @@ fn slave_manager_roundtrips_and_hashes_its_nodes_and_links() {
     assert_eq!(restored.state_hash(), source_hash);
 
     let mut changed_node = GameSnapshot::load(&bytes).unwrap().sim;
-    let manager = changed_node
-        .substrate
-        .entities
-        .get_mut(1)
-        .unwrap()
-        .slave_manager
-        .as_mut()
-        .unwrap();
+    let manager = changed_node.substrate.slave_manager_mut(1).unwrap();
     let mut nodes = manager.nodes().to_vec();
     nodes[0].set_state_for_test(SlaveState::Scanning);
     let timer = manager.ai_timer();
@@ -632,14 +622,7 @@ fn slave_manager_roundtrips_and_hashes_its_nodes_and_links() {
     assert_ne!(changed_node.state_hash(), source_hash);
 
     let mut changed_order = GameSnapshot::load(&bytes).unwrap().sim;
-    let manager = changed_order
-        .substrate
-        .entities
-        .get_mut(1)
-        .unwrap()
-        .slave_manager
-        .as_mut()
-        .unwrap();
+    let manager = changed_order.substrate.slave_manager_mut(1).unwrap();
     let mut nodes: Vec<SlaveNode> = manager.nodes().to_vec();
     nodes.reverse();
     let timer = manager.ai_timer();

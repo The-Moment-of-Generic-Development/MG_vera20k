@@ -439,7 +439,7 @@ fn factory_restore_preserves_supported_held_states_and_constructor_graphs() {
                             .collect::<Vec<_>>()
                     }),
                     entity.seldom.slave.owner(),
-                    entity.slave_manager.clone(),
+                    saved.substrate().slave_manager(entity.stable_id()).cloned(),
                 )
             })
             .collect();
@@ -486,7 +486,10 @@ fn factory_restore_preserves_supported_held_states_and_constructor_graphs() {
                         .map(|slot| slot.spawn())
                         .collect::<Vec<_>>()),
                     entity.seldom.slave.owner(),
-                    entity.slave_manager.clone(),
+                    restored
+                        .substrate()
+                        .slave_manager(entity.stable_id())
+                        .cloned(),
                 ))
                 .collect::<Vec<_>>(),
             identities,
@@ -654,16 +657,18 @@ fn factory_restore_rejects_inconsistent_roots() {
                 .spawn_owner_id
                 .set_for_test(Some(parent)),
             "child-root-alias" => {
-                let manager = saved
-                    .entity_mut_for_test(parent)
-                    .unwrap()
-                    .slave_manager
-                    .as_mut()
+                let mut manager = saved
+                    .substrate_mut_for_test()
+                    .slave_manager(parent)
+                    .cloned()
                     .unwrap();
                 let mut nodes = manager.nodes().to_vec();
                 nodes[0].set_slave_for_test(Some(parent));
                 let (state, frame, timer) = (manager.state(), manager.frame(), manager.ai_timer());
                 manager.set_for_test(state, frame, nodes, timer);
+                saved
+                    .substrate_mut_for_test()
+                    .install_slave_manager_for_test(parent, Some(manager));
             }
             "early-accounting" => {
                 saved

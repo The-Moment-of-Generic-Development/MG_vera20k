@@ -490,3 +490,63 @@ fn a_capture_row_carries_its_bit_and_leaves_with_its_entity() {
     sim.substrate.forget_module_rows(15);
     assert!(sim.substrate.capture_manager(15).is_none());
 }
+
+/// §2.5.5 + E40: the slave manager installer names the `Slave` bit with the
+/// row it inserts, so the gate accepts the pair; a deploy hand-off takes the
+/// row and its bit, and the row cannot outlive its entity.
+#[test]
+fn a_slave_manager_row_carries_its_bit_and_leaves_with_its_entity() {
+    let mut sim = crate::sim::world::Simulation::new();
+    let slav = sim.intern("SLAV");
+    sim.substrate.entities.insert(GameEntity::test_default(
+        16,
+        "SLAVEMASTER",
+        "Americans",
+        20,
+        10,
+    ));
+    let index = BuiltinModule::Slave.index();
+    // A Techno the constructor gave no `Enslaves=` type carries neither row nor bit.
+    assert!(sim.substrate.slave_manager(16).is_none());
+    assert!(
+        !sim.substrate
+            .entities
+            .get(16)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    let manager = || crate::sim::slave_manager::SlaveManager::new(slav, [None; 0], 0, 0, 0);
+    sim.substrate.install_slave_manager(16, Some(manager()));
+    assert!(sim.substrate.slave_manager(16).is_some());
+    assert!(
+        sim.substrate
+            .entities
+            .get(16)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    crate::sim::external_modules::debug_check_module_rows(
+        &sim.substrate.entities,
+        &crate::sim::miner::MinerStore::default(),
+        &sim.substrate.module_rows,
+        crate::sim::external_modules::table(),
+    );
+    // The deploy hand-off takes both: the row leaves and its bit goes with it.
+    assert!(sim.substrate.take_slave_manager(16).is_some());
+    assert!(sim.substrate.slave_manager(16).is_none());
+    assert!(
+        !sim.substrate
+            .entities
+            .get(16)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    // A row cannot outlive its entity.
+    sim.substrate.install_slave_manager(16, Some(manager()));
+    sim.substrate.entities.remove(16);
+    sim.substrate.forget_module_rows(16);
+    assert!(sim.substrate.slave_manager(16).is_none());
+}

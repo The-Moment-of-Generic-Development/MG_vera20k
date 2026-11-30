@@ -1289,6 +1289,11 @@ impl Simulation {
                 .iter()
                 .map(|&(entity, _)| self.substrate.capture_manager(entity.stable_id()).cloned())
                 .collect();
+        // The slave-manager rows (Techno+2D8); absent folds nothing.
+        let slave_managers: Vec<Option<&crate::sim::slave_manager::SlaveManager>> = entities
+            .iter()
+            .map(|&(entity, _)| self.substrate.slave_manager(entity.stable_id()))
+            .collect();
         let rows: Vec<(
             &GameEntity,
             u32,
@@ -1301,6 +1306,7 @@ impl Simulation {
             Option<crate::sim::superweapon::invulnerability::InvulnerabilityState>,
             Option<&crate::sim::bomb::Bomb>,
             Option<crate::sim::capture_manager::CaptureManagerState>,
+            Option<&crate::sim::slave_manager::SlaveManager>,
         )> = entities
             .into_iter()
             .zip(miner_rows)
@@ -1312,7 +1318,9 @@ impl Simulation {
             .zip(invulnerabilities)
             .zip(bombs)
             .zip(capture_managers)
+            .zip(slave_managers)
             .map(|zipped| {
+                let (zipped, slave_manager) = zipped;
                 let (zipped, capture_manager) = zipped;
                 let (zipped, bomb) = zipped;
                 let (zipped, invulnerability) = zipped;
@@ -1335,6 +1343,7 @@ impl Simulation {
                     invulnerability,
                     bomb,
                     capture_manager,
+                    slave_manager,
                 )
             })
             .collect();
@@ -1353,6 +1362,7 @@ impl Simulation {
                 invulnerability,
                 bomb,
                 ref capture_manager,
+                slave_manager,
             ),
              hasher| {
                 hash_entity_owed(
@@ -1368,6 +1378,7 @@ impl Simulation {
                     invulnerability,
                     bomb,
                     capture_manager.as_ref(),
+                    slave_manager,
                     hasher,
                 );
                 if network {

@@ -423,11 +423,7 @@ fn cell_distance(dx: i16, dy: i16) -> i32 {
 
 impl Simulation {
     fn slave_manager(&self, master: u64) -> Option<&SlaveManager> {
-        self.substrate
-            .entities
-            .get(master)?
-            .slave_manager
-            .as_deref()
+        self.substrate.slave_manager(master)
     }
 
     fn now_frame(session: &ScenarioSession) -> i32 {
@@ -488,11 +484,10 @@ impl Simulation {
         }
         let slave_type = self.interner.intern(&slave_type.id);
         let now = Self::now_frame(&self.session);
-        if let Some(parent) = self.substrate.entities.get_mut(master) {
-            parent.slave_manager = Some(Box::new(SlaveManager::new(
-                slave_type, slaves, regen, reload, now,
-            )));
-        }
+        self.substrate.install_slave_manager(
+            master,
+            Some(SlaveManager::new(slave_type, slaves, regen, reload, now)),
+        );
     }
 
     /// `SlaveManagerClass::AI @ 0x006AF5F0`, from the master's TechnoClass::AI
@@ -1302,7 +1297,7 @@ impl Simulation {
         let Some(entity) = self.substrate.entities.get(id) else {
             return Ok(None);
         };
-        if entity.slave_manager.is_none() {
+        if self.substrate.slave_manager(id).is_none() {
             return Ok(None);
         }
         let started = entity.mission.mission_start_frame() as i32;
@@ -1528,17 +1523,20 @@ impl Simulation {
         rules: &RuleSet,
         frame_effects: &mut FrameEffects<'_>,
     ) {
-        let Some((slave_type, owner, cell, z)) =
-            self.substrate.entities.get(master).and_then(|m| {
-                let manager = m.slave_manager.as_ref()?;
-                Some((
-                    manager.slave_type,
-                    m.owner(),
-                    (m.position.rx(), m.position.ry()),
-                    m.position.z(),
-                ))
-            })
+        let Some(slave_type) = self
+            .substrate
+            .slave_manager(master)
+            .map(|manager| manager.slave_type)
         else {
+            return;
+        };
+        let Some((owner, cell, z)) = self.substrate.entities.get(master).map(|m| {
+            (
+                m.owner(),
+                (m.position.rx(), m.position.ry()),
+                m.position.z(),
+            )
+        }) else {
             return;
         };
         let slave = self.construct_object_limbo_at_height(
@@ -1783,12 +1781,7 @@ impl Simulation {
             ));
         }
         // 6B0C67 clears the manager's owner only after callbacks and sound.
-        self.substrate
-            .entities
-            .get_mut(master)?
-            .slave_manager
-            .take()
-            .map(|manager| *manager)
+        self.substrate.take_slave_manager(master)
     }
 
     /// Ares100458F3..10045953: FreeSlaves, then100038E0 clears every node,
@@ -1822,10 +1815,8 @@ impl Simulation {
         } else {
             manager.resume_work(now);
         }
-        if let Some(entity) = self.substrate.entities.get_mut(master)
-            && entity.slave_manager.is_none()
-        {
-            entity.slave_manager = Some(Box::new(manager));
+        if self.substrate.slave_manager(master).is_none() {
+            self.substrate.install_slave_manager(master, Some(manager));
         }
     }
 
@@ -1920,12 +1911,7 @@ impl Simulation {
         if deploying {
             self.slave_manager_hand_off(from, rules, frame_effects);
         }
-        let Some(manager) = self
-            .substrate
-            .entities
-            .get_mut(from)
-            .and_then(|entity| entity.slave_manager.take())
-        else {
+        let Some(manager) = self.substrate.take_slave_manager(from) else {
             return;
         };
         self.free_slaves(to, None, None, rules, registry, frame_effects);
@@ -1934,19 +1920,11 @@ impl Simulation {
                 entity.seldom.slave.owner = Some(to);
             }
         }
-        if let Some(entity) = self.substrate.entities.get_mut(to) {
-            entity.slave_manager = Some(manager);
-        }
+        self.substrate.install_slave_manager(to, Some(manager));
     }
 }
 
 impl crate::sim::world::ObjectSubstrate {
-    fn slave_manager_mut(&mut self, master: u64) -> Option<&mut SlaveManager> {
-        self.entities
-            .get_mut_if(master, |entity| entity.slave_manager.is_some())?
-            .slave_manager
-            .as_deref_mut()
-    }
     fn set_manager_state(&mut self, master: u64, state: ManagerState, frame: i32) {
         if let Some(manager) = self.slave_manager_mut(master) {
             manager.state = state;

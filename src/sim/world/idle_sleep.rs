@@ -379,7 +379,7 @@ impl Simulation {
             && entity.building.pending_building_fire.pending().is_none()
             && self.substrate.capture_manager(id).is_none()
             && entity.spawn_manager.is_none()
-            && entity.slave_manager.is_none()
+            && self.substrate.slave_manager(id).is_none()
             && entity.cloak.is_none()
             && self.substrate.rocking(id).is_none()
             && entity.passenger_role().occupants().is_empty()
@@ -456,7 +456,7 @@ impl Simulation {
         let in_tube = self.substrate.active_tube(id).is_some();
         let bomb = self.substrate.bomb(id).is_some();
         let rocking = self.substrate.rocking(id);
-        let idle = infantry_rests(entity, object, behind_anim, in_tube, bomb, self.substrate.capture_manager(id).is_some(), rocking)
+        let idle = infantry_rests(entity, object, behind_anim, in_tube, bomb, self.substrate.capture_manager(id).is_some(), self.substrate.slave_manager(id).is_some(), rocking)
             && matches!(
                 entity.mission.current().known(),
                 Some(MissionType::Guard | MissionType::AreaGuard)
@@ -528,6 +528,7 @@ fn infantry_rests(
     in_tube: bool,
     bomb: bool,
     captured: bool,
+    enslaves: bool,
     rocking: Option<&crate::sim::rocking::RockingState>,
 ) -> bool {
     object.idle_rate == 0
@@ -550,7 +551,7 @@ fn infantry_rests(
         && !entity.is_falling_down()
         && !entity.falling_edge_pending()
         && !bomb
-        && entity.slave_manager.is_none()
+        && !enslaves
         && !captured
         && entity.spawn_manager.is_none()
         && entity.cloak.is_none()

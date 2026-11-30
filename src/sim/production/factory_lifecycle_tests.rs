@@ -2345,11 +2345,7 @@ pub(super) fn children(sim: &Simulation, parent: u64) -> Vec<u64> {
             .collect()
     } else {
         sim.substrate
-            .entities
-            .get(parent)
-            .unwrap()
-            .slave_manager
-            .as_ref()
+            .slave_manager(parent)
             .map(|manager| manager.slaves().collect())
             .unwrap_or_default()
     };
@@ -2571,7 +2567,7 @@ fn a_produced_slave_miner_leaves_tethered_without_hunting_yet() {
     assert!(!entity.lifecycle.in_limbo(), "SMIN delivered");
     assert_eq!(entity.seldom.tether.partner(), Some(1));
     assert_eq!(
-        entity.slave_manager.as_ref().unwrap().state(),
+        sim.substrate.slave_manager(produced).unwrap().state(),
         crate::sim::slave_manager::ManagerState::Ready,
         "the hunt waits for the factory clearance"
     );

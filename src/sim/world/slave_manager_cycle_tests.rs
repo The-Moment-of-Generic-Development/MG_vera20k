@@ -51,11 +51,7 @@ fn node_states(s: &SlaveScene) -> Vec<SlaveState> {
     s.scene
         .sim
         .substrate
-        .entities
-        .get(s.master)
-        .unwrap()
-        .slave_manager
-        .as_ref()
+        .slave_manager(s.master)
         .unwrap()
         .nodes()
         .iter()
@@ -67,11 +63,7 @@ fn manager_state(s: &SlaveScene) -> ManagerState {
     s.scene
         .sim
         .substrate
-        .entities
-        .get(s.master)
-        .unwrap()
-        .slave_manager
-        .as_ref()
+        .slave_manager(s.master)
         .unwrap()
         .state()
 }
@@ -202,16 +194,7 @@ fn slave_refinery_deploys_digs_carries_home_pays_and_goes_out_again() {
 }
 
 fn manager_state_of(s: &SlaveScene, holder: u64) -> ManagerState {
-    s.scene
-        .sim
-        .substrate
-        .entities
-        .get(holder)
-        .unwrap()
-        .slave_manager
-        .as_ref()
-        .unwrap()
-        .state()
+    s.scene.sim.substrate.slave_manager(holder).unwrap().state()
 }
 
 /// Hits on `target` from `attacker` through the receiver until it dies
@@ -287,14 +270,7 @@ fn a_destroyed_refinery_frees_its_slaves_to_the_killer() {
     kill(&mut s, master, Some(killer));
 
     let sim = &s.scene.sim;
-    assert!(
-        sim.substrate
-            .entities
-            .get(s.master)
-            .unwrap()
-            .slave_manager
-            .is_none()
-    );
+    assert!(sim.substrate.slave_manager(s.master).is_none());
     for index in [0, 1] {
         let slave = sim.substrate.entities.get(s.slaves[&index]).unwrap();
         assert_eq!(slave.owner(), russians, "slave {index} joins the killer");
@@ -429,11 +405,7 @@ fn deploy_and_undeploy_hand_the_slave_manager_over() {
     };
     let pool = |sim: &Simulation, master: u64| -> Vec<u64> {
         sim.substrate
-            .entities
-            .get(master)
-            .unwrap()
-            .slave_manager
-            .as_ref()
+            .slave_manager(master)
             .unwrap()
             .slaves()
             .collect()
@@ -472,24 +444,9 @@ fn deploy_and_undeploy_hand_the_slave_manager_over() {
     constructed(&sim, &mut expected);
     assert_eq!(pool(&sim, yarefn), slaves);
     // 0x006B0D10: the idle manager moves to 4 on the way.
-    let state = sim
-        .substrate
-        .entities
-        .get(yarefn)
-        .unwrap()
-        .slave_manager
-        .as_ref()
-        .unwrap()
-        .state();
+    let state = sim.substrate.slave_manager(yarefn).unwrap().state();
     assert_eq!(state, ManagerState::Deployed);
-    assert!(
-        sim.substrate
-            .entities
-            .get(smin)
-            .unwrap()
-            .slave_manager
-            .is_none()
-    );
+    assert!(sim.substrate.slave_manager(smin).is_none());
     assert!(
         (8..=12).all(|fresh| !alive(&sim, fresh)),
         "the refinery's fresh slaves freed"
@@ -593,7 +550,14 @@ fn a_refinery_whose_ore_runs_out_packs_up_and_moves_to_the_next_field() {
             .substrate
             .entities
             .values()
-            .find(|entity| entity.lifecycle.object_alive() && entity.slave_manager.is_some())
+            .find(|entity| {
+                entity.lifecycle.object_alive()
+                    && s.scene
+                        .sim
+                        .substrate
+                        .slave_manager(entity.stable_id())
+                        .is_some()
+            })
             .map(|entity| entity.stable_id())
     };
     let mut packed = false;
@@ -628,7 +592,7 @@ fn a_refinery_whose_ore_runs_out_packs_up_and_moves_to_the_next_field() {
                 assert_eq!(unit.navigation.nav_com(), Some(NavTargetRef::cell(12, 12)));
                 assert_eq!(unit.mission.queued().known(), Some(MissionType::Move));
                 assert_eq!(manager_state_of(&s, holder), ManagerState::PackingUp);
-                let manager = unit.slave_manager.as_ref().unwrap();
+                let manager = sim.substrate.slave_manager(holder).unwrap();
                 assert_eq!(manager.slaves().collect::<Vec<_>>(), slaves);
             }
             miner.get_or_insert(holder);
@@ -870,7 +834,11 @@ fn a_player_cell_order_relocates_a_refinery_with_its_existing_slave_manager() {
             frame(&mut s);
             if let Some(unit) = s.scene.sim.entities().values().find(|entity| {
                 entity.is_object_alive()
-                    && entity.slave_manager.is_some()
+                    && s.scene
+                        .sim
+                        .substrate
+                        .slave_manager(entity.stable_id())
+                        .is_some()
                     && entity.category() == crate::map::entities::EntityCategory::Unit
             }) {
                 converted = Some(unit.stable_id());
@@ -900,15 +868,15 @@ fn a_player_cell_order_relocates_a_refinery_with_its_existing_slave_manager() {
             );
             assert!(
                 matches!(
-                    unit.slave_manager.as_ref().unwrap().state(),
+                    sim.substrate.slave_manager(converted).unwrap().state(),
                     ManagerState::PackingUp | ManagerState::Scanning
                 ),
                 "the converted Unit may already run the native PackingUp -> Scanning visit"
             );
         }
         assert_eq!(
-            unit.slave_manager
-                .as_ref()
+            sim.substrate
+                .slave_manager(converted)
                 .unwrap()
                 .slaves()
                 .collect::<Vec<_>>(),

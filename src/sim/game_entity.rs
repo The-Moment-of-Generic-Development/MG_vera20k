@@ -201,9 +201,6 @@ pub struct GameEntity {
     pub animation: Option<Animation>,
     /// The harvester's hold, unload and harvest latches, a [`Miner`] that `sim::miner` owns; native notes: docs/zh-CN/game-entity-native-notes.md §miner
     pub miner: Option<Box<Miner>>,
-    /// `SlaveManagerClass` of an `Enslaves=` master (`TechnoClass+0x2D8`).
-    #[serde(default)]
-    pub slave_manager: Option<Box<crate::sim::slave_manager::SlaveManager>>,
     /// The cloak state, progress and timers, a [`CloakRuntime`] that `sim::cloak_disguise` owns; native notes: docs/zh-CN/game-entity-native-notes.md §cloak
     #[serde(default)]
     pub cloak: Option<Box<CloakRuntime>>,
@@ -1847,7 +1844,6 @@ impl GameEntity {
             on_bridge: Default::default(),
             animation: None,
             miner: None,
-            slave_manager: None,
             cloak: None,
             stealth_ability: StealthAbility::default(),
             spawn_manager: None,
