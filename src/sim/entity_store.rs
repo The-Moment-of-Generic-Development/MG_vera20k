@@ -87,10 +87,12 @@ pub struct EntityStore {
     /// The stored ids in ascending order, one per slot. A removed entity's
     /// slot keeps its id, with no entity, until [`Self::compact`].
     ids: Vec<u64>,
-    /// The entity of each slot. Boxed: an entity is about 2.2 KB, so insert,
-    /// remove and compaction move pointers, not entities. serde writes a
-    /// `Box<T>` as its `T`.
-    entities: Vec<Option<Box<GameEntity>>>,
+    /// The entity of each slot, stored inline (§2.5.7 E46): a walk touches one
+    /// allocation per vector block instead of one per entity, and no entity
+    /// owns a heap block of its own. A mid-list insert moves the entities it
+    /// shifts; only a fixture adds an id below the newest. serde writes the
+    /// entity itself.
+    entities: Vec<Option<GameEntity>>,
     /// stable_id -> slot, for every slot that holds an entity. Only looked
     /// up, never iterated, so its order cannot reach a result.
     slot_of: LookupMap<u64, u32>,
@@ -435,7 +437,7 @@ impl EntityStore {
     /// `stable_id`'s entity and whether it is quiet, in one lookup.
     pub(crate) fn get_and_quiet(&self, stable_id: u64) -> Option<(&GameEntity, bool)> {
         let slot = self.slot(stable_id)? as usize;
-        Some((self.entities[slot].as_deref()?, self.sleep[slot].quiet))
+        Some((self.entities[slot].as_ref()?, self.sleep[slot].quiet))
     }
 
     /// Mark `stable_id` quiet until its next mutable hand-out.
@@ -466,7 +468,7 @@ impl EntityStore {
             return;
         }
         // Waking is not a hand-out: no note in the touch logs.
-        if let Some(entity) = self.entities[slot].as_deref_mut() {
+        if let Some(entity) = self.entities[slot].as_mut() {
             entity.settle_sleep(cell.owed);
         }
     }
@@ -564,7 +566,7 @@ impl EntityStore {
         }
         self.anim_holders
             .extend(entity.held_anims().map(|anim| (anim, id)));
-        let entity = Some(Box::new(entity));
+        let entity = Some(entity);
         if let Some(&slot) = self.slot_of.get(&id) {
             debug_assert!(
                 !matches!(self.states[slot as usize], SlotState::Releasing),
@@ -658,7 +660,7 @@ impl EntityStore {
         self.states[slot] = SlotState::Released;
         self.slot_of.remove(&stable_id);
         self.refocus();
-        let removed = self.entities[slot].take().map(|entity| *entity);
+        let removed = self.entities[slot].take();
         if let Some(entity) = &removed {
             self.unlist_owned(stable_id, (entity.owner(), entity.category()));
             if let Some(entry) = airborne_entry(entity) {
@@ -833,7 +835,7 @@ impl EntityStore {
         self.wake_all();
         let stored = self.len();
         self.touched.note(stable_id, stored);
-        for entity in self.entities.iter_mut().filter_map(Option::as_deref_mut) {
+        for entity in self.entities.iter_mut().filter_map(Option::as_mut) {
             if entity.has_live_contact_with(stable_id)
                 || entity.seldom.tether.partner() == Some(stable_id)
             {
@@ -853,7 +855,7 @@ impl EntityStore {
     /// Look up an entity by stable_id (immutable).
     pub fn get(&self, stable_id: u64) -> Option<&GameEntity> {
         let slot = self.slot(stable_id)?;
-        self.entities[slot as usize].as_deref()
+        self.entities[slot as usize].as_ref()
     }
 
     /// `stable_id`'s owner, read from the owner column without touching the
@@ -863,7 +865,7 @@ impl EntityStore {
         let owner = self.owners[slot];
         debug_assert!(
             !crate::sim::touch_log::live_read_check_enabled()
-                || self.entities[slot].as_deref().map(GameEntity::owner) == Some(owner),
+                || self.entities[slot].as_ref().map(GameEntity::owner) == Some(owner),
             "the owner column disagrees with entity {stable_id}"
         );
         Some(owner)
@@ -877,7 +879,7 @@ impl EntityStore {
         let category = self.categories[slot];
         debug_assert!(
             !crate::sim::touch_log::live_read_check_enabled()
-                || self.entities[slot].as_deref().map(GameEntity::category) == Some(category),
+                || self.entities[slot].as_ref().map(GameEntity::category) == Some(category),
             "the category column disagrees with entity {stable_id}"
         );
         Some(category)
@@ -888,7 +890,7 @@ impl EntityStore {
     /// index by them; every slot is below [`Self::slot_count`].
     pub(crate) fn get_in_slot(&self, stable_id: u64) -> Option<(usize, &GameEntity)> {
         let slot = self.slot(stable_id)? as usize;
-        Some((slot, self.entities[slot].as_deref()?))
+        Some((slot, self.entities[slot].as_ref()?))
     }
 
     /// One more than the highest slot.
@@ -904,7 +906,7 @@ impl EntityStore {
         let slot = self.slot(stable_id)?;
         self.touched.note(stable_id, self.slot_of.len());
         self.wake_slot(slot as usize);
-        self.entities[slot as usize].as_deref_mut()
+        self.entities[slot as usize].as_mut()
     }
 
     /// Edit one actor when a fixture holds the store directly.
@@ -924,12 +926,12 @@ impl EntityStore {
         let slot = self.slot(stable_id)? as usize;
         // Read through a shared reference: only an admitted entity is
         // handed out and noted in the touch logs.
-        if !admit(self.entities[slot].as_deref()?) {
+        if !admit(self.entities[slot].as_ref()?) {
             return None;
         }
         self.touched.note(stable_id, self.slot_of.len());
         self.wake_slot(slot);
-        self.entities[slot].as_deref_mut()
+        self.entities[slot].as_mut()
     }
 
     /// Visit the stored entities whose category `keep` selects, in ascending
@@ -959,7 +961,7 @@ impl EntityStore {
         // Not a hand-out: stepping the counter neither wakes the object nor
         // notes it in the logs.
         if let Some(slot) = self.slot(stable_id)
-            && let Some(entity) = self.entities[slot as usize].as_deref_mut()
+            && let Some(entity) = self.entities[slot as usize].as_mut()
         {
             entity.mission.count_ai_visit();
         }
@@ -1008,7 +1010,7 @@ impl EntityStore {
     fn unlogged_mut(&mut self, stable_id: u64) -> Option<&mut GameEntity> {
         let slot = *self.slot_of.get(&stable_id)?;
         self.wake_slot(slot as usize);
-        self.entities[slot as usize].as_deref_mut()
+        self.entities[slot as usize].as_mut()
     }
 
     /// Check if an entity exists.
@@ -1078,7 +1080,7 @@ impl EntityStore {
     pub(crate) fn par_select(&self, keep: impl Fn(u64, &GameEntity) -> bool + Sync) -> Vec<u64> {
         crate::sim::parallel::select_indices(self.ids.len(), |slot| {
             self.entities[slot]
-                .as_deref()
+                .as_ref()
                 .is_some_and(|entity| keep(self.ids[slot], entity))
         })
         .into_iter()
@@ -1097,7 +1099,7 @@ impl EntityStore {
             .ids
             .iter()
             .zip(&self.entities)
-            .filter_map(|(&id, entity)| Some((id, entity.as_deref()?)))
+            .filter_map(|(&id, entity)| Some((id, entity.as_ref()?)))
             .collect();
         crate::sim::parallel::map(&stored, |&(id, entity)| work(id, entity))
     }
@@ -1111,7 +1113,7 @@ impl EntityStore {
     ) -> Vec<R> {
         crate::sim::parallel::filter_map_indices(self.ids.len(), |slot| {
             self.entities[slot]
-                .as_deref()
+                .as_ref()
                 .and_then(|entity| pick(self.ids[slot], entity))
         })
     }
@@ -1196,7 +1198,7 @@ impl EntityStore {
             .iter()
             .zip(&self.entities)
             .filter(move |&(&stored, _)| stored == category)
-            .filter_map(|(_, entity)| entity.as_deref())
+            .filter_map(|(_, entity)| entity.as_ref())
     }
 
     /// The entities `keep` selects by id and owner, in stable_id order,
@@ -1212,7 +1214,7 @@ impl EntityStore {
             .zip(&self.owners)
             .zip(&self.entities)
             .filter_map(move |((&id, &owner), entity)| {
-                let entity = entity.as_deref()?;
+                let entity = entity.as_ref()?;
                 debug_assert!(
                     !crate::sim::touch_log::live_read_check_enabled() || entity.owner() == owner,
                     "the owner column disagrees with entity {id}"
@@ -1226,7 +1228,7 @@ impl EntityStore {
         self.touched.note_all();
         self.looks.note_all();
         self.wake_all();
-        self.entities.iter_mut().filter_map(Option::as_deref_mut)
+        self.entities.iter_mut().filter_map(Option::as_mut)
     }
 
     pub(super) fn hold_parachute_animation(&mut self, holder: u64, anim: u64) -> Option<()> {
@@ -1275,7 +1277,7 @@ impl EntityStore {
         let slot = self.slot(holder)?;
         self.touched.note(holder, self.slot_of.len());
         self.wake_slot(slot as usize);
-        let entity = self.entities[slot as usize].as_deref_mut()?;
+        let entity = self.entities[slot as usize].as_mut()?;
         let written = write(entity, AnimHolderAuthority(()));
         self.anim_holders
             .extend(entity.held_anims().map(|anim| (anim, holder)));
@@ -1328,7 +1330,7 @@ impl EntityStore {
             self.wake_slot(slot as usize);
         }
         if let Some(slot) = self.slot(stable_id)
-            && let Some(e) = self.entities[slot as usize].as_deref_mut()
+            && let Some(e) = self.entities[slot as usize].as_mut()
             && e.owner() != new_owner
         {
             let (old_owner, category) = (e.owner(), e.category());
@@ -1393,7 +1395,7 @@ impl EntityStore {
         };
         self.touched.note(stable_id, self.slot_of.len());
         self.wake_slot(slot as usize);
-        let Some(entity) = self.entities[slot as usize].as_deref_mut() else {
+        let Some(entity) = self.entities[slot as usize].as_mut() else {
             return;
         };
         if let Some(entry) = airborne_entry(entity) {
@@ -1512,7 +1514,7 @@ impl EntityStore {
 /// empty slots. Its length is exact, so a collect allocates once.
 struct Stored<'a> {
     ids: std::slice::Iter<'a, u64>,
-    entities: std::slice::Iter<'a, Option<Box<GameEntity>>>,
+    entities: std::slice::Iter<'a, Option<GameEntity>>,
     /// Stored entities not yet yielded from either end.
     remaining: usize,
 }
@@ -1523,7 +1525,7 @@ impl<'a> Iterator for Stored<'a> {
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             let id = *self.ids.next()?;
-            if let Some(entity) = self.entities.next()?.as_deref() {
+            if let Some(entity) = self.entities.next()?.as_ref() {
                 self.remaining -= 1;
                 return Some((id, entity));
             }
@@ -1539,7 +1541,7 @@ impl DoubleEndedIterator for Stored<'_> {
     fn next_back(&mut self) -> Option<Self::Item> {
         loop {
             let id = *self.ids.next_back()?;
-            if let Some(entity) = self.entities.next_back()?.as_deref() {
+            if let Some(entity) = self.entities.next_back()?.as_ref() {
                 self.remaining -= 1;
                 return Some((id, entity));
             }
@@ -1565,7 +1567,7 @@ impl<'a> EntryMut<'a> {
     /// Read the entity without handing it out.
     pub(super) fn get(&self) -> &GameEntity {
         self.store.entities[self.slot]
-            .as_deref()
+            .as_ref()
             .expect("the walk visits filled slots only")
     }
 
@@ -1576,7 +1578,7 @@ impl<'a> EntryMut<'a> {
         self.store.touched.note(id, self.store.slot_of.len());
         self.store.wake_slot(self.slot);
         self.store.entities[self.slot]
-            .as_deref_mut()
+            .as_mut()
             .expect("the walk visits filled slots only")
     }
 }
@@ -1646,7 +1648,7 @@ impl serde::Serialize for EntityStore {
 
 impl<'de> serde::Deserialize<'de> for EntityStore {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let entities = BTreeMap::<u64, Box<GameEntity>>::deserialize(deserializer)?;
+        let entities = BTreeMap::<u64, GameEntity>::deserialize(deserializer)?;
         let mut store = Self::new();
         store.ids.reserve(entities.len());
         store.entities.reserve(entities.len());
