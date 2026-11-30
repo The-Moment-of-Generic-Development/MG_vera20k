@@ -82,13 +82,16 @@ fn original_area_receipt_selects_nullify_after_em_effect_rng_and_before_return()
             target
                 .health
                 .set_for_test(input["receiver_health"].as_i64().unwrap() as i32);
-            target.invulnerability = Some(InvulnerabilityState::new(
-                crate::sim::timer::CdTimer::started(
-                    input["ic_start"].as_u64().unwrap() as i32,
-                    input["ic_duration"].as_u64().unwrap() as i32,
+            world.substrate.install_invulnerability(
+                id,
+                InvulnerabilityState::new(
+                    crate::sim::timer::CdTimer::started(
+                        input["ic_start"].as_u64().unwrap() as i32,
+                        input["ic_duration"].as_u64().unwrap() as i32,
+                    ),
+                    InvulnKind::IronCurtain,
                 ),
-                InvulnKind::IronCurtain,
-            ));
+            );
             Some(id)
         } else {
             None
@@ -353,19 +356,22 @@ fn native_area_receipt_tracks_dispatch_and_strict_iron_curtain_boundary() {
             entity
                 .lifecycle
                 .set_in_limbo_for_test(input["limbo"].as_bool().unwrap());
-            entity.invulnerability = (input["ic"] == true).then(|| {
-                InvulnerabilityState::new(
-                    crate::sim::timer::CdTimer::started(
-                        input["start"].as_u64().unwrap() as i32,
-                        input["duration"].as_u64().unwrap() as i32,
-                    ),
-                    if input["ic_kind"] == 0 {
-                        InvulnKind::IronCurtain
-                    } else {
-                        InvulnKind::ForceShield
-                    },
-                )
-            });
+            world.substrate.install_invulnerability_for_test(
+                id,
+                (input["ic"] == true).then(|| {
+                    InvulnerabilityState::new(
+                        crate::sim::timer::CdTimer::started(
+                            input["start"].as_u64().unwrap() as i32,
+                            input["duration"].as_u64().unwrap() as i32,
+                        ),
+                        if input["ic_kind"] == 0 {
+                            InvulnKind::IronCurtain
+                        } else {
+                            InvulnKind::ForceShield
+                        },
+                    )
+                }),
+            );
             Some(id)
         };
         world.intern_rule_type_ids(&rules);
@@ -521,10 +527,13 @@ fn area_ic_primary_cell_controls_cross_cell_health() {
             target.position.set_exact_z_leptons_for_test(Some(624));
             target.health.set_for_test(100);
             if primary == protected_primary {
-                target.invulnerability = Some(InvulnerabilityState::new(
-                    crate::sim::timer::CdTimer::started(100, 10),
-                    InvulnKind::IronCurtain,
-                ));
+                world.substrate.install_invulnerability(
+                    id,
+                    InvulnerabilityState::new(
+                        crate::sim::timer::CdTimer::started(100, 10),
+                        InvulnKind::IronCurtain,
+                    ),
+                );
             }
             ids.push((id, primary));
         }

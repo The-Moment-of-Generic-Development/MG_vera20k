@@ -600,7 +600,8 @@ fn retail_dominator_strike_captures_the_block() {
     let curtained = spawn(&mut sim, &rules, "HTNK", "Russians", (40, 41));
     let frame = sim.session.binary_frame();
     crate::sim::superweapon::invulnerability::apply_invulnerability(
-        sim.substrate.entities.get_mut(curtained).unwrap(),
+        &mut sim.substrate,
+        curtained,
         frame,
         10_000,
         crate::sim::superweapon::invulnerability::InvulnKind::IronCurtain,

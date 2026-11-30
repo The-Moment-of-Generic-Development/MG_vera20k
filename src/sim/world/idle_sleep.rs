@@ -362,13 +362,13 @@ impl Simulation {
             // below.
             && entity.building_art.tint_sample_is_current(
                 entity.flashing.flashed(),
-                entity.invulnerability.as_ref(),
+                self.substrate.invulnerability(id),
                 &entity.airstrike_tint,
                 false,
             )
             && entity.native_stage().rate() == 0
             && !entity.native_stage().changed()
-            && entity.invulnerability.is_none()
+            && self.substrate.invulnerability(id).is_none()
             && entity.airstrike_link().is_none()
             && entity.emp_remaining() == 0
             && !entity.ai_frozen()
@@ -486,7 +486,7 @@ impl Simulation {
             && !entity.berserk.is_active()
             && !entity.deactivated.is_offline()
             && entity.airstrike_link().is_none()
-            && entity.invulnerability.is_none()
+            && self.substrate.invulnerability(id).is_none()
             && !self.object_custom_sounds.contains_key(&id)
             && self.ground_building_in_cell(entity).is_none();
         if !idle {

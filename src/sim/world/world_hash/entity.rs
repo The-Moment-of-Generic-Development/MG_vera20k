@@ -110,6 +110,7 @@ pub(super) fn hash_entity_owed(
     damage_fires: Option<crate::sim::anim_class::DamageFires>,
     tube: Option<crate::sim::movement::tube_movement::LowBridgeTubeMovementState>,
     rocking: Option<crate::sim::rocking::RockingState>,
+    invulnerability: Option<crate::sim::superweapon::invulnerability::InvulnerabilityState>,
     hasher: &mut StateHasher,
 ) {
     entity.stable_id().hash(hasher);
@@ -742,12 +743,7 @@ pub(super) fn hash_entity_owed(
         0u8.hash(hasher);
     }
 
-    if let Some(ref inv) = entity.invulnerability {
-        1u8.hash(hasher);
-        inv.hash_state(hasher);
-    } else {
-        0u8.hash(hasher);
-    }
+    crate::sim::module_rows::hash_invulnerability(invulnerability, hasher);
 
     if let Some(target) = entity.attack_target.target() {
         1u8.hash(hasher);

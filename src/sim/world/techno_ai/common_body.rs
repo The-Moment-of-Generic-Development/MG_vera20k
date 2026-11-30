@@ -734,15 +734,8 @@ pub(super) fn iron_tint_step(
     let airstrike_active = building && substrate.airstrike_tint_active(id);
     // A quiet unit's curtain is gone or spent (`world::quiet_units`).
     if !substrate.entities.is_quiet(id)
-        && let Some(curtain) = substrate
-            .entities
-            .get_mut_if(id, |entity| {
-                entity
-                    .invulnerability
-                    .as_ref()
-                    .is_some_and(|curtain| curtain.updates(frame))
-            })
-            .and_then(|entity| entity.invulnerability.as_mut())
+        && let Some(curtain) = substrate.invulnerability_mut(id)
+        && curtain.updates(frame)
     {
         curtain.update_tint(frame, scenario_rng);
     }

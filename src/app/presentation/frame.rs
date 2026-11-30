@@ -688,7 +688,11 @@ impl ObjectRecord {
             spawn_manager: entity.spawn_manager.as_deref().map(|manager| SpawnManager {
                 docked: manager.count_docked_spawns(),
             }),
-            invulnerability: entity.invulnerability,
+            invulnerability: at
+                .sim
+                .substrate()
+                .invulnerability(entity.stable_id())
+                .copied(),
             airstrike_tint: entity.airstrike_tint,
             temporal: Temporal {
                 warped: entity.temporal.is_warped(),
@@ -1509,6 +1513,21 @@ impl ObjectRecord {
         )
     }
 
+    /// [`Self::of_test`] with the curtain row a test would give the entity,
+    /// since the module table is not part of a bare `GameEntity`.
+    pub(crate) fn of_test_with_invulnerability(
+        entity: &GameEntity,
+        invulnerability: crate::sim::superweapon::invulnerability::InvulnerabilityState,
+    ) -> Self {
+        Self::of_test_world(
+            entity,
+            None,
+            &crate::rules::ruleset::RuleSet::empty_for_test(),
+            None,
+            Some(invulnerability),
+        )
+    }
+
     /// [`Self::of_test`] with the body-rocking row a test would give the
     /// entity, since the module table is not part of a bare `GameEntity`.
     pub(crate) fn of_test_with_rocking(
@@ -1532,6 +1551,7 @@ impl ObjectRecord {
             terrain,
             &crate::rules::ruleset::RuleSet::empty_for_test(),
             rocking,
+            None,
         )
     }
 
@@ -1553,16 +1573,18 @@ impl ObjectRecord {
         terrain: Option<&crate::map::resolved_terrain::ResolvedTerrainGrid>,
         rules: &crate::rules::ruleset::RuleSet,
     ) -> Self {
-        Self::of_test_world(entity, terrain, rules, None)
+        Self::of_test_world(entity, terrain, rules, None, None)
     }
 
     /// The record a frame builds for `entity` alone in an empty world under
-    /// `rules`, with `rocking` installed as the body's module row.
+    /// `rules`, with `rocking` installed as the body's module row and
+    /// `invulnerability` as the curtain's.
     fn of_test_world(
         entity: &GameEntity,
         terrain: Option<&crate::map::resolved_terrain::ResolvedTerrainGrid>,
         rules: &crate::rules::ruleset::RuleSet,
         rocking: Option<crate::sim::rocking::RockingState>,
+        invulnerability: Option<crate::sim::superweapon::invulnerability::InvulnerabilityState>,
     ) -> Self {
         let mut sim = Simulation::new();
         *sim.interner_mut_for_test() = crate::sim::intern::test_interner();
@@ -1578,6 +1600,8 @@ impl ObjectRecord {
         sim.entities_mut_for_test().insert(entity.clone());
         sim.substrate_mut_for_test()
             .install_rocking_for_test(entity.stable_id(), rocking);
+        sim.substrate_mut_for_test()
+            .install_invulnerability_for_test(entity.stable_id(), invulnerability);
         PresentationFrame::of_test(&sim, rules)
             .object(entity.stable_id())
             .cloned()

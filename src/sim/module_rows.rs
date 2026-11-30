@@ -7,7 +7,8 @@
 //! owners instead of touching `GameEntity::note_module` themselves.
 //!
 //! `behind_anim`, `ares_super`, `voxel_recoil`, `damage_fires`,
-//! `low_bridge_tube` and `rocking` are the builtin payloads moved here so far.
+//! `low_bridge_tube`, `rocking` and `invulnerability` are the builtin payloads
+//! moved here so far.
 //! The rest still live as `GameEntity` fields until their own move; a module
 //! keeps a field and a row at the same time only while that move is in progress.
 
@@ -20,6 +21,8 @@ use crate::sim::entity_layout::BuiltinModule;
 use crate::sim::module_pool::ModulePool;
 use crate::sim::movement::tube_movement::LowBridgeTubeMovementState;
 use crate::sim::rocking::RockingState;
+use crate::sim::superweapon::invulnerability::{InvulnKind, InvulnerabilityState};
+use crate::sim::timer::CdTimer;
 use crate::sim::world::ObjectSubstrate;
 use crate::util::fixed_math::SimFixed;
 
@@ -61,6 +64,13 @@ pub(crate) struct ModuleRows {
     /// leaves the store. Native notes: docs/zh-CN/game-entity-native-notes.md §rocking
     #[serde(default)]
     pub(crate) rocking: ModulePool<RockingState>,
+    /// Techno's Iron Curtain / Force Shield row: the curtain timer
+    /// (`TechnoClass::IronCurtain @ 0x0070E2B0` starts it), the kind, and the
+    /// tint stage/timer it walks (`+0x1A4`, `+0x198`). Installed when a curtain
+    /// lands or a Phobos timer write first names the object; kept for the
+    /// entity's life once installed — its timer says whether it still protects.
+    #[serde(default)]
+    pub(crate) invulnerability: ModulePool<InvulnerabilityState>,
 }
 
 impl ObjectSubstrate {
@@ -344,6 +354,79 @@ impl ObjectSubstrate {
         self.install_rocking(id, state);
     }
 
+    /// The curtain row `id` carries, if any. Presentation reads it for the
+    /// Iron Curtain tint, and the damage reads gate on its timer.
+    pub fn invulnerability(&self, id: u64) -> Option<&InvulnerabilityState> {
+        self.module_rows.invulnerability.get(id)
+    }
+
+    /// The curtain row `id` carries, mutably, without materializing one
+    /// (`common_body`'s tint step only steps an existing row).
+    pub(crate) fn invulnerability_mut(&mut self, id: u64) -> Option<&mut InvulnerabilityState> {
+        self.module_rows.invulnerability.get_mut(id)
+    }
+
+    /// Install the curtain row and record its module bit (§2.5.5).
+    ///
+    /// The construction stamp runs before a superweapon lands, so the installer
+    /// names the `Invulnerability` bit. The row stays for the entity's life once
+    /// installed (its timer says whether it still protects), so the bit stays
+    /// too; there is no uninstall.
+    pub(crate) fn install_invulnerability(&mut self, id: u64, state: InvulnerabilityState) {
+        let ObjectSubstrate {
+            entities,
+            module_rows,
+            ..
+        } = self;
+        let Some(entity) = entities.get_mut(id) else {
+            return;
+        };
+        install_invulnerability_row(module_rows, entity, state);
+    }
+
+    /// The curtain row for `id`, materialized at IronCurtain's zero first:
+    /// Phobos `ares_write_curtain_timer` writes a timer on an object never
+    /// curtained, and that first write is the installation, so the row names
+    /// its bit as it appears.
+    pub(crate) fn invulnerability_or_insert(
+        &mut self,
+        id: u64,
+    ) -> Option<&mut InvulnerabilityState> {
+        if self.entities.get(id).is_none() {
+            return None;
+        }
+        if self.module_rows.invulnerability.get(id).is_none() {
+            self.note_invulnerability_row(id, true);
+            self.module_rows.invulnerability.insert(
+                id,
+                InvulnerabilityState::new(CdTimer::default(), InvulnKind::IronCurtain),
+            );
+        }
+        self.module_rows.invulnerability.get_mut(id)
+    }
+
+    /// Client tests stand an object under a curtain through the substrate.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn install_invulnerability_for_test(
+        &mut self,
+        id: u64,
+        state: Option<InvulnerabilityState>,
+    ) {
+        match state {
+            Some(state) => self.install_invulnerability(id, state),
+            None => {
+                self.module_rows.invulnerability.remove(id);
+                self.note_invulnerability_row(id, false);
+            }
+        }
+    }
+
+    fn note_invulnerability_row(&mut self, id: u64, installed: bool) {
+        if let Some(entity) = self.entities.get_mut(id) {
+            entity.note_module(BuiltinModule::Invulnerability, installed);
+        }
+    }
+
     fn note_rocking_row(&mut self, id: u64, installed: bool) {
         if let Some(entity) = self.entities.get_mut(id) {
             entity.note_module(BuiltinModule::Rocking, installed);
@@ -396,6 +479,7 @@ impl ObjectSubstrate {
         self.module_rows.damage_fires.remove(id);
         self.module_rows.low_bridge_tube.remove(id);
         self.module_rows.rocking.remove(id);
+        self.module_rows.invulnerability.remove(id);
     }
 
     /// Re-name the bits of every row that moved to the module table.
@@ -411,6 +495,7 @@ impl ObjectSubstrate {
         let damage_fires: Vec<u64> = self.module_rows.damage_fires.ids().collect();
         let tubes: Vec<u64> = self.module_rows.low_bridge_tube.ids().collect();
         let rockings: Vec<u64> = self.module_rows.rocking.ids().collect();
+        let invulnerabilities: Vec<u64> = self.module_rows.invulnerability.ids().collect();
         for id in behind_anims {
             self.note_behind_anim_row(id, true);
         }
@@ -432,6 +517,9 @@ impl ObjectSubstrate {
         }
         for id in rockings {
             self.note_rocking_row(id, true);
+        }
+        for id in invulnerabilities {
+            self.note_invulnerability_row(id, true);
         }
     }
 }
@@ -653,6 +741,36 @@ pub(crate) fn hash_rocking(state: Option<RockingState>, hasher: &mut impl std::h
         Some(state) => {
             1u8.hash(hasher);
             state.native_bits().hash(hasher);
+        }
+        None => 0u8.hash(hasher),
+    }
+}
+
+/// The one place a curtain row and its bit are installed together for an
+/// entity still under construction: `world_spawn` transfers a carried curtain
+/// before the entity enters the store, so the row lands beside the bit the
+/// constructor's stamp would otherwise miss.
+pub(crate) fn install_invulnerability_row(
+    rows: &mut ModuleRows,
+    entity: &mut crate::sim::game_entity::GameEntity,
+    state: InvulnerabilityState,
+) {
+    entity.note_module(BuiltinModule::Invulnerability, true);
+    rows.invulnerability.insert(entity.stable_id(), state);
+}
+
+/// Hash the curtain row exactly where the entity's `Option` field was hashed
+/// (a presence tag, then `InvulnerabilityState::hash_state`'s timer, kind,
+/// stage and tint-timer order), so moving the row keeps the state digest byte
+/// for byte.
+pub(crate) fn hash_invulnerability(
+    state: Option<InvulnerabilityState>,
+    hasher: &mut impl std::hash::Hasher,
+) {
+    match state {
+        Some(state) => {
+            1u8.hash(hasher);
+            state.hash_state(hasher);
         }
         None => 0u8.hash(hasher),
     }

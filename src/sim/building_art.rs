@@ -258,8 +258,13 @@ impl crate::sim::world::ObjectSubstrate {
     /// (`0x0043FE56`) steps either tint stage or the flash.
     pub(crate) fn relight_building_anims(&mut self, id: u64, frame: u32) {
         let airstrike_active = self.airstrike_tint_active(id);
-        self.entities
-            .capture_building_tint_sample(id, frame, airstrike_active);
+        let invulnerability = self.invulnerability(id).copied();
+        self.entities.capture_building_tint_sample(
+            id,
+            frame,
+            airstrike_active,
+            invulnerability.as_ref(),
+        );
     }
 
     /// Building vt+0x148 `Flash` (`0x00456E00`): the Techno body

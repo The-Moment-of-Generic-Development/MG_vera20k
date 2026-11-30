@@ -270,7 +270,7 @@ impl Simulation {
         }
         // IsIronCurtained (vt+0x160).
         if crate::sim::superweapon::invulnerability::is_invulnerable(
-            victim.invulnerability.as_ref(),
+            self.substrate.invulnerability(target),
             self.session.binary_frame(),
         ) {
             return false;

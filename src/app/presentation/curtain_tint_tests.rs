@@ -34,8 +34,8 @@ fn timer(value: &Value) -> CdTimer {
     CdTimer::from_raw(int(&value[0]), int(&value[1]))
 }
 
-/// A Techno of the row's class under the row's curtain, at its tint stage.
-fn curtained(row: &Value) -> GameEntity {
+/// A Techno of the row's class at its tint stage, with the row's curtain.
+fn curtained(row: &Value) -> (GameEntity, InvulnerabilityState) {
     let category = match row["kind"].as_str() {
         Some("unit") => EntityCategory::Unit,
         Some("aircraft") => EntityCategory::Aircraft,
@@ -44,23 +44,23 @@ fn curtained(row: &Value) -> GameEntity {
     let mut entity =
         GameEntity::test_default_of_category(1, "GAPOWR", "Americans", 10, 10, category);
     entity.flashing.start(int(&row["flash"]));
-    entity.invulnerability = Some(InvulnerabilityState::with_tint(
+    let curtain = InvulnerabilityState::with_tint(
         timer(&row["curtain"]),
         InvulnKind::ForceShield,
         u8::try_from(int(&row["stage"])).unwrap(),
         timer(&row["tint"]),
-    ));
+    );
     if !row["airstrike"].is_null() {
         entity.seldom.airstrike.set_test_link(Some(99));
     }
-    entity
+    (entity, curtain)
 }
 
 /// A building under the row's curtain: a Force Shield when IronCurtain wrote
 /// its byte 1, else an Iron Curtain (`+0x1C4` holds 0 or 1; a 2 reads as not
 /// shielded, as the Iron Curtain's 0 does).
 #[cfg(not(feature = "phobos"))]
-fn shielded(row: &Value) -> GameEntity {
+fn shielded(row: &Value) -> (GameEntity, InvulnerabilityState) {
     let mut entity = GameEntity::test_default_of_category(
         1,
         "GAPOWR",
@@ -74,11 +74,11 @@ fn shielded(row: &Value) -> GameEntity {
     } else {
         InvulnKind::IronCurtain
     };
-    entity.invulnerability = Some(InvulnerabilityState::new(timer(&row["curtain"]), kind));
+    let curtain = InvulnerabilityState::new(timer(&row["curtain"]), kind);
     if !row["airstrike"].is_null() {
         entity.seldom.airstrike.set_test_link(Some(99));
     }
-    entity
+    (entity, curtain)
 }
 
 #[cfg(not(feature = "phobos"))]
@@ -126,7 +126,8 @@ fn building_voxel_shield_intensity_precedes_the_curtain_without_changing_shp() {
     let original = row(1000);
     let with_custom = row(1500);
     let custom = int(&with_custom["intensity"]) - int(&original["intensity"]);
-    let building = ObjectRecord::of_test(&curtained(original));
+    let (entity, curtain) = curtained(original);
+    let building = ObjectRecord::of_test_with_invulnerability(&entity, curtain);
     let draw = |kind| {
         techno_effect_light_at(
             &building,
@@ -158,8 +159,9 @@ fn assert_curtain_arm_matches(section: &str) {
         let intensity = int(&row["intensity"]);
         sim.session_mut_for_test()
             .set_binary_frame_for_test(int(&row["frame"]) as u32);
+        let (entity, curtain) = curtained(row);
         let (tint, light) = techno_effect_light_at(
-            &ObjectRecord::of_test(&curtained(row)),
+            &ObjectRecord::of_test_with_invulnerability(&entity, curtain),
             TINT,
             PaletteLight::color_scheme([1000; 3], intensity),
             sim.session().binary_frame(),
@@ -202,16 +204,16 @@ fn the_building_anim_light_matches_native() {
         assert_eq!(int(&row["anim_light"][1]), -12345, "{row}");
         sim.session_mut_for_test()
             .set_binary_frame_for_test(int(&row["frame"]) as u32 + 1);
-        let mut building = curtained(row);
+        let (mut building, curtain) = curtained(row);
         building.building_art.capture_tint_sample(
             int(&row["frame"]) as u32,
             building.flashing.flashed(),
-            building.invulnerability.as_ref(),
+            Some(&curtain),
             &building.airstrike_tint,
             row["airstrike"] == "self",
         );
         let (_, light) = building_anim_light(
-            &ObjectRecord::of_test(&building),
+            &ObjectRecord::of_test_with_invulnerability(&building, curtain),
             TINT,
             PaletteLight::color_scheme([1000; 3], int(&row["intensity"])),
             &sim,
@@ -245,8 +247,9 @@ fn the_building_colour_word_matches_native() {
         }
         sim.session_mut_for_test()
             .set_binary_frame_for_test(int(&row["frame"]) as u32);
+        let (entity, curtain) = shielded(row);
         let word = shp_colour_word(
-            &ObjectRecord::of_test(&shielded(row)),
+            &ObjectRecord::of_test_with_invulnerability(&entity, curtain),
             &sim,
             &rules(int(&row["force_color"])),
             || row["shrouded"].as_bool().unwrap(),
@@ -480,8 +483,9 @@ fn the_anim_colour_word_matches_native() {
         } else {
             sim.session_mut_for_test()
                 .set_binary_frame_for_test(int(&row["frame"]) as u32);
+            let (entity, curtain) = shielded(row);
             let word = shp_colour_word(
-                &ObjectRecord::of_test(&shielded(row)),
+                &ObjectRecord::of_test_with_invulnerability(&entity, curtain),
                 &sim,
                 &rules(int(&row["force_color"])),
                 || row["shrouded"].as_bool().unwrap(),

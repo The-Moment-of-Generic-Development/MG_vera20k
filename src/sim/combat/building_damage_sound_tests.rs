@@ -278,7 +278,7 @@ fn replay_building_history(corpus: &Value, rules: &RuleSet, history: &Value, typ
         );
         let resolved = resolve_receive_damage(
             &event,
-            &world.substrate.entities,
+            &world.substrate,
             rules,
             &world.interner,
             &world.houses,

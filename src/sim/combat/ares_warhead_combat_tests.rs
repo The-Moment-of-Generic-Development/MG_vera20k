@@ -65,7 +65,7 @@ fn resolved_delta(rules: &RuleSet, health: i32, damage: i32) -> i32 {
     let event = hit(&mut sim, target, attacker, damage);
     resolve_receive_damage(
         &event,
-        sim.entities(),
+        &sim.substrate,
         rules,
         &sim.interner,
         &sim.houses,

@@ -925,7 +925,7 @@ impl Simulation {
         // `CreateAndAttach` gating reads the live target; snapshot the pair
         // before the attach list mutably borrows the entity.
         let target_category = target.category();
-        let target_invulnerability = target.invulnerability;
+        let target_invulnerability = self.substrate.invulnerability(target_id).copied();
         let target_type_ref = target.type_ref();
         let Some(target_type) = self.interner.object_type(target_type_ref, rules) else {
             return;

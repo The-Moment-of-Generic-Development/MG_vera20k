@@ -339,7 +339,7 @@ impl Simulation {
         };
         let refused = target.mission.effective().known() == Some(MissionType::Selling)
             || crate::sim::superweapon::invulnerability::is_invulnerable(
-                target.invulnerability.as_ref(),
+                self.substrate.invulnerability(building),
                 frame,
             );
         if !refused {
@@ -414,7 +414,7 @@ impl Simulation {
             return false;
         };
         let refused = crate::sim::superweapon::invulnerability::is_invulnerable(
-            target.invulnerability.as_ref(),
+            self.substrate.invulnerability(building),
             frame,
         ) || target.is_warped_out()
             || target.mission.effective().known() == Some(MissionType::Selling);

@@ -347,3 +347,49 @@ fn a_rocking_row_carries_its_bit_and_leaves_with_its_entity() {
     sim.substrate.forget_module_rows(12);
     assert!(sim.substrate.rocking(12).is_none());
 }
+/// §2.5.5 + E37: the curtain installer names the `Invulnerability` bit with the
+/// row it inserts, so the gate accepts the pair; the row leaves with its entity.
+#[test]
+fn a_curtain_row_carries_its_bit_and_leaves_with_its_entity() {
+    let mut sim = crate::sim::world::Simulation::new();
+    sim.substrate
+        .entities
+        .insert(GameEntity::test_default(13, "MTNK", "Americans", 20, 10));
+    let index = BuiltinModule::Invulnerability.index();
+    // A tank the superweapons never touched carries neither row nor bit.
+    assert!(sim.substrate.invulnerability(13).is_none());
+    assert!(
+        !sim.substrate
+            .entities
+            .get(13)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    sim.substrate.install_invulnerability(
+        13,
+        crate::sim::superweapon::invulnerability::InvulnerabilityState::new(
+            crate::sim::timer::CdTimer::started(0, 100),
+            crate::sim::superweapon::invulnerability::InvulnKind::IronCurtain,
+        ),
+    );
+    assert!(sim.substrate.invulnerability(13).is_some());
+    assert!(
+        sim.substrate
+            .entities
+            .get(13)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    crate::sim::external_modules::debug_check_module_rows(
+        &sim.substrate.entities,
+        &crate::sim::miner::MinerStore::default(),
+        &sim.substrate.module_rows,
+        crate::sim::external_modules::table(),
+    );
+    // A row cannot outlive its entity.
+    sim.substrate.entities.remove(13);
+    sim.substrate.forget_module_rows(13);
+    assert!(sim.substrate.invulnerability(13).is_none());
+}

@@ -228,7 +228,7 @@ fn waypoint_curtain_calls_existing_infantry_and_organic_receivers_with_null_hous
         assert_eq!(event.receiver_flags.ignore_defenses, ignore_defenses);
         let entity = sim.entities().get(id).unwrap();
         assert_eq!(entity.health.current(), 0);
-        assert!(entity.invulnerability.is_none());
+        assert!(sim.substrate.invulnerability(id).is_none());
     }
     // The infantryman is a corpse that keeps IsAlive; the dolphin's VERA-only
     // SHP death carries the dying mark.
@@ -283,17 +283,13 @@ fn observed_launch(
 
 /// The curtain's (start, duration, kind) on `id`.
 fn curtain(sim: &Simulation, id: u64) -> Option<(i32, i32, InvulnKind)> {
-    sim.substrate
-        .entities
-        .get(id)
-        .and_then(|entity| entity.invulnerability.as_ref())
-        .map(|state| {
-            (
-                state.timer().start_frame(),
-                state.timer().duration(),
-                state.kind(),
-            )
-        })
+    sim.substrate.invulnerability(id).map(|state| {
+        (
+            state.timer().start_frame(),
+            state.timer().duration(),
+            state.kind(),
+        )
+    })
 }
 
 /// The paralysis timer's (start, duration) on `id`.
@@ -791,7 +787,7 @@ fn curtained_infantry_die_and_announce_each_loss() {
     for id in [first, second] {
         let infantry = sim.substrate.entities.get(id).unwrap();
         assert!(infantry.lifecycle.object_alive() && infantry.health.current() == 0);
-        assert!(infantry.invulnerability.is_none());
+        assert!(sim.substrate.invulnerability(id).is_none());
     }
     assert!(!sim.substrate.entities.get(tank).unwrap().death.is_dying());
     assert!(curtain(&sim, tank).is_some());

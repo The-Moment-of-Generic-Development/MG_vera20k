@@ -308,7 +308,8 @@ fn gsi_04_07_damage_postmortem_stock_barrel_delay_and_nested_order() {
 
     // IC/FS uses the Building wrapper and cancels the shared timer outright.
     crate::sim::superweapon::invulnerability::apply_invulnerability(
-        sim.substrate.entities.get_mut(middle).unwrap(),
+        &mut sim.substrate,
+        middle,
         0,
         30,
         crate::sim::superweapon::invulnerability::InvulnKind::IronCurtain,

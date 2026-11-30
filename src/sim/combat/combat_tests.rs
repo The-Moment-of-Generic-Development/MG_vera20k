@@ -388,6 +388,7 @@ fn commit_hits(
         current_tick,
         &mut hooks,
         &mut None,
+        &[],
     );
 }
 

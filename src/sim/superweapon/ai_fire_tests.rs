@@ -1263,7 +1263,8 @@ fn the_psychic_dominator_target_matches_native() {
             if fact("curtain") {
                 let frame = sim.session.binary_frame();
                 apply_invulnerability(
-                    sim.substrate.entities.get_mut(id).unwrap(),
+                    &mut sim.substrate,
+                    id,
                     frame,
                     10_000,
                     InvulnKind::IronCurtain,

@@ -699,12 +699,12 @@ mod receiver {
             let Some(settings) = origin.settings(rules, &self.interner) else {
                 return false;
             };
-            let Some(victim) = self.substrate.entities.get(target) else {
+            if self.substrate.entities.get(target).is_none() {
                 return false;
-            };
+            }
             if !settings.penetrates_iron_curtain()
                 && crate::sim::superweapon::invulnerability::is_invulnerable(
-                    victim.invulnerability.as_ref(),
+                    self.substrate.invulnerability(target),
                     self.session.binary_frame(),
                 )
             {

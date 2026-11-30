@@ -347,16 +347,19 @@ fn retail_bridge_repair_hut_area_hit_returns_before_the_techno_receiver() {
     assert!(rules.warhead("AP").is_some());
     let event = EntityDamageEvent::area(hut, 100, 0, source, Some(source_owner), warhead);
     for iron_curtain in [false, true] {
-        sim.substrate.entities.get_mut(hut).unwrap().invulnerability = iron_curtain.then(|| {
-            InvulnerabilityState::new(
-                crate::sim::timer::CdTimer::started(0, 100),
-                InvulnKind::IronCurtain,
-            )
-        });
+        sim.substrate.install_invulnerability_for_test(
+            hut,
+            iron_curtain.then(|| {
+                InvulnerabilityState::new(
+                    crate::sim::timer::CdTimer::started(0, 100),
+                    InvulnKind::IronCurtain,
+                )
+            }),
+        );
         let resolve = |sim: &crate::sim::world::Simulation| {
             resolve_receive_damage(
                 &event,
-                &sim.substrate.entities,
+                &sim.substrate,
                 &rules,
                 &sim.interner,
                 &sim.houses,
@@ -645,6 +648,7 @@ fn sourceless_infantry_hit_takes_the_refused_scatter_arm_and_the_fear_ladder() {
             40,
             &mut None,
             &mut None,
+            &[],
         );
 
         let victim = entities.get(2).unwrap();
@@ -1421,6 +1425,7 @@ fn gsi_04_07_damage_hostile_building_hit_latches_was_attacked_for_ai_repair() {
         0,
         &mut fatal_lifecycle,
         &mut sound_sink,
+        &[],
     );
     assert!(
         sim.substrate

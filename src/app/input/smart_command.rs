@@ -421,7 +421,7 @@ fn plan_mode(sim: &Simulation, rules: &RuleSet, actors: &[Actor], mode: SmartMod
                     && !object.invisible_in_game
                     && !object.is_1x1_with_undeploy()
                     && !is_invulnerable(
-                        entity.invulnerability.as_ref(),
+                        sim.substrate().invulnerability(entity.stable_id()),
                         sim.session().binary_frame(),
                     )
             });

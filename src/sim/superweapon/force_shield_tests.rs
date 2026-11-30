@@ -271,9 +271,7 @@ fn retail_force_shield_shields_allied_buildings_and_fades() {
 
         let shield = |sim: &Simulation, id: u64| {
             sim.substrate
-                .entities
-                .get(id)
-                .and_then(|entity| entity.invulnerability.as_ref())
+                .invulnerability(id)
                 .map(|state| (state.kind(), state.timer().duration()))
         };
         let shielded = Some((InvulnKind::ForceShield, 500));
@@ -344,9 +342,7 @@ fn a_bridge_cell_walks_from_the_ground_centre() {
 
     assert_eq!(
         sim.substrate
-            .entities
-            .get(plant)
-            .and_then(|entity| entity.invulnerability.as_ref())
+            .invulnerability(plant)
             .map(|state| state.kind()),
         Some(InvulnKind::ForceShield)
     );
@@ -512,14 +508,7 @@ mod sound_reference_history {
             (3, [2688, 2688, 0])
         );
         assert_eq!(
-            sim.substrate
-                .entities
-                .get(provider)
-                .unwrap()
-                .invulnerability
-                .as_ref()
-                .unwrap()
-                .kind(),
+            sim.substrate.invulnerability(provider).unwrap().kind(),
             crate::sim::superweapon::invulnerability::InvulnKind::ForceShield
         );
         let mut fade_visits = Vec::new();

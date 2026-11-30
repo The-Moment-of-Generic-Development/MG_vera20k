@@ -694,7 +694,13 @@ fn iron_curtain_command_forces_authored_strength_and_attributes_retained_deaths(
     {
         let object = sim.substrate.entities.get_mut(wounded).unwrap();
         object.health.set_for_test(40);
-        apply_invulnerability(object, frame, 100, InvulnKind::IronCurtain);
+        apply_invulnerability(
+            &mut sim.substrate,
+            wounded,
+            frame,
+            100,
+            InvulnKind::IronCurtain,
+        );
     }
     launch_command(&mut sim, &rules, "IC", 5, 5);
     assert_eq!(
@@ -726,14 +732,7 @@ fn iron_curtain_command_forces_authored_strength_and_attributes_retained_deaths(
     sim.uninit_with_rules(wounded, &rules);
     assert_eq!(sim.houses[&owner].stats().units_killed(), 1);
     assert_eq!(sim.houses[&enemy].stats().units_lost(), 1);
-    assert!(
-        sim.substrate
-            .entities
-            .get(tank)
-            .unwrap()
-            .invulnerability
-            .is_some()
-    );
+    assert!(sim.substrate.invulnerability(tank).is_some());
 }
 
 #[test]
@@ -819,23 +818,13 @@ fn iron_curtain_command_selects_deck_members_and_overlapping_foundation() {
     launch_command(&mut sim, &rules, "IC", 5, 5);
     for id in [deck, big] {
         assert!(
-            sim.substrate
-                .entities
-                .get(id)
-                .unwrap()
-                .invulnerability
-                .is_some(),
+            sim.substrate.invulnerability(id).is_some(),
             "selected member {id}"
         );
     }
     for id in [ground, outside, twin] {
         assert!(
-            sim.substrate
-                .entities
-                .get(id)
-                .unwrap()
-                .invulnerability
-                .is_none(),
+            sim.substrate.invulnerability(id).is_none(),
             "excluded member {id}"
         );
     }
@@ -859,7 +848,7 @@ fn iron_curtain_command_runs_nested_death_before_the_next_native_cell() {
             survives,
             "center/east receiver ordering"
         );
-        assert_eq!(object.invulnerability.is_some(), survives);
+        assert_eq!(sim.substrate.invulnerability(tank).is_some(), survives);
     }
 }
 
@@ -875,9 +864,8 @@ fn command_uses_packed_aliases_and_stamps_missing_cells(name: &str, object_type:
             .spawn_object_at_height(object_type, "Americans", 0, 2, 0, 0, &rules)
             .unwrap();
         launch_command(&mut sim, &rules, name, x, y);
-        let object = sim.substrate.entities.get(victim).unwrap();
         assert!(
-            object.invulnerability.is_some(),
+            sim.substrate.invulnerability(victim).is_some(),
             "fixed-stride alias / independent word wrap reaches actual cell (0,2)"
         );
     }
@@ -901,7 +889,7 @@ fn command_uses_packed_aliases_and_stamps_missing_cells(name: &str, object_type:
         launch_command(&mut sim, &rules, name, 5, 5);
         let object = sim.substrate.entities.get(victim).unwrap();
         assert_eq!(object.health.current(), original_hp);
-        assert!(!object.death.is_dying() && object.invulnerability.is_none());
+        assert!(!object.death.is_dying() && sim.substrate.invulnerability(victim).is_none());
         assert_eq!(
             sim.effective_shared_cell_dummy().snapshot().coord,
             if mapless { (6, 6) } else { (5, 5) },
@@ -1049,7 +1037,7 @@ fn iron_curtain_command_observes_native_deck_order_after_nested_bridge_drop_in()
     let recipient = sim.substrate.entities.get(tank).unwrap();
     assert!(!recipient.on_bridge() && recipient.health.current() > 0);
     assert!(
-        recipient.invulnerability.is_none(),
+        sim.substrate.invulnerability(tank).is_none(),
         "native deck traversal prepends tank after boomer; current boomer then has no successor"
     );
     let ground = sim

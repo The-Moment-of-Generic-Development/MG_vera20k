@@ -267,7 +267,7 @@ impl Simulation {
             && (kind.airport_bound || !kind.dock.is_empty())
             || actor.is_warped_out()
             || crate::sim::superweapon::invulnerability::is_invulnerable(
-                actor.invulnerability.as_ref(),
+                self.substrate.invulnerability(id),
                 self.session.binary_frame(),
             )
         {

@@ -650,7 +650,8 @@ fn can_capture_gates() {
     assert!(sim.can_capture(yuri, tank, &rules), "an allied tank");
 
     crate::sim::superweapon::invulnerability::apply_invulnerability(
-        sim.substrate.entities.get_mut(tank).unwrap(),
+        &mut sim.substrate,
+        tank,
         sim.session.binary_frame(),
         100,
         crate::sim::superweapon::invulnerability::InvulnKind::IronCurtain,
@@ -2290,7 +2291,8 @@ fn an_iron_curtained_target_refuses_the_capture_at_fire_time() {
     let yuri = spawn(&mut sim, &rules, "YURI", "YuriCountry", 10, 10);
     let gi = spawn(&mut sim, &rules, "E1", "Americans", 12, 10);
     crate::sim::superweapon::invulnerability::apply_invulnerability(
-        sim.substrate.entities.get_mut(gi).unwrap(),
+        &mut sim.substrate,
+        gi,
         sim.session.binary_frame(),
         1000,
         crate::sim::superweapon::invulnerability::InvulnKind::IronCurtain,

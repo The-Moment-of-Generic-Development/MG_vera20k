@@ -72,6 +72,7 @@ impl Simulation {
                         self.substrate.voxel_recoil_moves(id),
                         self.substrate.active_tube(id).is_some(),
                         self.substrate.rocking(id),
+                        self.substrate.invulnerability(id),
                     )
                 })
         });
@@ -114,6 +115,7 @@ impl Simulation {
                 self.substrate.voxel_recoil_moves(id),
                 self.substrate.active_tube(id).is_some(),
                 self.substrate.rocking(id),
+                self.substrate.invulnerability(id),
             ),
             "quiet unit {id} ({}) no longer rests on frame {frame}",
             self.interner.resolve(entity.type_ref())
@@ -139,6 +141,7 @@ pub(crate) fn rests(
     recoil_moves: bool,
     in_tube: bool,
     rocking: Option<&crate::sim::rocking::RockingState>,
+    curtain: Option<&crate::sim::superweapon::invulnerability::InvulnerabilityState>,
 ) -> bool {
     entity.category() == EntityCategory::Unit
         // The fire visit (`UnitClass::AI @ 0x007365E1`, `0x007365E8`): no
@@ -172,10 +175,7 @@ pub(crate) fn rests(
         // Both drain steps.
         && entity.drain.is_idle()
         // The tint step: no curtain, or a spent one at stage 0.
-        && entity
-            .invulnerability
-            .as_ref()
-            .is_none_or(|curtain| !curtain.updates(frame as i32))
+        && curtain.is_none_or(|curtain| !curtain.updates(frame as i32))
         // The promotion sample, rocking, recoil and the door clock.
         && !entity.veterancy.rank_changed()
         && !crate::sim::rocking::updates(entity, rocking)

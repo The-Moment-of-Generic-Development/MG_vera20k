@@ -476,11 +476,15 @@ impl BlockerFacts {
     /// classify_foot_entry (Infantry `0x0051BF90` / Unit `0x0073F0A0`); the
     /// entity records are the source of truth, rebuilt every batch. An ask
     /// outside a batch reads it fresh.
-    pub(super) fn of(b: &GameEntity, frame: u32) -> Self {
+    pub(super) fn of(
+        b: &GameEntity,
+        frame: u32,
+        curtain: Option<&crate::sim::superweapon::invulnerability::InvulnerabilityState>,
+    ) -> Self {
         Self {
             owner: b.owner(),
             type_ref: b.type_ref(),
-            crush: CrushTarget::from_entity(b, frame),
+            crush: CrushTarget::from_entity(b, frame, curtain),
             position: crate::sim::movement::ground_pose::position_world_coord(&b.position),
             rx: b.position.rx(),
             facing: b.body_facing_current(frame),
@@ -559,7 +563,11 @@ mod tests {
     }
 
     fn blocker(id: u64, rx: u16) -> BlockerFacts {
-        BlockerFacts::of(&GameEntity::test_default(id, "MTNK", "Americans", rx, 0), 0)
+        BlockerFacts::of(
+            &GameEntity::test_default(id, "MTNK", "Americans", rx, 0),
+            0,
+            None,
+        )
     }
 
     /// A code-2 chain walk every search may share.

@@ -104,12 +104,16 @@ impl Simulation {
                 duration
             };
             let frame = self.session.binary_frame();
-            let old = ares_curtain_time_left(victim, frame);
+            let old = ares_curtain_time_left(self.substrate.invulnerability(target), frame);
             let new = crate::sim::timer::ares_capped_duration(old, duration, cap);
             if old > 0 {
-                if let Some(victim) = self.substrate.entities.get_mut(target) {
-                    ares_write_curtain_timer(victim, frame, (new > 0).then_some(new), new > 0);
-                }
+                ares_write_curtain_timer(
+                    &mut self.substrate,
+                    target,
+                    frame,
+                    (new > 0).then_some(new),
+                    new > 0,
+                );
                 continue;
             }
             if new <= 0 {
@@ -162,9 +166,13 @@ impl Simulation {
                 new,
                 run.effects(),
             );
-            if let Some(victim) = self.substrate.entities.get_mut(target) {
-                ares_write_curtain_timer(victim, self.session.binary_frame(), Some(new), false);
-            }
+            ares_write_curtain_timer(
+                &mut self.substrate,
+                target,
+                self.session.binary_frame(),
+                Some(new),
+                false,
+            );
         }
     }
 

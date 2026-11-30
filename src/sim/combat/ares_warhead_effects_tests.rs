@@ -71,11 +71,8 @@ fn health(sim: &Simulation, id: u64) -> i32 {
 
 fn curtain_left(sim: &Simulation, id: u64) -> i32 {
     let frame = sim.session.binary_frame() as i32;
-    sim.entities()
-        .get(id)
-        .unwrap()
-        .invulnerability
-        .as_ref()
+    sim.substrate
+        .invulnerability(id)
         .map_or(0, |state| state.timer().remaining(frame))
 }
 

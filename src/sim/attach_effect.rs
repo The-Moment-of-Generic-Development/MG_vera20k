@@ -750,7 +750,11 @@ fn on_construct(ctx: &mut crate::sim::world::InstallCtx<'_>) {
     {
         if let Some(obj) = ctx.obj {
             let category = ctx.ge.category();
-            let invulnerability = ctx.ge.invulnerability.clone();
+            let invulnerability = ctx
+                .module_rows
+                .invulnerability
+                .get(ctx.ge.stable_id())
+                .copied();
             attach_initial_effects(
                 ctx.ge.phobos_attach_effects_mut(),
                 category.into(),

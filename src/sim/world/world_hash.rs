@@ -1271,6 +1271,13 @@ impl Simulation {
             .iter()
             .map(|&(entity, _)| self.substrate.rocking(entity.stable_id()).copied())
             .collect();
+        // The curtain rows (Techno Iron Curtain / Force Shield).
+        let invulnerabilities: Vec<
+            Option<crate::sim::superweapon::invulnerability::InvulnerabilityState>,
+        > = entities
+            .iter()
+            .map(|&(entity, _)| self.substrate.invulnerability(entity.stable_id()).copied())
+            .collect();
         let rows: Vec<(
             &GameEntity,
             u32,
@@ -1280,6 +1287,7 @@ impl Simulation {
             Option<crate::sim::anim_class::DamageFires>,
             Option<crate::sim::movement::tube_movement::LowBridgeTubeMovementState>,
             Option<crate::sim::rocking::RockingState>,
+            Option<crate::sim::superweapon::invulnerability::InvulnerabilityState>,
         )> = entities
             .into_iter()
             .zip(miner_rows)
@@ -1288,10 +1296,17 @@ impl Simulation {
             .zip(damage_fires)
             .zip(tubes)
             .zip(rockings)
+            .zip(invulnerabilities)
             .map(
                 |(
-                    ((((((entity, owed), miner), behind_anim), ares_super), damage_fires), tube),
-                    rocking,
+                    (
+                        (
+                            (((((entity, owed), miner), behind_anim), ares_super), damage_fires),
+                            tube,
+                        ),
+                        rocking,
+                    ),
+                    invulnerability,
                 )| {
                     (
                         entity,
@@ -1302,6 +1317,7 @@ impl Simulation {
                         damage_fires,
                         tube,
                         rocking,
+                        invulnerability,
                     )
                 },
             )
@@ -1309,7 +1325,17 @@ impl Simulation {
         digests(
             &rows,
             rows.len() >= 4096,
-            |&(entity, owed, miner_row, behind_anim, ares_super, damage_fires, tube, rocking),
+            |&(
+                entity,
+                owed,
+                miner_row,
+                behind_anim,
+                ares_super,
+                damage_fires,
+                tube,
+                rocking,
+                invulnerability,
+            ),
              hasher| {
                 hash_entity_owed(
                     entity,
@@ -1321,6 +1347,7 @@ impl Simulation {
                     damage_fires,
                     tube,
                     rocking,
+                    invulnerability,
                     hasher,
                 );
                 if network {

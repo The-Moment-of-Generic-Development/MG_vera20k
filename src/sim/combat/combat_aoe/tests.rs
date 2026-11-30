@@ -221,6 +221,10 @@ struct ReceiverCommit {
     scenario_rng: SimRng,
     handled_deaths: Vec<u64>,
     sounds: Option<Vec<crate::sim::world::SimSoundEvent>>,
+    curtains: Vec<(
+        u64,
+        crate::sim::superweapon::invulnerability::InvulnerabilityState,
+    )>,
 }
 
 impl ReceiverCommit {
@@ -232,6 +236,7 @@ impl ReceiverCommit {
             scenario_rng: SimRng::new(2),
             handled_deaths: Vec::new(),
             sounds: None,
+            curtains: Vec::new(),
         }
     }
 
@@ -264,6 +269,7 @@ impl ReceiverCommit {
             0,
             &mut None,
             &mut self.sounds.as_mut(),
+            &self.curtains,
         )
     }
 }
@@ -1109,10 +1115,6 @@ fn gsi_04_07_damage_near_center_iron_curtain_isolates_non_invulnerable_records()
         protected.position.set_sub_y_for_test(CELL_CENTER_LEPTON);
         protected.lifecycle.set_in_limbo_for_test(false);
         protected.lifecycle.set_cell_marked_for_test(true);
-        protected.invulnerability = Some(InvulnerabilityState::new(
-            crate::sim::timer::CdTimer::started(0, 100),
-            kind,
-        ));
         entities.insert(protected);
 
         let mut occupancy = OccupancyGrid::new();
@@ -1146,7 +1148,14 @@ fn gsi_04_07_damage_near_center_iron_curtain_isolates_non_invulnerable_records()
             })
             .collect::<Vec<_>>();
 
-        let (effects, pings) = ReceiverCommit::new().run(
+        let (effects, pings) = ReceiverCommit {
+            curtains: vec![(
+                2,
+                InvulnerabilityState::new(crate::sim::timer::CdTimer::started(0, 100), kind),
+            )],
+            ..ReceiverCommit::new()
+        }
+        .run(
             &aoe.hits,
             &mut entities,
             &mut occupancy,

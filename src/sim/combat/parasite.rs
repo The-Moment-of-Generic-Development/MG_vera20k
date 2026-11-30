@@ -812,11 +812,8 @@ impl Simulation {
         let victim = expired;
         let suppressed = state.suppression.remaining(frame as i32) != 0;
         // Owner vtable +0x160 (0x0041BF40): Iron Curtain protects it here.
-        let owner_protected = self.substrate.entities.get(owner).is_some_and(|o| {
-            crate::sim::superweapon::invulnerability::is_invulnerable(
-                o.invulnerability.as_ref(),
-                frame,
-            )
+        let owner_protected = self.substrate.invulnerability(owner).is_some_and(|state| {
+            crate::sim::superweapon::invulnerability::is_invulnerable(Some(state), frame)
         });
         if suppressed && !owner_protected {
             if let Some(entity) = self.substrate.entities.get_mut(victim) {

@@ -968,6 +968,7 @@ impl EntityStore {
         stable_id: u64,
         frame: u32,
         airstrike_active: bool,
+        invulnerability: Option<&crate::sim::superweapon::invulnerability::InvulnerabilityState>,
     ) {
         // Read first: a building whose sample already says what the draw
         // would read is not handed out.
@@ -975,7 +976,7 @@ impl EntityStore {
             entity.category() != EntityCategory::Structure
                 || entity.building_art.tint_sample_is_current(
                     entity.flashing.flashed(),
-                    entity.invulnerability.as_ref(),
+                    invulnerability,
                     &entity.airstrike_tint,
                     airstrike_active,
                 )
@@ -986,7 +987,7 @@ impl EntityStore {
             entity.building_art.capture_tint_sample(
                 frame,
                 entity.flashing.flashed(),
-                entity.invulnerability.as_ref(),
+                invulnerability,
                 &entity.airstrike_tint,
                 airstrike_active,
             );

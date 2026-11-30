@@ -743,27 +743,11 @@ fn iron_curtain_strips_the_drone_and_kills_an_organic_vehicle() {
     assert!(arena.gone(drone));
     assert_eq!(arena.eater_of(tank), None);
     assert!(crate::sim::superweapon::invulnerability::is_invulnerable(
-        arena
-            .sim
-            .substrate
-            .entities
-            .get(tank)
-            .unwrap()
-            .invulnerability
-            .as_ref(),
+        arena.sim.substrate.invulnerability(tank),
         frame
     ));
     assert_eq!(arena.health(dolphin), Some(0));
-    assert!(
-        arena
-            .sim
-            .substrate
-            .entities
-            .get(dolphin)
-            .unwrap()
-            .invulnerability
-            .is_none()
-    );
+    assert!(arena.sim.substrate.invulnerability(dolphin).is_none());
 }
 
 #[test]
@@ -1261,7 +1245,8 @@ fn a_parasite_order_on_an_iron_curtained_host_is_dropped() {
     let tank = arena.spawn(&rules, "MTNK", "Americans", (11, 10));
     let frame = arena.frame();
     crate::sim::superweapon::invulnerability::apply_invulnerability(
-        arena.sim.substrate.entities.get_mut(tank).unwrap(),
+        &mut arena.sim.substrate,
+        tank,
         frame,
         750,
         crate::sim::superweapon::invulnerability::InvulnKind::IronCurtain,

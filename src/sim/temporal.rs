@@ -634,7 +634,7 @@ impl Simulation {
             return false;
         }
         if crate::sim::superweapon::invulnerability::is_invulnerable(
-            entity.invulnerability.as_ref(),
+            self.substrate.invulnerability(target),
             self.session.binary_frame(),
         ) {
             return false;

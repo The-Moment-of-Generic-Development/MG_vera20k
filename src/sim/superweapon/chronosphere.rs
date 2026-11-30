@@ -341,7 +341,7 @@ fn warp_object(
         return;
     };
     if crate::sim::superweapon::invulnerability::is_invulnerable(
-        entity.invulnerability.as_ref(),
+        sim.substrate.invulnerability(id),
         frame,
     ) || entity.chrono_warp_latch()
         || entity.is_warped_out()
@@ -763,7 +763,7 @@ fn ares_chronoport(
         || entity.is_warping_in()
         || !warpable && !chrono.affect_unwarpable
         || crate::sim::superweapon::invulnerability::is_invulnerable(
-            entity.invulnerability.as_ref(),
+            sim.substrate.invulnerability(id),
             frame,
         ) && !chrono.affect_iron_curtain
     {

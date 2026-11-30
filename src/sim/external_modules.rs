@@ -627,7 +627,9 @@ fn builtin_probe(module: BuiltinModule) -> AttachedFn {
         BuiltinModule::BuildingArt => |e| e.building_art.is_stored(),
         BuiltinModule::DamageFires => |e| e.modules.contains(BuiltinModule::DamageFires.index()),
         BuiltinModule::Animation => |e| e.animation.is_some(),
-        BuiltinModule::Invulnerability => |e| e.invulnerability.is_some(),
+        BuiltinModule::Invulnerability => {
+            |e| e.modules.contains(BuiltinModule::Invulnerability.index())
+        }
         BuiltinModule::Rocking => |e| e.modules.contains(BuiltinModule::Rocking.index()),
         BuiltinModule::Locomotor => |e| e.locomotor.is_some(),
         BuiltinModule::LowBridgeTube => {
@@ -892,6 +894,18 @@ pub(crate) fn debug_check_module_rows(
         assert!(
             entity.modules.contains(recoil),
             "entity {id} carries a recoil row but no recoil module bit (§2.5.5: bit 0, row 1 is forbidden)"
+        );
+    }
+    let invulnerability = BuiltinModule::Invulnerability.index();
+    for id in module_rows.invulnerability.ids() {
+        let entity = entities.get(id).unwrap_or_else(|| {
+            panic!(
+                "curtain row for entity {id} outlives its entity (§2.5.5: a row belongs to a live entity)"
+            )
+        });
+        assert!(
+            entity.modules.contains(invulnerability),
+            "entity {id} carries a curtain row but no invulnerability module bit (§2.5.5: bit 0, row 1 is forbidden)"
         );
     }
     let rocking = BuiltinModule::Rocking.index();

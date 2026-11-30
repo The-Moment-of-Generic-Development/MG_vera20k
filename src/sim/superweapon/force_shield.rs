@@ -126,10 +126,12 @@ pub fn launch(
         .unzip();
     let shielded = walk(centre, general.force_shield_radius, &buildings);
     for &index in &shielded {
-        if let Some(building) = sim.substrate.entities.get_mut(ids[index]) {
+        let id = ids[index];
+        if let Some(building) = sim.substrate.entities.get(id) {
             let object = sim.interner.object_type(building.type_ref(), rules);
             techno_iron_curtain(
-                building,
+                &mut sim.substrate,
+                id,
                 object,
                 frame,
                 general.force_shield_duration,

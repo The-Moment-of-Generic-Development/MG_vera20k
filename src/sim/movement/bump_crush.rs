@@ -510,14 +510,18 @@ pub struct CrushTarget {
 
 impl CrushTarget {
     /// Read the crush inputs off a live entity at a known sim frame.
-    pub fn from_entity(entity: &GameEntity, current_frame: u32) -> Self {
+    pub fn from_entity(
+        entity: &GameEntity,
+        current_frame: u32,
+        curtain: Option<&crate::sim::superweapon::invulnerability::InvulnerabilityState>,
+    ) -> Self {
         Self {
             category: entity.category(),
             crushable: entity.seldom.crushable_facts.crushable(),
             deploy_crush_immune: deploy_crush_immune(entity),
             omni_crush_resistant: entity.mover_facts.omni_crush_resistant(),
             iron_curtained: crate::sim::superweapon::invulnerability::is_invulnerable(
-                entity.invulnerability.as_ref(),
+                curtain,
                 current_frame,
             ),
             owner: entity.owner(),
@@ -659,7 +663,7 @@ pub(crate) fn emit_crush_kill_sounds_at(
 /// `current_frame` feeds the Iron Curtain gate of the crush predicate.
 pub fn crushes(
     victim_id: u64,
-    entities: &EntityStore,
+    substrate: &crate::sim::world::ObjectSubstrate,
     crusher_id: u64,
     alliances: &crate::sim::house_diplomacy::HouseAlliances,
     interner: &crate::sim::intern::StringInterner,
@@ -670,11 +674,11 @@ pub fn crushes(
     if !capability.can_crush_units() || victim_id == crusher_id {
         return false;
     }
-    let Some(crusher) = entities.get(crusher_id) else {
+    let Some(crusher) = substrate.entities.get(crusher_id) else {
         return false;
     };
     let crusher_owner = crusher.owner();
-    entities.get(victim_id).is_some_and(|victim| {
+    substrate.entities.get(victim_id).is_some_and(|victim| {
         // The victim's GetCoords XY (vt+0x48, `0x007417FB`) that
         // `TechnoClass::DistanceSquaredTo` (`0x005F6560`) measures in
         // `UnitClass::Crush_Or_Prescatter_Cell` (`0x007416A0`).
@@ -682,7 +686,11 @@ pub fn crushes(
         within_crush_distance_sq(crusher_coord, (x, y))
             && can_crush(
                 capability,
-                CrushTarget::from_entity(victim, current_frame),
+                CrushTarget::from_entity(
+                    victim,
+                    current_frame,
+                    substrate.invulnerability(victim_id),
+                ),
                 |owner| {
                     crate::sim::combat::combat_weapon::is_ally_by_object(
                         Some(alliances),

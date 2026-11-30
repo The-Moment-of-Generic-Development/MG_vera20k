@@ -175,12 +175,7 @@ fn deploy_carries_the_curtain_only_when_kept_on_deploy_allows_it() {
             _ => InvulnKind::ForceShield,
         };
         let frame = sim.session.binary_frame();
-        apply_invulnerability(
-            sim.substrate.entities.get_mut(id).unwrap(),
-            frame,
-            1000,
-            kind,
-        );
+        apply_invulnerability(&mut sim.substrate, id, frame, 1000, kind);
         assert!(is_invulnerable(
             sim.substrate
                 .entities

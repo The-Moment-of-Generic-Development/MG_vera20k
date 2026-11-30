@@ -723,14 +723,10 @@ fn gsi_04_10_near_center_iron_curtain_isolates_earlier_terrain_receiver() {
         let victim_id = sim
             .spawn_object("VICTIM", "VictimHouse", 5, 5, 0, &rules)
             .expect("protected Techno spawns");
-        sim.substrate
-            .entities
-            .get_mut(victim_id)
-            .unwrap()
-            .invulnerability = Some(InvulnerabilityState::new(
-            crate::sim::timer::CdTimer::started(0, 100),
-            kind,
-        ));
+        sim.substrate.install_invulnerability(
+            victim_id,
+            InvulnerabilityState::new(crate::sim::timer::CdTimer::started(0, 100), kind),
+        );
 
         let terrain_id = 700;
         let terrain_ref = sim.interner.intern("TREE01");

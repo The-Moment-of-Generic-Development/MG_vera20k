@@ -339,12 +339,15 @@ fn shield_stage(
         // `CanAffectInvulnerable`: an active curtain the warhead cannot penetrate
         // leaves the hit untouched (the stock IC gate owns it downstream). VERA
         // has no Ares `PenetratesIronCurtain` reader, so any active curtain blocks.
-        let invulnerable = target.invulnerability.as_ref().is_some_and(|invuln| {
-            crate::sim::superweapon::invulnerability::is_invulnerable(
-                Some(invuln),
-                sim.session.binary_frame(),
-            )
-        });
+        let invulnerable = sim
+            .substrate
+            .invulnerability(event.target_id)
+            .is_some_and(|invuln| {
+                crate::sim::superweapon::invulnerability::is_invulnerable(
+                    Some(invuln),
+                    sim.session.binary_frame(),
+                )
+            });
         if invulnerable {
             return remaining;
         }

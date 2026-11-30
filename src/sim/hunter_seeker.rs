@@ -82,7 +82,7 @@ impl crate::sim::world::Simulation {
                 || !candidate.in_playfield()
                 || candidate.temporal.is_warped()
                 || crate::sim::superweapon::invulnerability::is_invulnerable(
-                    candidate.invulnerability.as_ref(),
+                    self.substrate.invulnerability(candidate.stable_id()),
                     self.session.binary_frame(),
                 )
             {
@@ -224,7 +224,7 @@ impl crate::sim::world::Simulation {
             .is_some_and(|target| {
                 !target.in_playfield()
                     || crate::sim::superweapon::invulnerability::is_invulnerable(
-                        target.invulnerability.as_ref(),
+                        self.substrate.invulnerability(target.stable_id()),
                         frame,
                     )
                     || target.is_warped_out()

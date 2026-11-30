@@ -432,7 +432,7 @@ mod receiver {
                 || (victim.bunker.link().installed_in().is_some() && !warhead.penetrates_bunker)
                 || victim.is_warped_out()
                 || crate::sim::superweapon::invulnerability::is_invulnerable(
-                    victim.invulnerability.as_ref(),
+                    self.substrate.invulnerability(victim.stable_id()),
                     self.session.binary_frame(),
                 )
                 || victim.lifecycle.in_limbo()
@@ -2889,14 +2889,15 @@ mod receiver {
                     victim
                         .veterancy
                         .set_rank_for_test((f["rank"].as_f64().unwrap_or(0.0) * 100.0) as u16);
-                    if f["iron_curtain"].as_bool().unwrap_or(false) {
-                        crate::sim::superweapon::invulnerability::apply_invulnerability(
-                            victim,
-                            0,
-                            100,
-                            crate::sim::superweapon::invulnerability::InvulnKind::IronCurtain,
-                        );
-                    }
+                }
+                if f["iron_curtain"].as_bool().unwrap_or(false) {
+                    crate::sim::superweapon::invulnerability::apply_invulnerability(
+                        &mut sim.substrate,
+                        target,
+                        0,
+                        100,
+                        crate::sim::superweapon::invulnerability::InvulnKind::IronCurtain,
+                    );
                 }
                 let source = (!f["no_firer"].as_bool().unwrap_or(false)).then_some(source);
                 for expected in row["result"].as_array().unwrap() {

@@ -2801,7 +2801,8 @@ fn native_initiate_warp_corpus() {
         if flag("iron_curtain") {
             let frame = sim.session.binary_frame();
             crate::sim::superweapon::invulnerability::apply_invulnerability(
-                sim.substrate.entities.get_mut(target).unwrap(),
+                &mut sim.substrate,
+                target,
                 frame,
                 100,
                 crate::sim::superweapon::invulnerability::InvulnKind::IronCurtain,

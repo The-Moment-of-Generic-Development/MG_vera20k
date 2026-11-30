@@ -469,7 +469,13 @@ pub(crate) struct CaptureVictimFacts {
 impl CaptureVictimFacts {
     /// `frame` evaluates gate 7 (vt+0x160, an active Iron Curtain or Force
     /// Shield). `ares` is the game's `RuleSet::ares_form`.
-    pub(crate) fn of(target: &GameEntity, target_obj: &ObjectType, frame: u32, ares: bool) -> Self {
+    pub(crate) fn of(
+        target: &GameEntity,
+        target_obj: &ObjectType,
+        frame: u32,
+        ares: bool,
+        curtain: Option<&crate::sim::superweapon::invulnerability::InvulnerabilityState>,
+    ) -> Self {
         // 3: `ImmuneToPsionics=` (`+0xD35`); 4: a Unit in a tank bunker
         // (`+0x2E4`); 5: already controlled; 6: a trigger transfer (+0x2CC,
         // 471CF0); 7: the Iron Curtain; 9: Selling or Construction.
@@ -478,10 +484,7 @@ impl CaptureVictimFacts {
                 && target.bunker.link().installed_in().is_some())
             || target.seldom.mind_control.is_mind_controlled()
             || target.seldom.mind_control.house_controller.is_some()
-            || crate::sim::superweapon::invulnerability::is_invulnerable(
-                target.invulnerability.as_ref(),
-                frame,
-            )
+            || crate::sim::superweapon::invulnerability::is_invulnerable(curtain, frame)
             // CanCapture471D1E..471D2C reads raw current +AC for every
             // Techno. A queued Construction is still capturable until it
             // commences; GetFireError repeats this gate at discharge.
@@ -774,6 +777,7 @@ impl Simulation {
                 target_obj,
                 self.session.binary_frame(),
                 rules.ares_form(),
+                self.substrate.invulnerability(target_id),
             ),
         )
     }
@@ -1000,7 +1004,7 @@ impl Simulation {
         };
         !object_type.immune_to_psionics
             && !crate::sim::superweapon::invulnerability::is_invulnerable(
-                object.invulnerability.as_ref(),
+                self.substrate.invulnerability(id),
                 self.session.binary_frame(),
             )
             && !object_type.balloon_hover

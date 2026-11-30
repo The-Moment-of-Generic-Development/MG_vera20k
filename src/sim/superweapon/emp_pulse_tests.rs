@@ -427,9 +427,8 @@ fn assert_iron_guard_protects(building: &str, upgrade: Option<&str>) {
         None,
         &mut FrameEffects::default(),
     );
-    let tank = sim.substrate.entities.get(tank).unwrap();
     assert!(crate::sim::superweapon::invulnerability::is_invulnerable(
-        tank.invulnerability.as_ref(),
+        sim.substrate.invulnerability(tank),
         sim.session.binary_frame(),
     ));
 }

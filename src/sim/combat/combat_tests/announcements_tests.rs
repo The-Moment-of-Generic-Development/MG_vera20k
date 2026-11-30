@@ -244,6 +244,7 @@ fn a_struck_building_sounds_the_global_damage_cue_only_on_a_state_crossing() {
             100,
             &mut hooks,
             &mut sound_sink,
+            &[],
         );
         let hp = entities.get(2).map_or(0, |victim| victim.health.current());
         (collected, hp)
@@ -434,6 +435,7 @@ fn a_techno_speaks_its_voice_feedback_only_on_the_half_strength_crossing() {
             100,
             &mut hooks,
             &mut sound_sink,
+            &[],
         );
         // Feedback advances the one process Main stream inside the damage
         // receiver even without an audio device; Scenario remains untouched.

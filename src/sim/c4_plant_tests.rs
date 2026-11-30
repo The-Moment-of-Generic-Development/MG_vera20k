@@ -705,7 +705,8 @@ fn a_sold_or_curtained_building_takes_no_charge() {
         let now = sim.session.binary_frame();
         if curtained {
             crate::sim::superweapon::invulnerability::apply_invulnerability(
-                sim.substrate.entities.get_mut(building).unwrap(),
+                &mut sim.substrate,
+                building,
                 now,
                 40,
                 crate::sim::superweapon::invulnerability::InvulnKind::IronCurtain,

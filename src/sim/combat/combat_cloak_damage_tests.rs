@@ -145,6 +145,7 @@ fn hit_records(
         TICK,
         &mut hooks,
         &mut sound_sink,
+        &[],
     );
 
     let victim = entities.get(2).expect("victim survives the fixture");

@@ -485,7 +485,7 @@ impl Simulation {
             );
             if !super::bump_crush::crushes(
                 victim,
-                &self.substrate.entities,
+                &self.substrate,
                 id,
                 &self.house_alliances,
                 &self.interner,

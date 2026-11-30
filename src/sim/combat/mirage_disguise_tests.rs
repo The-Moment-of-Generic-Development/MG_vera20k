@@ -224,7 +224,7 @@ fn damage_receiver_matches_original_packet_result_and_disguise_consequence() {
         world.interner = interner.clone();
         let resolved = resolve_receive_damage(
             &event,
-            &world.substrate.entities,
+            &world.substrate,
             &rules,
             &world.interner,
             &world.houses,

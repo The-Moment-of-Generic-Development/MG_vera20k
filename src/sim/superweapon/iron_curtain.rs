@@ -293,10 +293,11 @@ pub(crate) fn curtain_object(
                     (crate::rules::invulnerability_rules::IronCurtainEffect::Ignore, _) => {}
                     (crate::rules::invulnerability_rules::IronCurtainEffect::Invulnerable, _) => {
                         let frame = sim.session.binary_frame();
-                        if let Some(entity) = sim.substrate.entities.get_mut(id) {
+                        if let Some(entity) = sim.substrate.entities.get(id) {
                             let object = sim.interner.object_type(entity.type_ref(), rules);
                             techno_iron_curtain(
-                                entity,
+                                &mut sim.substrate,
+                                id,
                                 object,
                                 frame,
                                 duration,
@@ -336,10 +337,11 @@ pub(crate) fn curtain_object(
         }
         _ => {
             let frame = sim.session.binary_frame();
-            if let Some(entity) = sim.substrate.entities.get_mut(id) {
+            if let Some(entity) = sim.substrate.entities.get(id) {
                 let object = sim.interner.object_type(entity.type_ref(), rules);
                 techno_iron_curtain(
-                    entity,
+                    &mut sim.substrate,
+                    id,
                     object,
                     frame,
                     duration,
@@ -441,9 +443,16 @@ fn foot_iron_curtain(
     let frame = sim.session.binary_frame();
     if let Some(entity) = sim.substrate.entities.get_mut(id) {
         entity.parasite.end_paralysis(frame);
-        let object = sim.interner.object_type(entity.type_ref(), rules);
+    }
+    if sim.substrate.entities.get(id).is_some() {
+        let object = sim
+            .substrate
+            .entities
+            .get(id)
+            .and_then(|entity| sim.interner.object_type(entity.type_ref(), rules));
         techno_iron_curtain(
-            entity,
+            &mut sim.substrate,
+            id,
             object,
             frame,
             duration,

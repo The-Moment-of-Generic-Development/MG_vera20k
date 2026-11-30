@@ -653,7 +653,7 @@ mod tests {
             &mut crate::sim::world::FrameEffects::default(),
         );
         assert_eq!(sim.entities().get(1).unwrap().health.current(), 100);
-        assert!(sim.entities().get(1).unwrap().invulnerability.is_none());
+        assert!(sim.substrate.invulnerability(1).is_none());
         sim.commit_direct_damage_receiver(
             &rules,
             None,
@@ -661,14 +661,13 @@ mod tests {
             &mut crate::sim::world::FrameEffects::default(),
         );
         assert_eq!(sim.entities().get(2).unwrap().health.current(), 70);
-        let entity = sim.substrate.entities.get_mut(1).unwrap();
-        apply_invulnerability(entity, 0, 300, InvulnKind::IronCurtain);
-        let original = crate::util::save_codec::serialize(&entity.invulnerability).unwrap();
+        apply_invulnerability(&mut sim.substrate, 1, 0, 300, InvulnKind::IronCurtain);
+        let original =
+            crate::util::save_codec::serialize(&sim.substrate.invulnerability(1).copied()).unwrap();
         sim.apply_debug_tools(&rules);
         sim.set_cheat_flags(CheatFlags::default()).unwrap();
         assert_eq!(
-            crate::util::save_codec::serialize(&sim.entities().get(1).unwrap().invulnerability)
-                .unwrap(),
+            crate::util::save_codec::serialize(&sim.substrate.invulnerability(1).copied()).unwrap(),
             original
         );
     }

@@ -183,7 +183,7 @@ fn custom_armor_positive_receive_and_estimate_share_the_effective_record() {
     );
     let resolved = super::receiver_call::resolve_receive_damage(
         &event,
-        &sim.substrate.entities,
+        &sim.substrate,
         &rules,
         &sim.interner,
         &sim.houses,

@@ -559,7 +559,8 @@ fn central_iron_curtain_receipt_suppresses_the_area_continuation_only_when_isola
         // A retained native Techno70E2B0 timer prior; this control makes no
         // claim about the IronCurtain superweapon's area/cell producer.
         apply_invulnerability(
-            scene.sim.substrate.entities.get_mut(protected).unwrap(),
+            &mut scene.sim.substrate,
+            protected,
             scene.sim.session.binary_frame(),
             scene.rules.general.iron_curtain_duration,
             InvulnKind::IronCurtain,

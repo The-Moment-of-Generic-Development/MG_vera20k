@@ -3249,13 +3249,11 @@ mod tests {
             unit.flashing.start(int(&row["flash"]));
             unit.deactivated
                 .set_for_test(row["deactivated"].as_bool().unwrap());
-            unit.invulnerability = Some(
-                crate::sim::superweapon::invulnerability::InvulnerabilityState::with_tint(
-                    CdTimer::from_raw(int(&row["curtain"][0]), int(&row["curtain"][1])),
-                    crate::sim::superweapon::invulnerability::InvulnKind::IronCurtain,
-                    u8::try_from(int(&row["stage"])).unwrap(),
-                    CdTimer::from_raw(int(&row["tint"][0]), int(&row["tint"][1])),
-                ),
+            let curtain = crate::sim::superweapon::invulnerability::InvulnerabilityState::with_tint(
+                CdTimer::from_raw(int(&row["curtain"][0]), int(&row["curtain"][1])),
+                crate::sim::superweapon::invulnerability::InvulnKind::IronCurtain,
+                u8::try_from(int(&row["stage"])).unwrap(),
+                CdTimer::from_raw(int(&row["tint"][0]), int(&row["tint"][1])),
             );
             let intensity = int(&row["intensity"]);
             let light =
@@ -3264,7 +3262,7 @@ mod tests {
             sim.session_mut_for_test()
                 .set_binary_frame_for_test(int(&row["frame"]) as u32);
             let (lit_tint, lit) = crate::app::presentation::lighting::techno_effect_light(
-                &ObjectRecord::of_test(&unit),
+                &ObjectRecord::of_test_with_invulnerability(&unit, curtain),
                 tint,
                 light,
                 &sim,
@@ -3272,7 +3270,7 @@ mod tests {
                 crate::app::presentation::lighting::TechnoDraw::Voxel,
             );
             let (lit_tint, lit) = crate::app::presentation::lighting::unit_voxel_effect_light(
-                &ObjectRecord::of_test(&unit),
+                &ObjectRecord::of_test_with_invulnerability(&unit, curtain),
                 lit_tint,
                 lit,
                 Some(&rules_by_iron_index[&int(&row["iron_color"])]),

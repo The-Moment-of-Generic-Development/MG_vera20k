@@ -2468,9 +2468,9 @@ impl Simulation {
         use crate::sim::superweapon::invulnerability::InvulnKind;
         let source = self.substrate.entities.get(from)?;
         let frame = self.session.binary_frame() as i32;
-        let state = source
-            .invulnerability
-            .as_ref()
+        let state = self
+            .substrate
+            .invulnerability(from)
             .filter(|state| state.is_active(frame))?;
         let object = self.interner.object_type(source.type_ref(), rules)?;
         let globals = rules.invulnerability_globals();
@@ -2838,7 +2838,11 @@ impl Simulation {
         converted_health.apply(&mut destination);
         #[cfg(feature = "phobos")]
         if let Some(curtain) = self.curtain_to_carry(stable_id, rules) {
-            destination.install_invulnerability(curtain);
+            crate::sim::module_rows::install_invulnerability_row(
+                &mut self.substrate.module_rows,
+                &mut destination,
+                curtain,
+            );
         }
         // RESIDUAL: native Selects the placed building (vt+0x14C,
         // `0x007399D4`) after its Unlimbo with the voice latch cleared
@@ -3138,7 +3142,11 @@ impl Simulation {
         let unit = {
             let mut unit = unit;
             if let Some(curtain) = self.curtain_to_carry(sid, rules) {
-                unit.install_invulnerability(curtain);
+                crate::sim::module_rows::install_invulnerability_row(
+                    &mut self.substrate.module_rows,
+                    &mut unit,
+                    curtain,
+                );
             }
             unit
         };

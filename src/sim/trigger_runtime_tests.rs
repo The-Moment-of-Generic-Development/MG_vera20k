@@ -1207,12 +1207,7 @@ fn action128_retail_foots_use_reverse_shared_sweep_and_finish_the_warp() {
     let other = sim
         .spawn_object_at_height("HTNK", "Russians", 10, 10, 0, 0, &rules)
         .unwrap();
-    apply_invulnerability(
-        sim.substrate.entities.get_mut(immune).unwrap(),
-        0,
-        900,
-        InvulnKind::IronCurtain,
-    );
+    apply_invulnerability(&mut sim.substrate, immune, 0, 900, InvulnKind::IronCurtain);
     let map = install_event_ingress_map(
         &mut sim,
         &rules,

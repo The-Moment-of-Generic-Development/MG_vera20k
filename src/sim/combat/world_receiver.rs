@@ -1047,7 +1047,7 @@ pub(crate) fn commit_area_with_dispatch(
     let current_tick = receiver_tick(world);
 
     let isolation_armed =
-        area_near_center_ic_isolation_armed(receivers, &world.substrate.entities, current_tick);
+        area_near_center_ic_isolation_armed(receivers, &world.substrate, current_tick);
     let mut effects = DeathEffects::default();
     let mut dispatched = false;
 
@@ -1096,12 +1096,11 @@ fn area_isolation_dispatches(
         || !event.near_center_ic_isolation_eligible
         || world
             .substrate
-            .entities
-            .get(event.target_id)
+            .invulnerability(event.target_id)
             // 0x00489A4F: vt+0x160 IsIronCurtained (0x0041BF40).
-            .is_some_and(|target| {
+            .is_some_and(|curtain| {
                 crate::sim::superweapon::invulnerability::is_invulnerable(
-                    target.invulnerability.as_ref(),
+                    Some(curtain),
                     current_tick as u32,
                 )
             })
@@ -1311,7 +1310,7 @@ pub(crate) fn commit_entities(
     // before the arming record. The per-record check below remains live so an
     // earlier receiver or nested death effect can change later protection.
     let near_center_ic_isolation = near_center_ic_isolation_override.unwrap_or_else(|| {
-        near_center_ic_isolation_armed(damage_events, &world.substrate.entities, frame.tick)
+        near_center_ic_isolation_armed(damage_events, &world.substrate, frame.tick)
     });
 
     for event in damage_events {
@@ -1630,7 +1629,7 @@ fn commit_entity(
         #[cfg(feature = "phobos")]
         let receiver_outcome = resolve_receive_damage_with_input(
             event,
-            &world.substrate.entities,
+            &world.substrate,
             rules,
             &world.interner,
             &world.houses,
@@ -1645,7 +1644,7 @@ fn commit_entity(
         #[cfg(not(feature = "phobos"))]
         let receiver_outcome = resolve_receive_damage(
             event,
-            &world.substrate.entities,
+            &world.substrate,
             rules,
             &world.interner,
             &world.houses,

@@ -245,11 +245,7 @@ fn protect_curtains_its_rectangle_with_its_duration_and_affected_houses() {
     assert!(fire(&mut sim, &rules, owner, sw, (10, 10)));
     let curtained = |id: u64| {
         sim.substrate
-            .entities
-            .get(id)
-            .unwrap()
-            .invulnerability
-            .as_ref()
+            .invulnerability(id)
             .map(|state| state.timer().remaining(sim.session.binary_frame() as i32))
     };
     // A 2x2 rectangle starts at center - 1: cells (9..=10, 9..=10).

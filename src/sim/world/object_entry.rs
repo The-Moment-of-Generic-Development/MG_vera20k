@@ -101,7 +101,13 @@ impl<'a> EntryReadContext<'a> {
     /// out.
     fn blocker(&self, id: u64) -> Option<(BlockerFacts, &'a GameEntity)> {
         let (slot, entity) = self.sim.substrate.entities.get_in_slot(id)?;
-        let read = || BlockerFacts::of(entity, self.sim.session.binary_frame());
+        let read = || {
+            BlockerFacts::of(
+                entity,
+                self.sim.session.binary_frame(),
+                self.sim.substrate.invulnerability(id),
+            )
+        };
         let facts = match self.facts {
             Some(facts) => facts.blocker(slot, read),
             None => read(),

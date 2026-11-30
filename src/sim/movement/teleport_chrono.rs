@@ -116,7 +116,7 @@ impl Simulation {
             self.resolved_terrain.as_ref(),
             Some((rules, &self.interner)),
         ) || crate::sim::superweapon::invulnerability::is_invulnerable(
-            actor.invulnerability.as_ref(),
+            self.substrate.invulnerability(id),
             self.session.binary_frame(),
         ) || actor.chrono_warp_latch()
             || actor.is_warped_out()
@@ -687,7 +687,7 @@ impl Simulation {
                     Some(other),
                     entity.category() == EntityCategory::Infantry,
                     crate::sim::superweapon::invulnerability::is_invulnerable(
-                        entity.invulnerability.as_ref(),
+                        self.substrate.invulnerability(other),
                         frame,
                     ) || !crushable,
                     foot(entity.category()),
@@ -739,7 +739,7 @@ impl Simulation {
             return;
         };
         let iron_curtained = crate::sim::superweapon::invulnerability::is_invulnerable(
-            entity.invulnerability.as_ref(),
+            self.substrate.invulnerability(other),
             frame,
         );
         if !iron_curtained && entity.category() == EntityCategory::Infantry && owner_infantry {
@@ -905,9 +905,9 @@ impl Simulation {
                 // (10037BC0, hook 0x7187DA) skips the warper itself.
                 if let CellObjectMember::Entity(other) = member
                     && !(rules.ares() && other == id)
-                    && self.substrate.entities.get(other).is_some_and(|entity| {
+                    && self.substrate.entities.get(other).is_some_and(|_| {
                         crate::sim::superweapon::invulnerability::is_invulnerable(
-                            entity.invulnerability.as_ref(),
+                            self.substrate.invulnerability(other),
                             frame,
                         )
                     })

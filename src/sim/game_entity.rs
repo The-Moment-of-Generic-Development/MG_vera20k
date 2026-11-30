@@ -28,7 +28,6 @@ use crate::sim::mission::{MissionCom, MissionLeafState, MissionType};
 use crate::sim::movement::locomotor::LocomotorState;
 use crate::sim::passenger::PassengerRole;
 use crate::sim::radio::Contacts;
-use crate::sim::superweapon::invulnerability::InvulnerabilityState;
 use crate::sim::world::ObjectLifecycle;
 use crate::util::sparse::Sparse;
 
@@ -220,9 +219,6 @@ pub struct GameEntity {
     /// Object-level fall state, shared by Paradrop and DropAsBomb.
     #[serde(default)]
     fall: ObjectFallState,
-    /// The IronCurtain or ForceShield state: the curtain's timer and its tint stage; native notes: docs/zh-CN/game-entity-native-notes.md §invulnerability
-    #[serde(default)]
-    pub invulnerability: Option<InvulnerabilityState>,
     /// Techno+1A8/+1B4/+1C0: outer timer and independent tint phase.
     #[serde(default)]
     pub airstrike_tint: crate::sim::superweapon::airstrike_tint::AirstrikeTintState,
@@ -1863,7 +1859,6 @@ impl GameEntity {
             capture_manager: None,
             spawn_manager: None,
             fall: ObjectFallState::default(),
-            invulnerability: None,
             airstrike_tint: Default::default(),
             temporal: Default::default(),
             bomb: None,

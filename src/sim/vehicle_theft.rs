@@ -539,7 +539,7 @@ impl Simulation {
             )
             || !low_flying()
             || crate::sim::superweapon::invulnerability::is_invulnerable(
-                target.invulnerability.as_ref(),
+                self.substrate.invulnerability(target.stable_id()),
                 self.session.binary_frame(),
             )
             || actor_type.vehicle_thief

@@ -498,7 +498,7 @@ impl<'a> FireSubject<'a> {
                         }),
                         mission: entity.mission.current().raw(),
                         iron_curtained: crate::sim::superweapon::invulnerability::is_invulnerable(
-                            entity.invulnerability.as_ref(),
+                            self.world.substrate.invulnerability(entity.stable_id()),
                             frame,
                         ),
                         draining_me: entity.drain.draining_me().is_some(),

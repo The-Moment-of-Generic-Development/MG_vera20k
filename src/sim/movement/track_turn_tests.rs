@@ -968,11 +968,14 @@ fn actual_turn_and_arrival_crush_use_binary_frame_for_both_shield_kinds() {
                         victim.lifecycle.set_object_alive_for_test(true);
                         victim.lifecycle.set_in_limbo_for_test(false);
                         victim.lifecycle.set_cell_marked_for_test(true);
-                        victim.invulnerability = Some(InvulnerabilityState::new(
-                            crate::sim::timer::CdTimer::started((frame - age) as i32, 30),
-                            shield,
-                        ));
                         sim.substrate.entities.insert(victim);
+                        sim.substrate.install_invulnerability(
+                            id,
+                            InvulnerabilityState::new(
+                                crate::sim::timer::CdTimer::started((frame - age) as i32, 30),
+                                shield,
+                            ),
+                        );
                     }
                     sim.substrate.occupancy =
                         crate::sim::occupancy::OccupancyGrid::rebuild(&sim.substrate.entities);

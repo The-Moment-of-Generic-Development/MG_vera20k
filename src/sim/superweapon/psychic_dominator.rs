@@ -782,7 +782,7 @@ fn ares_fire(
                 .is_some_and(|abilities| abilities.psionics_immune(entity.veterancy.raw()));
         let controlled = entity.seldom.mind_control.controller().is_some();
         if crate::sim::superweapon::invulnerability::is_invulnerable(
-            entity.invulnerability.as_ref(),
+            sim.substrate.invulnerability(id),
             frame,
         ) || object.balloon_hover
             || crate::sim::movement::air_movement::is_high_flying(

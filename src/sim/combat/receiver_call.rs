@@ -434,7 +434,7 @@ pub(crate) fn receiver_divisors(
 /// signed HP delta is the only health input consumed by `commit_damage_events`.
 pub(super) fn resolve_receive_damage(
     event: &EntityDamageEvent,
-    entities: &EntityStore,
+    substrate: &crate::sim::world::ObjectSubstrate,
     rules: &RuleSet,
     interner: &StringInterner,
     houses: &crate::sim::houses::Houses,
@@ -448,7 +448,7 @@ pub(super) fn resolve_receive_damage(
 ) -> Option<ResolvedReceiveDamage> {
     resolve_receive_damage_with_input(
         event,
-        entities,
+        substrate,
         rules,
         interner,
         houses,
@@ -467,7 +467,7 @@ pub(super) fn resolve_receive_damage(
 /// mirrors `0x7019D8` when the shield wrote a zero packet.
 pub(super) fn resolve_receive_damage_with_input(
     event: &EntityDamageEvent,
-    entities: &EntityStore,
+    substrate: &crate::sim::world::ObjectSubstrate,
     rules: &RuleSet,
     interner: &StringInterner,
     houses: &crate::sim::houses::Houses,
@@ -481,7 +481,7 @@ pub(super) fn resolve_receive_damage_with_input(
 ) -> Option<ResolvedReceiveDamage> {
     let distance_leptons = event.distance_leptons;
     let receiver_flags = event.receiver_flags;
-    let target = entities.get(event.target_id)?;
+    let target = substrate.entities.get(event.target_id)?;
     let target_type = interner.object_type(target.type_ref(), rules);
     let target_is_building = target.category() == EntityCategory::Structure;
     if target_is_building && building_type_gate_returns_zero(target_type, receiver_flags) {
@@ -507,7 +507,7 @@ pub(super) fn resolve_receive_damage_with_input(
     // warhead (DamageArea 489280 at 4892D7).
     let warhead = interner.warhead_type(event.warhead_ref, rules)?;
     let source = (event.attacker_id != RAD_NO_ATTACKER)
-        .then(|| entities.get(event.attacker_id))
+        .then(|| substrate.entities.get(event.attacker_id))
         .flatten();
     // The concrete Infantry head already ran before Foot's prefix. Its signed
     // result is Techno's original-sign snapshot for the IC/FS gate; the Phobos
@@ -603,11 +603,8 @@ pub(super) fn resolve_receive_damage_with_input(
         } else {
             target.bunker.link().installed_in().is_some() && !warhead.penetrates_bunker
         };
-    let active_invulnerability = target.invulnerability.as_ref().filter(|_| {
-        crate::sim::superweapon::invulnerability::is_invulnerable(
-            target.invulnerability.as_ref(),
-            current_tick as u32,
-        )
+    let active_invulnerability = substrate.invulnerability(event.target_id).filter(|state| {
+        crate::sim::superweapon::invulnerability::is_invulnerable(Some(*state), current_tick as u32)
     });
     let gates = damage::ImmunityInputs {
         ignore_defenses: receiver_flags.ignore_defenses,
@@ -772,43 +769,46 @@ pub(super) fn postmortem_duration_for_event(
 /// without the Force Shield byte, arms it. Adjacent ground records cannot.
 fn event_arms_ic_isolation(
     event: &EntityDamageEvent,
-    entities: &EntityStore,
+    substrate: &crate::sim::world::ObjectSubstrate,
     current_tick: u64,
 ) -> bool {
     event.near_center_ic_isolation_eligible
         && !event.adjacent_ground_cell_record
         && event.distance_leptons < 85
-        && entities.get(event.target_id).is_some_and(|target| {
+        && substrate.entities.get(event.target_id).is_some_and(|_| {
             // 0x0048994E: vt+0x160 IsIronCurtained (0x0041BF40). Every
             // GameEntity is TechnoClass-derived, so the AbstractFlags +0x14
             // bit-0 identity test before it is inherent in this store.
-            crate::sim::superweapon::invulnerability::is_invulnerable(
-                target.invulnerability.as_ref(),
-                current_tick as u32,
-            ) && target.invulnerability.as_ref().is_some_and(|state| {
-                state.kind() == crate::sim::superweapon::invulnerability::InvulnKind::IronCurtain
-            })
+            substrate
+                .invulnerability(event.target_id)
+                .is_some_and(|state| {
+                    crate::sim::superweapon::invulnerability::is_invulnerable(
+                        Some(state),
+                        current_tick as u32,
+                    ) && state.kind()
+                        == crate::sim::superweapon::invulnerability::InvulnKind::IronCurtain
+                })
         })
 }
 
 pub(super) fn near_center_ic_isolation_armed(
     damage_events: &[EntityDamageEvent],
-    entities: &EntityStore,
+    substrate: &crate::sim::world::ObjectSubstrate,
     current_tick: u64,
 ) -> bool {
     damage_events
         .iter()
-        .any(|event| event_arms_ic_isolation(event, entities, current_tick))
+        .any(|event| event_arms_ic_isolation(event, substrate, current_tick))
 }
 
 pub(super) fn area_near_center_ic_isolation_armed(
     receivers: &[combat_aoe::AreaDamageReceiver],
-    entities: &EntityStore,
+    substrate: &crate::sim::world::ObjectSubstrate,
     current_tick: u64,
 ) -> bool {
     receivers.iter().any(|receiver| {
         matches!(receiver, combat_aoe::AreaDamageReceiver::Entity(event)
-            if event_arms_ic_isolation(event, entities, current_tick))
+            if event_arms_ic_isolation(event, substrate, current_tick))
     })
 }
 
@@ -852,7 +852,7 @@ mod house_damage_tests {
         let event = EntityDamageEvent::area(target, 10, 0, attacker, source, wh);
         resolve_receive_damage(
             &event,
-            sim.entities(),
+            &sim.substrate,
             &rules,
             &sim.interner,
             &sim.houses,

@@ -240,14 +240,7 @@ fn authored_drain_provider_commands_effects_and_saved_phase_follow_native_conver
                             .blackout_remaining(sim.session.binary_frame()),
                         0
                     );
-                    assert!(
-                        sim.substrate
-                            .entities
-                            .get(self.provider)
-                            .unwrap()
-                            .invulnerability
-                            .is_none()
-                    );
+                    assert!(sim.substrate.invulnerability(self.provider).is_none());
                     assert!(!events.iter().any(|event| matches!(event,
                         SimSoundEvent::SuperWeaponLaunched { owner, sw_type, .. }
                             if *owner == self.owner && *sw_type == self.id)));
@@ -313,14 +306,7 @@ fn authored_drain_provider_commands_effects_and_saved_phase_follow_native_conver
         1
     );
     assert_eq!(invoke_count(&sim), 1);
-    let curtain = sim
-        .substrate
-        .entities
-        .get(provider)
-        .unwrap()
-        .invulnerability
-        .as_ref()
-        .unwrap();
+    let curtain = sim.substrate.invulnerability(provider).unwrap();
     assert_eq!(curtain.kind(), InvulnKind::ForceShield);
     assert_eq!(curtain.timer().remaining(5001), 500);
     assert_eq!(sim.power_states[&owner].blackout_remaining(5001), 1000);
@@ -380,11 +366,7 @@ fn authored_drain_provider_commands_effects_and_saved_phase_follow_native_conver
     assert_eq!(invoke_count(&sim), anims);
     assert_eq!(
         sim.substrate
-            .entities
-            .get(provider)
-            .unwrap()
-            .invulnerability
-            .as_ref()
+            .invulnerability(provider)
             .unwrap()
             .timer()
             .remaining(5101),
@@ -426,11 +408,7 @@ fn authored_drain_provider_commands_effects_and_saved_phase_follow_native_conver
     display(&sim, &rules, owner, 0, SuperWeaponStatus::Charging, false);
     assert_eq!(
         sim.substrate
-            .entities
-            .get(provider)
-            .unwrap()
-            .invulnerability
-            .as_ref()
+            .invulnerability(provider)
             .unwrap()
             .timer()
             .remaining(5366),

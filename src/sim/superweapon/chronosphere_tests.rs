@@ -863,12 +863,7 @@ fn retail_warping_ship_dies_on_an_iron_curtained_landing_without_sinking() {
     charge_super(&mut sim, americans, "IronCurtainSpecial");
     click(&mut sim, &rules, americans, "IronCurtainSpecial", TARGET);
     assert!(super::invulnerability::is_invulnerable(
-        sim.substrate
-            .entities
-            .get(blocker)
-            .unwrap()
-            .invulnerability
-            .as_ref(),
+        sim.substrate.invulnerability(blocker),
         sim.session.binary_frame(),
     ));
     charge_chronosphere(&mut sim, americans);
@@ -924,7 +919,7 @@ fn retail_warping_ship_dies_on_an_iron_curtained_landing_without_sinking() {
         .expect("the blocker survives");
     assert_eq!(protected.health.current(), blocker_health);
     assert!(super::invulnerability::is_invulnerable(
-        protected.invulnerability.as_ref(),
+        sim.substrate.invulnerability(blocker),
         sim.session.binary_frame(),
     ));
 }
@@ -1071,7 +1066,8 @@ fn retail_chrono_warp_onto_the_iron_curtain_kills_the_warper() {
     let curtained = spawn(&mut sim, &rules, "HTNK", "Russians", TARGET);
     let frame = sim.session.binary_frame();
     crate::sim::superweapon::invulnerability::apply_invulnerability(
-        sim.substrate.entities.get_mut(curtained).unwrap(),
+        &mut sim.substrate,
+        curtained,
         frame,
         10_000,
         crate::sim::superweapon::invulnerability::InvulnKind::IronCurtain,
@@ -1101,7 +1097,8 @@ fn ares_iron_curtained_warper_survives_its_own_landing() {
     click(&mut sim, &rules, americans, "ChronoWarpSpecial", TARGET);
     let frame = sim.session.binary_frame();
     crate::sim::superweapon::invulnerability::apply_invulnerability(
-        sim.substrate.entities.get_mut(tank).unwrap(),
+        &mut sim.substrate,
+        tank,
         frame,
         10_000,
         crate::sim::superweapon::invulnerability::InvulnKind::IronCurtain,
@@ -1380,7 +1377,8 @@ fn retail_chrono_update_position_matches_native_rows() {
             if object[5].as_bool().unwrap() {
                 let frame = sim.session.binary_frame();
                 crate::sim::superweapon::invulnerability::apply_invulnerability(
-                    sim.substrate.entities.get_mut(id).unwrap(),
+                    &mut sim.substrate,
+                    id,
                     frame,
                     10_000,
                     crate::sim::superweapon::invulnerability::InvulnKind::IronCurtain,
