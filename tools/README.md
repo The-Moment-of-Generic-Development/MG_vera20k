@@ -211,6 +211,26 @@ lists the modules that are out of step, and a focused run prints the first of
 them. To add or split a group, edit the table and the features in the crate's
 Cargo.toml, then run `tag` and build the new groups once.
 
+## Build speed
+
+Two switches in this tree make a build cheaper; neither changes what the code
+does, and the tests that pass with them compile the same crate:
+
+- A test run narrows to its group (see [Test groups](#test-groups)); the runner
+  adds `test-focus` itself, so never pass those features by hand.
+- On Windows the runner links with the `rust-lld` inside the rustc install
+  instead of `link.exe`, and prints `RUSTFLAGS=-Clinker=...` in the build
+  environment it records. Set `VERA20K_LINKER=default` to link with the
+  platform linker, for example to compare link time or to work around a linker
+  bug. Elsewhere the runner leaves the linker alone.
+
+Changing the linker or `RUSTFLAGS` reuses no object from the other setup: the
+first build after the change compiles the tree from nothing, and the cache keeps
+both fingerprints, so switching back does not repeat it. The client's test
+profile keeps no debug info (`[profile.test.package.vera20k]`), while the
+engine's tests keep line tables because its RNG draw traces name
+`src/...rs:line` frames from `std::backtrace`.
+
 ## Cargo ownership and labeled builds
 
 ```sh

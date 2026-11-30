@@ -19,6 +19,33 @@ import tempfile
 import time
 
 
+def windows_lld_linker() -> str | None:
+    """The rust-lld that ships inside the rustc install, on a Windows host.
+
+    lld links a large MSVC binary well ahead of link.exe, and rustc passes it
+    the MSVC flavor when the program is named `rust-lld`. The toolchain keeps
+    that program outside PATH, so the build points rustc at its absolute path;
+    the path is resolved per machine and never written down. VERA20K_LINKER=default
+    builds with the platform linker instead, and RUSTFLAGS that already name a
+    linker win over this default.
+    """
+    if os.name != 'nt' or os.environ.get('VERA20K_LINKER') == 'default':
+        return None
+    if 'linker' in os.environ.get('RUSTFLAGS', ''):
+        return None
+    try:
+        sysroot = subprocess.check_output(['rustc', '--print', 'sysroot'], text=True).strip()
+        version = subprocess.check_output(['rustc', '-vV'], text=True)
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    host = next((line.split(': ', 1)[1].strip() for line in version.splitlines()
+                 if line.startswith('host: ')), '')
+    if not host or not sysroot:
+        return None
+    candidate = Path(sysroot) / 'lib' / 'rustlib' / host / 'bin' / 'rust-lld.exe'
+    return str(candidate) if candidate.exists() else None
+
+
 def invoke(args: list[str], *, cwd: Path, env_extra: dict[str, str] | None = None,
            isolated_ci: bool = False, on_line=None) -> int:
     """Launch a tool's Cargo command through this owner unless CI is isolated.
@@ -662,6 +689,9 @@ def _run(root: Path, args: list[str], label: str | None, timeout: float, policy,
             hashes = {}
             before = source_identity(root, hashes)
             env = dict(os.environ, CARGO_TARGET_DIR=str(target))
+            if lld := windows_lld_linker():
+                flags = env.get('RUSTFLAGS', '').strip()
+                env['RUSTFLAGS'] = (flags + ' ' if flags else '') + f'-Clinker={lld}'
             command = ['cargo', *args]
             print(f'Checkout: {root}\nTarget: {target}\nCommand: {command}', file=sys.stderr, flush=True)
             with times.timing('Cargo'), subprocess.Popen(
