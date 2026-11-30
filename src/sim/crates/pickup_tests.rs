@@ -601,7 +601,7 @@ fn cloak_crate_grants_foot_stealth_inside_the_strict_radius_and_then_falls_back(
         "Cloak spends no RNG"
     );
     assert!(
-        sim.entities().get(actor).unwrap().cloak.is_none(),
+        sim.substrate().cloak(actor).is_none(),
         "the grant starts no transition"
     );
     assert!(sounds(&rules, &sim).is_empty());
@@ -609,29 +609,17 @@ fn cloak_crate_grants_foot_stealth_inside_the_strict_radius_and_then_falls_back(
     let grid = sim.path_grid_snapshot();
     sim.advance_tick(&[], Some(&rules), grid.as_deref(), Some(&registry), 22);
     assert_eq!(
-        sim.entities()
-            .get(actor)
-            .unwrap()
-            .cloak
-            .as_ref()
-            .unwrap()
-            .state(),
+        sim.substrate().cloak(actor).unwrap().state(),
         1,
         "infantry also runs Foot cloak AI"
     );
     assert_eq!(
-        sim.entities()
-            .get(nearby)
-            .unwrap()
-            .cloak
-            .as_ref()
-            .unwrap()
-            .state(),
+        sim.substrate().cloak(nearby).unwrap().state(),
         1,
         "the gift ignores allegiance"
     );
     assert!(
-        sim.entities().get(boundary).unwrap().cloak.is_none(),
+        sim.substrate().cloak(boundary).is_none(),
         "exact radius is excluded"
     );
     place_registered_crate(&mut sim, &registry, CELL, POWERUP_CLOAK as u8);
@@ -1230,7 +1218,7 @@ fn heal_base_reaches_mobile_logic_members_and_the_zero_damage_receiver() {
     }
     let mut cloak = crate::sim::cloak_disguise::CloakRuntime::new(0);
     cloak.set_state_for_test(2);
-    sim.substrate.entities.get_mut(tank).unwrap().cloak = Some(Box::new(cloak));
+    sim.substrate.install_cloak_for_test(tank, Some(cloak));
     let logic = vec![aircraft, 0, enemy, infantry, tank];
     sim.set_logic_order_for_test(logic.clone());
     place_registered_crate(&mut sim, &registry, (21, 22), POWERUP_HEAL_BASE as u8);
@@ -1256,14 +1244,7 @@ fn heal_base_reaches_mobile_logic_members_and_the_zero_damage_receiver() {
         [300, 100, 100, 150, 75]
     );
     assert_eq!(
-        sim.substrate
-            .entities
-            .get(tank)
-            .unwrap()
-            .cloak
-            .as_ref()
-            .unwrap()
-            .state(),
+        sim.substrate().cloak(tank).unwrap().state(),
         // Installed Ares702819 ->1004AB50 resumes at 702823 for a zero result,
         // past the Uncloak call.
         if rules.ares() { 2 } else { 3 }

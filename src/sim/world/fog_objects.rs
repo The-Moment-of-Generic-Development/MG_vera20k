@@ -144,7 +144,7 @@ impl Simulation {
             // 486B68 hides a building faded out (+6ED == 15).
             visible: visible
                 && !object.is_1x1_with_undeploy()
-                && entity.building_cloak_stage() != 15,
+                && entity.building_cloak_stage(self.substrate.cloak(entity.stable_id())) != 15,
             records,
         };
         self.deselect_fogged_object(viewer, id);

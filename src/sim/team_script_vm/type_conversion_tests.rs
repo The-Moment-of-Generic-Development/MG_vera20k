@@ -214,21 +214,15 @@ fn script68_converts_in_place_keeps_team_and_updates_native_counts_health_ammo_a
         "cloak-style detach retains the light's parent"
     );
     let frame = sim.session.binary_frame();
-    let old_cloak = sim
-        .substrate
-        .entities
-        .get_mut(foot_id)
-        .unwrap()
-        .cloak
-        .take();
+    let old_cloak = sim.substrate.cloak(foot_id).copied();
     let mut cloaked = crate::sim::cloak_disguise::CloakRuntime::new(frame as i32);
     cloaked.establish_unlimbo_fully_cloaked();
-    sim.substrate.entities.get_mut(foot_id).unwrap().cloak = Some(Box::new(cloaked));
+    sim.substrate.install_cloak_for_test(foot_id, Some(cloaked));
     assert!(
         sim.building_spotlight(light_id, None, &rules).is_none(),
         "cloaked parent suppresses drawing without deleting its light"
     );
-    sim.substrate.entities.get_mut(foot_id).unwrap().cloak = old_cloak;
+    sim.substrate.install_cloak_for_test(foot_id, old_cloak);
     assert!(sim.building_spotlight(light_id, None, &rules).is_some());
     sim.substrate
         .entities

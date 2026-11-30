@@ -335,6 +335,7 @@ pub(crate) enum ThreatReference {
 /// owns earns `[General] EnemyHouseThreatBonus=` (`0x0070CEE6..0x0070CF19`).
 pub(crate) fn calculate_threat_score(
     entities: &EntityStore,
+    module_rows: &crate::sim::module_rows::ModuleRows,
     scorer_id: u64,
     candidate_id: u64,
     rules: &RuleSet,
@@ -367,6 +368,7 @@ pub(crate) fn calculate_threat_score(
         is_ally_by_object(alliances, interner, scorer.owner(), candidate.owner()),
         rules,
         interner,
+        module_rows.cloak(candidate.stable_id()),
     );
     let scorer_weapon = resolve_selected_weapon(
         rules,
@@ -381,6 +383,7 @@ pub(crate) fn calculate_threat_score(
         &pair,
         scorer_weapon.as_ref(),
         entities,
+        module_rows,
         rules,
         interner,
         terrain,
@@ -407,6 +410,7 @@ fn threat_score(
     pair: &ThreatPair<'_, '_>,
     scorer_weapon: Option<&SelectedWeapon<'_>>,
     entities: &EntityStore,
+    module_rows: &crate::sim::module_rows::ModuleRows,
     rules: &RuleSet,
     interner: &StringInterner,
     terrain: Option<&ResolvedTerrainGrid>,
@@ -441,6 +445,7 @@ fn threat_score(
         candidate_allies_scorer,
         rules,
         interner,
+        module_rows.cloak(scorer.stable_id()),
     );
     if let Some(selected) = resolve_selected_weapon(
         rules,
@@ -687,6 +692,7 @@ impl OwnerMemo {
 /// What the scan changes as it goes is its [`ScanState`].
 struct ScanContext<'a> {
     entities: &'a EntityStore,
+    module_rows: &'a crate::sim::module_rows::ModuleRows,
     /// The live scanner, `Greatest_Threat`'s `this`.
     scanner: &'a GameEntity,
     /// Overlay/alliance state the InRange line-of-fire walk consults
@@ -1275,6 +1281,7 @@ impl ThreatScanOutcome {
 /// ([`scan_cell_for_target`]).
 pub(crate) fn greatest_threat(
     entities: &EntityStore,
+    module_rows: &crate::sim::module_rows::ModuleRows,
     occupancy: &OccupancyGrid,
     rules: &RuleSet,
     interner: &StringInterner,
@@ -1454,6 +1461,7 @@ pub(crate) fn greatest_threat(
     let harvester_immune = fire_world.is_some_and(|world| world.session.harvester_immune());
     let ctx = ScanContext {
         entities,
+        module_rows,
         scanner,
         los,
         rules,
@@ -2413,6 +2421,7 @@ fn evaluate_candidate(
         ctx.is_ally(state, candidate),
         ctx.rules,
         ctx.interner,
+        ctx.module_rows.cloak(candidate.stable_id()),
     );
     // G1 `0x006F7CBE..0x006F7CD5`: SelectWeapon's index always answers, and
     // GetWeapon of it may hold no weapon — an unarmed scanner (a map type
@@ -2513,9 +2522,8 @@ fn evaluate_candidate(
     // unless the ATTACKER's house holds a sensor on the candidate's own cell,
     // or the two share an owner. Alliance does not exempt.
     if crate::sim::cloak_disguise::cloak_rejects_candidate(
-        candidate
-            .cloak
-            .as_ref()
+        ctx.module_rows
+            .cloak(candidate.stable_id())
             .is_some_and(|cloak| cloak.is_fully_cloaked()),
         ctx.fog.is_some_and(|fog_state| {
             // The cell `MapClass[] @ 0x00565730` finds at the candidate's
@@ -2994,6 +3002,7 @@ fn evaluate_candidate(
         &pair,
         selected.as_ref(),
         ctx.entities,
+        ctx.module_rows,
         ctx.rules,
         ctx.interner,
         ctx.terrain,
@@ -3006,6 +3015,7 @@ fn evaluate_candidate(
             || score
                 == calculate_threat_score(
                     ctx.entities,
+                    ctx.module_rows,
                     ctx.attacker.stable_id,
                     candidate.stable_id(),
                     ctx.rules,

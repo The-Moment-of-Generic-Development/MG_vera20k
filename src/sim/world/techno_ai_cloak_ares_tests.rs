@@ -36,22 +36,15 @@ fn scene(rules: &RuleSet, kind: &str) -> (Simulation, u64) {
         .spawn_object_at_height(kind, "Soviet", 20, 20, 0, 0, rules)
         .unwrap();
     // Unlimbo leaves a cloakable unit fully cloaked; start uncloaked.
-    sim.substrate.entities.get_mut(id).unwrap().cloak =
-        Some(Box::new(crate::sim::cloak_disguise::CloakRuntime::new(0)));
+    sim.substrate
+        .install_cloak_for_test(id, Some(crate::sim::cloak_disguise::CloakRuntime::new(0)));
     (sim, id)
 }
 
 fn visit(sim: &mut Simulation, id: u64, rules: &RuleSet, frame: u32) -> i32 {
     sim.session.set_binary_frame_for_test(frame);
     tick_stock_cloak_producer(sim, id, rules, None, &mut FrameEffects::default());
-    sim.substrate
-        .entities
-        .get(id)
-        .unwrap()
-        .cloak
-        .as_deref()
-        .unwrap()
-        .state()
+    sim.substrate.cloak(id).unwrap().state()
 }
 
 fn sounds<'a>(rules: &'a RuleSet, sim: &'a Simulation) -> Vec<&'a str> {
@@ -80,15 +73,7 @@ fn cloak_then_deactivate(rules: &RuleSet, kind: &str) -> (Simulation, u32, u32) 
         .deactivated
         .set_for_test(true);
     assert_eq!(visit(&mut sim, id, rules, completed + 1), 3);
-    let depth = sim
-        .substrate
-        .entities
-        .get(id)
-        .unwrap()
-        .cloak
-        .as_deref()
-        .unwrap()
-        .depth();
+    let depth = sim.substrate.cloak(id).unwrap().depth();
     (sim, completed, depth)
 }
 

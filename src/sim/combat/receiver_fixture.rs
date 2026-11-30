@@ -550,6 +550,31 @@ pub(crate) enum FixtureInstall {
     ),
     Capture(u64, crate::sim::capture_manager::CaptureManagerState),
     Slave(u64, crate::sim::slave_manager::SlaveManager),
+    Cloak(u64, crate::sim::cloak_disguise::CloakRuntime),
+}
+
+/// Install the fixture's module rows into the temporary world.
+fn install_fixture_rows(world: &mut Simulation, installs: &[FixtureInstall]) {
+    for install in installs {
+        match install {
+            FixtureInstall::Curtain(id, state) => {
+                world.substrate.install_invulnerability(*id, *state);
+            }
+            FixtureInstall::Capture(id, manager) => {
+                world
+                    .substrate
+                    .install_capture_manager(*id, Some(manager.clone()));
+            }
+            FixtureInstall::Slave(id, manager) => {
+                world
+                    .substrate
+                    .install_slave_manager(*id, Some(manager.clone()));
+            }
+            FixtureInstall::Cloak(id, cloak) => {
+                world.substrate.install_cloak_for_test(*id, Some(*cloak));
+            }
+        }
+    }
 }
 
 pub(crate) fn commit_damage_events(
@@ -571,6 +596,95 @@ pub(crate) fn commit_damage_events(
     sound_sink: &mut Option<&mut Vec<SimSoundEvent>>,
     installs: &[FixtureInstall],
 ) -> (DeathEffects, Vec<UnderAttackEvent>) {
+    commit_damage_events_inner(
+        damage_events,
+        entities,
+        occupancy,
+        rules,
+        interner,
+        houses,
+        alliances,
+        main_rng,
+        scenario_rng,
+        handled_deaths,
+        overlay_grid,
+        overlay_registry,
+        terrain,
+        current_tick,
+        inline_hooks,
+        sound_sink,
+        installs,
+        None,
+    )
+}
+
+/// commit_damage_events that hands back the cloak rows the phase left, for
+/// fixtures asserting a row's transition after the temporary world is gone.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn commit_damage_events_tracking_cloak(
+    damage_events: &[EntityDamageEvent],
+    entities: &mut EntityStore,
+    occupancy: &mut OccupancyGrid,
+    rules: &RuleSet,
+    interner: &mut StringInterner,
+    houses: &mut crate::sim::houses::Houses,
+    alliances: &HouseAllianceMap,
+    main_rng: &mut SimRng,
+    scenario_rng: &mut SimRng,
+    handled_deaths: &mut Vec<u64>,
+    overlay_grid: Option<&mut OverlayGrid>,
+    overlay_registry: Option<&OverlayTypeRegistry>,
+    terrain: Option<&mut crate::map::resolved_terrain::ResolvedTerrainGrid>,
+    current_tick: u64,
+    inline_hooks: &mut Option<&mut FixtureTrace>,
+    sound_sink: &mut Option<&mut Vec<SimSoundEvent>>,
+    installs: &[FixtureInstall],
+    cloak_out: &mut Vec<(u64, crate::sim::cloak_disguise::CloakRuntime)>,
+) -> (DeathEffects, Vec<UnderAttackEvent>) {
+    commit_damage_events_inner(
+        damage_events,
+        entities,
+        occupancy,
+        rules,
+        interner,
+        houses,
+        alliances,
+        main_rng,
+        scenario_rng,
+        handled_deaths,
+        overlay_grid,
+        overlay_registry,
+        terrain,
+        current_tick,
+        inline_hooks,
+        sound_sink,
+        installs,
+        Some(cloak_out),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn commit_damage_events_inner(
+    damage_events: &[EntityDamageEvent],
+    entities: &mut EntityStore,
+    occupancy: &mut OccupancyGrid,
+    rules: &RuleSet,
+    interner: &mut StringInterner,
+    houses: &mut crate::sim::houses::Houses,
+    alliances: &HouseAllianceMap,
+    main_rng: &mut SimRng,
+    scenario_rng: &mut SimRng,
+    handled_deaths: &mut Vec<u64>,
+    overlay_grid: Option<&mut OverlayGrid>,
+    overlay_registry: Option<&OverlayTypeRegistry>,
+    terrain: Option<&mut crate::map::resolved_terrain::ResolvedTerrainGrid>,
+    current_tick: u64,
+    inline_hooks: &mut Option<&mut FixtureTrace>,
+    sound_sink: &mut Option<&mut Vec<SimSoundEvent>>,
+    installs: &[FixtureInstall],
+    cloak_out: Option<&mut Vec<(u64, crate::sim::cloak_disguise::CloakRuntime)>>,
+) -> (DeathEffects, Vec<UnderAttackEvent>) {
+    let mut cloak_out = cloak_out;
     let handles = Some(crate::sim::type_handle_table::ResolvedRuleHandles::resolve(
         rules, interner,
     ));
@@ -592,23 +706,7 @@ pub(crate) fn commit_damage_events(
             *world.house_alliances_mut_for_test() = alliances.clone();
             world.receiver_fixture.as_mut().unwrap().current_tick = current_tick;
             world.session.set_binary_frame_for_test(current_tick as u32);
-            for install in installs {
-                match install {
-                    FixtureInstall::Curtain(id, state) => {
-                        world.substrate.install_invulnerability(*id, *state);
-                    }
-                    FixtureInstall::Capture(id, manager) => {
-                        world
-                            .substrate
-                            .install_capture_manager(*id, Some(manager.clone()));
-                    }
-                    FixtureInstall::Slave(id, manager) => {
-                        world
-                            .substrate
-                            .install_slave_manager(*id, Some(manager.clone()));
-                    }
-                }
-            }
+            install_fixture_rows(world, installs);
             let mut pings = Vec::new();
             let effects = world_receiver::commit_entities(
                 world,
@@ -619,6 +717,13 @@ pub(crate) fn commit_damage_events(
                 overlay_registry,
                 &mut pings,
             );
+            if let Some(out) = cloak_out.as_deref_mut() {
+                for id in world.substrate.module_rows.cloak.ids() {
+                    if let Some(cloak) = world.substrate.cloak(id) {
+                        out.push((id, *cloak));
+                    }
+                }
+            }
             (effects, pings)
         },
     )
@@ -788,6 +893,7 @@ pub(crate) fn emit_projectile_detonations(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn resolve_attacker_fire(
     snap: &AttackerSnapshot,
     entities: &mut EntityStore,
@@ -810,8 +916,114 @@ pub(crate) fn resolve_attacker_fire(
     inline_hooks: &mut Option<&mut FixtureTrace>,
     out: &mut CombatEmit,
 ) {
+    resolve_attacker_fire_inner(
+        snap,
+        entities,
+        rules,
+        interner,
+        handles,
+        fog,
+        occupancy,
+        overlay_grid,
+        overlay_registry,
+        terrain,
+        terrain_objects,
+        terrain_area_state,
+        scenario_no_damage,
+        binary_frame,
+        _tick_ms,
+        has_active_wave,
+        scenario_rng,
+        sound_sink,
+        inline_hooks,
+        out,
+        &[],
+        None,
+    )
+}
+
+/// resolve_attacker_fire that installs the fixture's module rows before the
+/// shot and hands back the cloak rows the shot left, for fixtures reading a row
+/// the temporary world owns.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn resolve_attacker_fire_tracking_cloak(
+    snap: &AttackerSnapshot,
+    entities: &mut EntityStore,
+    rules: &RuleSet,
+    interner: &mut StringInterner,
+    handles: Option<crate::sim::type_handle_table::ResolvedRuleHandles>,
+    fog: Option<&FogState>,
+    occupancy: &OccupancyGrid,
+    overlay_grid: Option<&mut OverlayGrid>,
+    overlay_registry: Option<&OverlayTypeRegistry>,
+    terrain: Option<&mut crate::map::resolved_terrain::ResolvedTerrainGrid>,
+    terrain_objects: Option<combat_aoe::TerrainCollectionView<'_>>,
+    terrain_area_state: Option<&TerrainAreaState>,
+    scenario_no_damage: bool,
+    binary_frame: u32,
+    _tick_ms: u32,
+    has_active_wave: bool,
+    scenario_rng: &mut SimRng,
+    sound_sink: Option<&mut Vec<SimSoundEvent>>,
+    inline_hooks: &mut Option<&mut FixtureTrace>,
+    out: &mut CombatEmit,
+    installs: &[FixtureInstall],
+    cloak_out: &mut Vec<(u64, crate::sim::cloak_disguise::CloakRuntime)>,
+) {
+    resolve_attacker_fire_inner(
+        snap,
+        entities,
+        rules,
+        interner,
+        handles,
+        fog,
+        occupancy,
+        overlay_grid,
+        overlay_registry,
+        terrain,
+        terrain_objects,
+        terrain_area_state,
+        scenario_no_damage,
+        binary_frame,
+        _tick_ms,
+        has_active_wave,
+        scenario_rng,
+        sound_sink,
+        inline_hooks,
+        out,
+        installs,
+        Some(cloak_out),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn resolve_attacker_fire_inner(
+    snap: &AttackerSnapshot,
+    entities: &mut EntityStore,
+    rules: &RuleSet,
+    interner: &mut StringInterner,
+    handles: Option<crate::sim::type_handle_table::ResolvedRuleHandles>,
+    fog: Option<&FogState>,
+    occupancy: &OccupancyGrid,
+    overlay_grid: Option<&mut OverlayGrid>,
+    overlay_registry: Option<&OverlayTypeRegistry>,
+    terrain: Option<&mut crate::map::resolved_terrain::ResolvedTerrainGrid>,
+    terrain_objects: Option<combat_aoe::TerrainCollectionView<'_>>,
+    terrain_area_state: Option<&TerrainAreaState>,
+    scenario_no_damage: bool,
+    binary_frame: u32,
+    _tick_ms: u32,
+    has_active_wave: bool,
+    scenario_rng: &mut SimRng,
+    sound_sink: Option<&mut Vec<SimSoundEvent>>,
+    inline_hooks: &mut Option<&mut FixtureTrace>,
+    out: &mut CombatEmit,
+    installs: &[FixtureInstall],
+    cloak_out: Option<&mut Vec<(u64, crate::sim::cloak_disguise::CloakRuntime)>>,
+) {
     let mut fixture_occupancy = occupancy.clone();
     let mut fixture_terrain = terrain_area_state.cloned();
+    let mut cloak_out = cloak_out;
     with_world(
         entities,
         &mut fixture_occupancy,
@@ -834,6 +1046,7 @@ pub(crate) fn resolve_attacker_fire(
             }
             world.session.set_binary_frame_for_test(binary_frame);
             world.receiver_fixture.as_mut().unwrap().current_tick = u64::from(binary_frame);
+            install_fixture_rows(world, installs);
             if let Some(fog) = fog {
                 world.fog = fog.clone();
             }
@@ -848,6 +1061,13 @@ pub(crate) fn resolve_attacker_fire(
                 out,
                 &mut crate::sim::world::FrameEffects::default(),
             );
+            if let Some(out) = cloak_out.as_deref_mut() {
+                for id in world.substrate.module_rows.cloak.ids() {
+                    if let Some(cloak) = world.substrate.cloak(id) {
+                        out.push((id, *cloak));
+                    }
+                }
+            }
         },
     )
 }

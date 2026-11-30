@@ -70,7 +70,7 @@ pub(super) fn launch(
             .ares
             .sonar_timer
             .start(frame, left.max(launch.sonar_delay()));
-        if let Some(cloak) = entity.cloak.as_mut()
+        if let Some(cloak) = sim.substrate.cloak_mut(id)
             && cloak.state() != 0
         {
             cloak.start_uncloaking(frame, speed, stages, true);

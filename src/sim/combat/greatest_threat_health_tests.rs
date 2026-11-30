@@ -87,6 +87,7 @@ fn actual_scorer_consumes_live_signed_strength_and_masked_zero_division() {
         entities.insert(candidate);
         let result = calculate_threat_score(
             &entities,
+            &crate::sim::module_rows::ModuleRows::default(),
             1,
             2,
             &rules,
@@ -137,6 +138,7 @@ fn distance_term_reads_the_weapon_range_in_leptons() {
         entities.insert(candidate);
         let result = calculate_threat_score(
             &entities,
+            &crate::sim::module_rows::ModuleRows::default(),
             1,
             2,
             &rules,

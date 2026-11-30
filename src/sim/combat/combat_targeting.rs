@@ -133,6 +133,7 @@ pub(crate) struct AttackerSnapshot {
 /// to refuse candidates its own movement zone cannot reach.
 pub(crate) fn greatest_threat_for_entity(
     entities: &EntityStore,
+    module_rows: &crate::sim::module_rows::ModuleRows,
     occupancy: &crate::sim::occupancy::OccupancyGrid,
     rules: &RuleSet,
     interner: &StringInterner,
@@ -159,6 +160,7 @@ pub(crate) fn greatest_threat_for_entity(
     };
     super::greatest_threat::greatest_threat(
         entities,
+        module_rows,
         occupancy,
         rules,
         interner,
@@ -192,6 +194,7 @@ pub(crate) fn greatest_threat_for_entity(
 /// whatever just shot it could come to the opposite conclusion.
 pub(crate) fn calculate_ai_threat_score(
     entities: &EntityStore,
+    module_rows: &crate::sim::module_rows::ModuleRows,
     scorer_id: u64,
     candidate_id: u64,
     rules: &RuleSet,
@@ -209,6 +212,7 @@ pub(crate) fn calculate_ai_threat_score(
     );
     super::greatest_threat::calculate_threat_score(
         entities,
+        module_rows,
         scorer_id,
         candidate_id,
         rules,
@@ -247,6 +251,7 @@ pub(crate) fn retaliation_weapon_index(
         allied,
         rules,
         &world.interner,
+        world.substrate.cloak(source.stable_id()),
     );
     what_weapon_should_i_use(
         rules,
@@ -440,6 +445,7 @@ pub(crate) fn should_retaliate(
         && let (Some(current_score), Some(source_score)) = (
             calculate_ai_threat_score(
                 entities,
+                &world.substrate.module_rows,
                 victim_id,
                 current_id,
                 rules,
@@ -450,6 +456,7 @@ pub(crate) fn should_retaliate(
             ),
             calculate_ai_threat_score(
                 entities,
+                &world.substrate.module_rows,
                 victim_id,
                 source_id,
                 rules,

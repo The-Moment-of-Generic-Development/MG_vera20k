@@ -347,7 +347,7 @@ fn mission_attack_matches_the_original() {
         entity.body_facing.snap(away, FRAME);
         let mut cloak = crate::sim::cloak_disguise::CloakRuntime::new(FRAME as i32);
         cloak.set_state_for_test(2);
-        entity.cloak = Some(Box::new(cloak));
+        sim.substrate.install_cloak_for_test(building, Some(cloak));
 
         let (returns, fire_calls) = with_building_fire_stub(None, || {
             with_draws(&mut sim, row, |sim| {
@@ -392,7 +392,7 @@ fn mission_attack_matches_the_original() {
             "{name} Set_Desired"
         );
         assert_eq!(
-            entity.cloak.as_ref().unwrap().state(),
+            sim.substrate.cloak(building).unwrap().state(),
             if called(row, "uncloak") { 3 } else { 2 },
             "{name} StartUncloaking"
         );

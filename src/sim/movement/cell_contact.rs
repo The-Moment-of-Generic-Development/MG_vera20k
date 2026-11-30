@@ -50,7 +50,7 @@ impl Simulation {
                     .entities
                     .get(id)
                     .ok_or("cell contact has retired receiver")?;
-                if actor.cloak.is_some() {
+                if self.substrate.cloak(id).is_some() {
                     let object = self
                         .interner
                         .object_type(actor.type_ref(), rules)
@@ -66,12 +66,8 @@ impl Simulation {
                     let now = self.session.binary_frame() as i32;
                     let result = self
                         .substrate
-                        .entities
-                        .get_mut(id)
+                        .cloak_mut(id)
                         .ok_or("cell contact has retired receiver")?
-                        .cloak
-                        .as_mut()
-                        .expect("same contact receiver")
                         .start_uncloaking(now, speed, stages, false);
                     if result.play_sound {
                         let object =

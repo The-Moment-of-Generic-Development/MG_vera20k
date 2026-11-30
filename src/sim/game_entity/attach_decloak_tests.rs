@@ -42,12 +42,7 @@ fn hit(sim: &mut Simulation, rules: &RuleSet, target: u64, source: u64, wh: &str
 }
 
 fn cloak(sim: &Simulation, target: u64) -> CloakRuntime {
-    *sim.entities()
-        .get(target)
-        .unwrap()
-        .cloak
-        .as_deref()
-        .unwrap()
+    *sim.substrate().cloak(target).unwrap()
 }
 
 #[test]
@@ -55,11 +50,7 @@ fn attached_force_decloak_new_hit_and_refresh_preserve_the_transition_clock() {
     let _ares = crate::rules::ares_switch::read_ares_way(true);
     let (mut sim, rules, target, source) = scene();
     sim.substrate
-        .entities
-        .get_mut(target)
-        .unwrap()
-        .cloak
-        .as_mut()
+        .cloak_mut(target)
         .unwrap()
         .establish_unlimbo_fully_cloaked();
     let sounds = sim.sound_events.len();
@@ -98,22 +89,14 @@ fn attached_force_decloak_reverses_cloaking_but_not_visible_or_flag_off_targets(
     let _ares = crate::rules::ares_switch::read_ares_way(true);
     let (mut sim, rules, target, source) = scene();
     sim.substrate
-        .entities
-        .get_mut(target)
-        .unwrap()
-        .cloak
-        .as_mut()
+        .cloak_mut(target)
         .unwrap()
         .set_state_for_test(0);
     let visible = cloak(&sim, target);
     hit(&mut sim, &rules, target, source, "FORCE");
     assert_eq!(cloak(&sim, target), visible);
     sim.substrate
-        .entities
-        .get_mut(target)
-        .unwrap()
-        .cloak
-        .as_mut()
+        .cloak_mut(target)
         .unwrap()
         .start_cloaking(100, 3, true);
     let cloaking = cloak(&sim, target);

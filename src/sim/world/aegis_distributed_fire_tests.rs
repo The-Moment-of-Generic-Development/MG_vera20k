@@ -11,6 +11,7 @@ use crate::util::save_codec;
 fn eligible_air_target(sim: &Simulation, rules: &RuleSet, aegis: u64) -> Option<u64> {
     crate::sim::combat::combat_targeting::greatest_threat_for_entity(
         &sim.substrate.entities,
+        &sim.substrate.module_rows,
         sim.occupancy(),
         rules,
         &sim.interner,
@@ -795,6 +796,7 @@ fn distributed_collection_flat_entry_clears_but_class_early_return_preserves() {
     actor.remember_distributed_fire_target(TargetKind::Entity(victim));
     let outcome = crate::sim::combat::combat_targeting::greatest_threat_for_entity(
         &sim.substrate.entities,
+        &sim.substrate.module_rows,
         sim.occupancy(),
         &rules,
         &sim.interner,

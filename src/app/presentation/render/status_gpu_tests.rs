@@ -1449,6 +1449,7 @@ fn native_status_controls(fixture: &'static str, type_name: &str, category: Enti
                     z: xyz[2],
                 });
                 entity.lifecycle.set_in_limbo_for_test(false);
+                let mut cloak_prior = None;
                 if let Some(repairing) = actor["repairing"].as_bool() {
                     crate::sim::arena_fixture::install_status_repair(&mut entity, repairing);
                 }
@@ -1467,7 +1468,7 @@ fn native_status_controls(fixture: &'static str, type_name: &str, category: Enti
                     );
                     let mut cloak = crate::sim::cloak_disguise::CloakRuntime::new(0);
                     cloak.set_state_for_test(state as i32);
-                    entity.cloak = Some(Box::new(cloak));
+                    cloak_prior = Some(cloak);
                 }
                 if actor["disguised"].as_bool().unwrap_or(false) {
                     let mut disguise = crate::sim::cloak_disguise::DisguiseRuntime::new(0);
@@ -1716,6 +1717,10 @@ fn native_status_controls(fixture: &'static str, type_name: &str, category: Enti
                 if let Some(manager) = capture_prior {
                     sim.substrate_mut_for_test()
                         .install_capture_manager_for_test(id, Some(manager));
+                }
+                if let Some(cloak) = cloak_prior {
+                    sim.substrate_mut_for_test()
+                        .install_cloak_for_test(id, Some(cloak));
                 }
                 sim.resubmit_entity_display_for_test(id);
                 if let Some(start) = actor["bomb_start_frame"].as_i64() {

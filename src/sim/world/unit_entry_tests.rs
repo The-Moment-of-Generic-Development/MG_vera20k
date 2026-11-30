@@ -725,12 +725,13 @@ fn compare_rows(json: &str, expected_count: usize, repair_projection: bool) {
                         blocker.advance_door(100);
                     }
                 }
-                if node["cloaked"].as_bool().unwrap_or(false) {
+                let cloaked = node["cloaked"].as_bool().unwrap_or(false);
+                sim.substrate.entities.insert(blocker);
+                if cloaked {
                     let mut cloak = crate::sim::cloak_disguise::CloakRuntime::new(100);
                     cloak.establish_unlimbo_fully_cloaked();
-                    blocker.cloak = Some(Box::new(cloak));
+                    sim.substrate.install_cloak_for_test(id, Some(cloak));
                 }
-                sim.substrate.entities.insert(blocker);
                 id
             };
             ids.push(id);

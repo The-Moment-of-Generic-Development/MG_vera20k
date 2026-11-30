@@ -4708,9 +4708,7 @@ fn start_uncloaking_for_damage(
     });
     let surfaced = world
         .substrate
-        .entities
-        .get_mut(target_id)
-        .and_then(|target| target.cloak.as_mut())
+        .cloak_mut(target_id)
         .map(|cloak| cloak.start_uncloaking(now, cloaking_speed, cloaking_stages, false));
     if surfaced.is_some_and(|result| result.play_sound) && sound_enabled {
         emit_configured_cloak_sound(

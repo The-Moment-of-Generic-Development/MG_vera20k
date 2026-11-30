@@ -684,6 +684,7 @@ fn gsi_08_01_a_shared_cell_offers_only_its_list_head() {
     // `TechnoClass::Greatest_Threat @ 0x006F8DF0` with the passive mask.
     let pick = crate::sim::combat::combat_targeting::greatest_threat_for_entity(
         &store,
+        &crate::sim::module_rows::ModuleRows::default(),
         &occupancy,
         &rules,
         &interner,
@@ -730,6 +731,7 @@ fn mapless_guard_pick(shell: &str) -> Option<u64> {
     let occupancy = mark_fixture_entities(&mut store);
     crate::sim::combat::combat_targeting::greatest_threat_for_entity(
         &store,
+        &crate::sim::module_rows::ModuleRows::default(),
         &occupancy,
         &rules,
         &interner,
@@ -775,6 +777,7 @@ fn ares_guarding_pick(art: &str, target: &str) -> Option<u64> {
     let occupancy = mark_fixture_entities(&mut store);
     crate::sim::combat::combat_targeting::greatest_threat_for_entity(
         &store,
+        &crate::sim::module_rows::ModuleRows::default(),
         &occupancy,
         &rules,
         &interner,
@@ -836,6 +839,7 @@ fn gsi_08_01_unarmed_building_loses_to_a_tank_at_equal_distance() {
     // `TechnoClass::Greatest_Threat @ 0x006F8DF0` with the passive mask.
     let pick = crate::sim::combat::combat_targeting::greatest_threat_for_entity(
         &store,
+        &crate::sim::module_rows::ModuleRows::default(),
         &occupancy,
         &rules,
         &interner,

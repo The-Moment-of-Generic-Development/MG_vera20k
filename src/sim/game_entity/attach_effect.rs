@@ -386,15 +386,12 @@ mod tests {
                         .lifecycle
                         .set_in_limbo_for_test(step["action"] == "limbo_on"),
                     "cloak_on" | "cloak_off" => {
-                        sim.substrate
-                            .entities
-                            .get_mut(target)
-                            .unwrap()
-                            .cloak
-                            .get_or_insert_with(|| {
-                                Box::new(crate::sim::cloak_disguise::CloakRuntime::new(0))
-                            })
-                            .set_state_for_test(if step["action"] == "cloak_on" { 1 } else { 0 });
+                        let mut cloak =
+                            sim.substrate.cloak(target).copied().unwrap_or_else(|| {
+                                crate::sim::cloak_disguise::CloakRuntime::new(0)
+                            });
+                        cloak.set_state_for_test(if step["action"] == "cloak_on" { 1 } else { 0 });
+                        sim.substrate.install_cloak_for_test(target, Some(cloak));
                     }
                     "pointer_expiry" => {
                         let held = sim
@@ -770,11 +767,7 @@ mod receiver {
                         )
                     });
                 if let Some((speed, stages)) = speed
-                    && let Some(cloak) = self
-                        .substrate
-                        .entities
-                        .get_mut(target)
-                        .and_then(|victim| victim.cloak.as_mut())
+                    && let Some(cloak) = self.substrate.cloak_mut(target)
                 {
                     cloak.start_uncloaking(self.session.binary_frame() as i32, speed, stages, true);
                 }
@@ -788,7 +781,7 @@ mod receiver {
                 return;
             };
             if matches!(
-                victim.cloak.as_ref().map(|cloak| cloak.state()),
+                self.substrate.cloak(target).map(|cloak| cloak.state()),
                 Some(1 | 2)
             ) {
                 return;
@@ -872,7 +865,7 @@ mod receiver {
             let own_settings = own_origin.settings(rules, &self.interner);
             let deactivated = victim.deactivated.is_offline();
             let hidden = matches!(
-                victim.cloak.as_ref().map(|cloak| cloak.state()),
+                self.substrate.cloak(target).map(|cloak| cloak.state()),
                 Some(1 | 2)
             );
             if !victim.seldom.ares.attach_effects.entries.is_empty()

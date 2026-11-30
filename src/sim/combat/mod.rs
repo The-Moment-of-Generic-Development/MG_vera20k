@@ -208,8 +208,9 @@ use receiver_call::infantry_prone_raw_damage;
 #[cfg(test)]
 pub(crate) use receiver_fixture::{
     BaseDefenseResponseTraceEntry, FixtureInstall, FixtureTrace, commit_area_damage_receivers,
-    commit_damage_events, emit_projectile_detonations, handle_entity_deaths, resolve_attacker_fire,
-    tick_combat, tick_combat_with_fog, tick_combat_with_fog_and_main_rng,
+    commit_damage_events, commit_damage_events_tracking_cloak, emit_projectile_detonations,
+    handle_entity_deaths, resolve_attacker_fire, resolve_attacker_fire_tracking_cloak, tick_combat,
+    tick_combat_with_fog, tick_combat_with_fog_and_main_rng,
 };
 #[cfg(any(test, feature = "test-support"))]
 use techno_death::fire_death_weapon_payload;

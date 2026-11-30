@@ -595,7 +595,10 @@ mod tests {
     /// The record of `entity`, an enemy's, captured for a local player whose
     /// sensor covers its cell (`TechnoClass::IsSensorVisibleToPlayer`), the
     /// observer the capture asks.
-    fn sensed_by_the_player(entity: &GameEntity) -> ObjectRecord {
+    fn sensed_by_the_player(
+        entity: &GameEntity,
+        cloak: Option<crate::sim::cloak_disguise::CloakRuntime>,
+    ) -> ObjectRecord {
         let mut sim = crate::sim::world::Simulation::new();
         *sim.interner_mut_for_test() = crate::sim::intern::test_interner();
         let viewer = sim.interner_mut_for_test().intern("SENSING-PLAYER");
@@ -607,6 +610,8 @@ mod tests {
         sim.fog_mut_for_test()
             .increment_sensor_at(viewer, cell(x), cell(y));
         sim.entities_mut_for_test().insert(entity.clone());
+        sim.substrate_mut_for_test()
+            .install_cloak_for_test(entity.stable_id(), cloak);
         crate::app::presentation::frame::PresentationFrame::of_test(
             &sim,
             crate::rules::ruleset::RuleSet::empty_for_test(),
@@ -633,11 +638,10 @@ mod tests {
             (15, true, true, 15),
         ] {
             cloak.set_building_stage_for_test(stage);
-            building.cloak = Some(Box::new(cloak));
             let building = if sensed {
-                sensed_by_the_player(&building)
+                sensed_by_the_player(&building, Some(cloak))
             } else {
-                ObjectRecord::of_test(&building)
+                ObjectRecord::of_test_with_cloak(&building, cloak)
             };
             let body = DrawState::for_entity(&building, 0, 3, observer);
             let anims = DrawState::for_building_slot_anims(&building, 0, 3, observer);

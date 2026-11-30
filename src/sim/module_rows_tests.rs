@@ -550,3 +550,53 @@ fn a_slave_manager_row_carries_its_bit_and_leaves_with_its_entity() {
     sim.substrate.forget_module_rows(16);
     assert!(sim.substrate.slave_manager(16).is_none());
 }
+
+/// §2.5.5 + E41: the cloak installer names the `Cloak` bit with the row it
+/// inserts, so the gate accepts the pair, and the row cannot outlive its
+/// entity.
+#[test]
+fn a_cloak_row_carries_its_bit_and_leaves_with_its_entity() {
+    let mut sim = crate::sim::world::Simulation::new();
+    sim.substrate
+        .entities
+        .insert(GameEntity::test_default(17, "MTNK", "Americans", 20, 10));
+    let index = BuiltinModule::Cloak.index();
+    // A Techno no rank, crate or Ares attached effect cloaked carries neither row
+    // nor bit.
+    assert!(sim.substrate.cloak(17).is_none());
+    assert!(
+        !sim.substrate
+            .entities
+            .get(17)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    sim.substrate.install_cloak(17, 0, false);
+    assert!(sim.substrate.cloak(17).is_some());
+    assert!(
+        sim.substrate
+            .entities
+            .get(17)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    crate::sim::external_modules::debug_check_module_rows(
+        &sim.substrate.entities,
+        &crate::sim::miner::MinerStore::default(),
+        &sim.substrate.module_rows,
+        crate::sim::external_modules::table(),
+    );
+    // Unlimbo's fully-cloaked arm keeps the one pair.
+    sim.substrate.install_cloak(17, 0, true);
+    assert!(
+        sim.substrate
+            .cloak(17)
+            .is_some_and(|cloak| cloak.state() == 2)
+    );
+    // A row cannot outlive its entity.
+    sim.substrate.entities.remove(17);
+    sim.substrate.forget_module_rows(17);
+    assert!(sim.substrate.cloak(17).is_none());
+}

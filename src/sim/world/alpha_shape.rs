@@ -416,9 +416,9 @@ impl Simulation {
         };
         if entity.in_limbo()
             || entity.deactivated.is_offline()
-            || entity
-                .cloak
-                .as_ref()
+            || self
+                .substrate
+                .cloak(entity.stable_id())
                 .is_some_and(|cloak| cloak.state() == 2)
             || crate::sim::movement::air_movement::current_fly_height(
                 entity,
@@ -503,6 +503,7 @@ impl Simulation {
                     invisible,
                     techno.seldom.discovery.owned_by_current_house(),
                     crate::sim::cloak_disguise::VisualCharacterQuery::sensor(true, false, false),
+                    self.substrate.cloak(techno.stable_id()),
                 );
                 let disguised = techno
                     .seldom

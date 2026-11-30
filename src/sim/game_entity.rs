@@ -201,9 +201,6 @@ pub struct GameEntity {
     pub animation: Option<Animation>,
     /// The harvester's hold, unload and harvest latches, a [`Miner`] that `sim::miner` owns; native notes: docs/zh-CN/game-entity-native-notes.md §miner
     pub miner: Option<Box<Miner>>,
-    /// The cloak state, progress and timers, a [`CloakRuntime`] that `sim::cloak_disguise` owns; native notes: docs/zh-CN/game-entity-native-notes.md §cloak
-    #[serde(default)]
-    pub cloak: Option<Box<CloakRuntime>>,
     /// Instance stealth grant; sim::cloak_disguise owns its mutations.
     #[serde(default)]
     pub(crate) stealth_ability: StealthAbility,
@@ -718,28 +715,6 @@ impl GameEntity {
         }
     }
 
-    /// Install the constructor/unlimbo cloak row and record its module bit.
-    ///
-    /// A grant is an installation: [`Self::modules`] bits mean
-    /// declared-or-installed, and the frame-end gate (§2.5.5) refuses a row whose
-    /// bit is missing. The construction stamp runs before Unlimbo installs this
-    /// row, so the row's installer is the one that names the bit.
-    pub(crate) fn install_cloak(&mut self, current_frame: i32, fully_cloaked: bool) {
-        crate::sim::cloak_disguise::CloakRuntime::install(
-            &mut self.cloak,
-            current_frame,
-            fully_cloaked,
-        );
-        self.note_module(crate::sim::entity_layout::BuiltinModule::Cloak, true);
-    }
-
-    /// The cloak AI's install for a row gained after construction (rank, crate or
-    /// Ares attached effect), recorded in [`Self::modules`] like [`Self::install_cloak`].
-    pub(crate) fn install_cloak_if_absent(&mut self, current_frame: i32) {
-        crate::sim::cloak_disguise::CloakRuntime::install_if_absent(&mut self.cloak, current_frame);
-        self.note_module(crate::sim::entity_layout::BuiltinModule::Cloak, true);
-    }
-
     /// Read-only Phobos shield state for presentation; native notes: docs/zh-CN/game-entity-native-notes.md §shield
     #[cfg(feature = "phobos")]
     pub fn shield(&self) -> Option<&crate::sim::shield::ShieldState> {
@@ -1069,6 +1044,7 @@ impl GameEntity {
         invisible: bool,
         owned_by_current_house: bool,
         query: crate::sim::cloak_disguise::VisualCharacterQuery,
+        cloak: Option<&crate::sim::cloak_disguise::CloakRuntime>,
     ) -> u8 {
         // FootClass::VisualCharacter (`0x004DA4E0`) takes a nonzero answer of
         // the locomotor's first: Tunnel's (`0x007291D0`) is Ripple (4), or
@@ -1081,7 +1057,7 @@ impl GameEntity {
         {
             return 4 + u8::from(query.forced());
         }
-        let stage = self.building_cloak_stage();
+        let stage = self.building_cloak_stage(cloak);
         if stage != 0 {
             return crate::sim::cloak_disguise::building_stage_visual_character(
                 stage,
@@ -1090,10 +1066,7 @@ impl GameEntity {
                 query,
             );
         }
-        let (state, progress) = self
-            .cloak
-            .as_ref()
-            .map_or((0, 0), |c| (c.state(), c.depth() as i32));
+        let (state, progress) = cloak.map_or((0, 0), |c| (c.state(), c.depth() as i32));
         crate::sim::cloak_disguise::visual_character(
             state,
             progress,
@@ -1107,10 +1080,11 @@ impl GameEntity {
     }
 
     /// A Building's fade stage, `BuildingClass+0x6ED` (0 opaque, 15 faded out); native notes: docs/zh-CN/game-entity-native-notes.md §building_cloak_stage
-    pub fn building_cloak_stage(&self) -> u8 {
-        self.cloak
-            .as_deref()
-            .map_or(0, crate::sim::cloak_disguise::CloakRuntime::building_stage)
+    pub fn building_cloak_stage(
+        &self,
+        cloak: Option<&crate::sim::cloak_disguise::CloakRuntime>,
+    ) -> u8 {
+        cloak.map_or(0, |cloak| cloak.building_stage())
     }
 
     pub(crate) fn door_phase(&self) -> crate::sim::door::DoorPhase {
@@ -1844,7 +1818,6 @@ impl GameEntity {
             on_bridge: Default::default(),
             animation: None,
             miner: None,
-            cloak: None,
             stealth_ability: StealthAbility::default(),
             spawn_manager: None,
             fall: ObjectFallState::default(),
@@ -2474,7 +2447,7 @@ mod tests {
             let mut cloak = CloakRuntime::new(0);
             cloak.set_state_for_test(row["state"].as_i64().unwrap() as i32);
             cloak.set_depth_for_test(row["depth"].as_i64().unwrap() as u32);
-            entity.cloak = Some(Box::new(cloak));
+            let cloak = Some(cloak);
             let owned = row["owned"].as_bool().unwrap();
             let query = if row["force"].as_bool().unwrap() {
                 crate::sim::cloak_disguise::VisualCharacterQuery::sensor(false, false, false)
@@ -2484,7 +2457,13 @@ mod tests {
                 )
             };
             assert_eq!(
-                entity.visual_character(row["stage"].as_i64().unwrap() as i32, false, owned, query),
+                entity.visual_character(
+                    row["stage"].as_i64().unwrap() as i32,
+                    false,
+                    owned,
+                    query,
+                    cloak.as_ref(),
+                ),
                 row["character"].as_u64().unwrap() as u8,
                 "native control {row}"
             );

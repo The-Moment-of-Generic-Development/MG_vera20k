@@ -952,15 +952,7 @@ mod tests {
         // observable from the resident callbacks alone.
         sim.fog.mark_visible_for_owner(soviet, 40, 30);
         for id in [older, newer] {
-            let cloak = sim
-                .substrate
-                .entities
-                .get_mut(id)
-                .unwrap()
-                .cloak
-                .as_mut()
-                .unwrap();
-            cloak.set_state_for_test(0);
+            sim.substrate.cloak_mut(id).unwrap().set_state_for_test(0);
         }
 
         let added =
@@ -971,14 +963,7 @@ mod tests {
             "non-Buildings prepend to FirstObject"
         );
         assert_eq!(
-            sim.substrate
-                .entities
-                .get(newer)
-                .unwrap()
-                .cloak
-                .as_ref()
-                .unwrap()
-                .state(),
+            sim.substrate.cloak(newer).unwrap().state(),
             0,
             "no CloakGenerator field means the vt+0x420 cloak arm never fires"
         );
@@ -988,14 +973,7 @@ mod tests {
         );
 
         for id in [older, newer] {
-            let cloak = sim
-                .substrate
-                .entities
-                .get_mut(id)
-                .unwrap()
-                .cloak
-                .as_mut()
-                .unwrap();
+            let cloak = sim.substrate.cloak_mut(id).unwrap();
             cloak.set_state_for_test(0);
         }
         let removed = resident_callbacks(|| {
@@ -1086,17 +1064,7 @@ mod tests {
             ],
             Some(&rules),
         );
-        assert_eq!(
-            sim.substrate
-                .entities
-                .get(1)
-                .unwrap()
-                .cloak
-                .as_ref()
-                .unwrap()
-                .state(),
-            0
-        );
+        assert_eq!(sim.substrate.cloak(1).unwrap().state(), 0);
         // ReadScenario/FullInit keep A8E7AC nonzero through authored
         // readers, so Object5F4F1B skips the ordinary class gate. The
         // successful Techno6F6CFE tail still establishes mode-one membership.
@@ -1110,17 +1078,7 @@ mod tests {
             .unwrap();
         let outside =
             sim.spawn_object_at_height("SUB", "Soviet", outside.0, outside.1, 0, 0, &rules);
-        assert_eq!(
-            sim.substrate
-                .entities
-                .get(inside)
-                .unwrap()
-                .cloak
-                .as_ref()
-                .unwrap()
-                .state(),
-            0
-        );
+        assert_eq!(sim.substrate.cloak(inside).unwrap().state(), 0);
         // No Unlimbo layer refuses on the playfield (Techno `0x006F6CA0`,
         // Object `0x005F4EC0`), so the runtime Unit places outside it like
         // the authored one. This map-less fixture skips class admission; with

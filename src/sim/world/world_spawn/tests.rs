@@ -3569,7 +3569,10 @@ Speed=6
         .spawn_object("SUB", "Americans", 6, 5, 0, &rules)
         .expect("cloakable Unit");
     let cloaked = sim.substrate.entities.get(sub).unwrap();
-    assert!(cloaked.cloak.is_some(), "Unlimbo installs the runtime row");
+    assert!(
+        sim.substrate.cloak(sub).is_some(),
+        "Unlimbo installs the runtime row"
+    );
     assert!(
         cloaked.modules.contains(BuiltinModule::Cloak.index()),
         "the row carries its bit: {:?}",
@@ -3580,6 +3583,6 @@ Speed=6
         .spawn_object("MTNK", "Americans", 7, 5, 0, &rules)
         .expect("plain Unit");
     let plain = sim.substrate.entities.get(tank).unwrap();
-    assert!(plain.cloak.is_none());
+    assert!(sim.substrate.cloak(tank).is_none());
     assert!(!plain.modules.contains(BuiltinModule::Cloak.index()));
 }

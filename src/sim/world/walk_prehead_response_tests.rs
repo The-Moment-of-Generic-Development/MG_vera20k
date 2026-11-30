@@ -239,14 +239,15 @@ fn fixture(row: &Value) -> (Simulation, RuleSet, OverlayTypeRegistry, u64, Optio
             .set_object_alive_for_test(input["obstacle_alive"].as_bool().unwrap_or(true));
         e.lifecycle.set_cell_marked_for_test(true);
         e.set_on_bridge(input["obstacle_deck"] == true);
+        let on_bridge = e.on_bridge();
         let mut cloak = CloakRuntime::new(0);
         cloak.set_state_for_test(input["cloak"].as_i64().unwrap_or(0) as i32);
-        e.cloak = Some(Box::new(cloak));
+        sim.substrate.install_cloak_for_test(other, Some(cloak));
         sim.substrate.occupancy.add(
             10,
             10,
             other,
-            if e.on_bridge() {
+            if on_bridge {
                 MovementLayer::Bridge
             } else {
                 MovementLayer::Ground
@@ -355,15 +356,7 @@ fn compare(sim: &Simulation, id: u64, other: Option<u64>, expected: &Value, row:
             row["input"]
         );
     }
-    let cloak = other.map(|other| {
-        *sim.substrate
-            .entities
-            .get(other)
-            .unwrap()
-            .cloak
-            .clone()
-            .unwrap()
-    });
+    let cloak = other.map(|other| *sim.substrate.cloak(other).unwrap());
     let logical = cloak.map_or([0; 6], |c| {
         [
             c.state(),

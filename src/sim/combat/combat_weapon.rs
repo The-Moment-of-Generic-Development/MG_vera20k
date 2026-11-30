@@ -1091,6 +1091,7 @@ pub(crate) fn techno_target_facts<'a>(
     is_ally: bool,
     rules: &'a RuleSet,
     interner: &'a StringInterner,
+    cloak: Option<&crate::sim::cloak_disguise::CloakRuntime>,
 ) -> TargetFacts<'a> {
     let cell = terrain.and_then(|grid| grid.cell(target.position.rx(), target.position.ry()));
     let cell_land_type = cell
@@ -1107,10 +1108,7 @@ pub(crate) fn techno_target_facts<'a>(
         },
         on_bridge: target.on_bridge(),
         cell_land_type,
-        submerged: target
-            .cloak
-            .as_ref()
-            .is_some_and(|cloak| cloak.state() != 0),
+        submerged: cloak.is_some_and(|cloak| cloak.state() != 0),
         is_ally,
     }
 }
@@ -1239,6 +1237,7 @@ pub(crate) fn select_weapon_index_against_in_query(
                     is_ally,
                     rules,
                     interner,
+                    world.substrate.cloak(target_id),
                 );
                 if let Some(cells) = cells
                     && let TargetFacts::Techno { flight, .. } = &mut facts

@@ -266,9 +266,9 @@ impl Simulation {
             return None;
         }
         if rules.ares()
-            && (parent
-                .cloak
-                .as_ref()
+            && (self
+                .substrate
+                .cloak(parent.stable_id())
                 .is_some_and(|cloak| cloak.state() >= 2)
                 || parent.deactivated.is_offline()
                 || parent.is_warped_out()

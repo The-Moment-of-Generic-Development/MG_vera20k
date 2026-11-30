@@ -106,6 +106,7 @@ impl<'a> EntryReadContext<'a> {
                 entity,
                 self.sim.session.binary_frame(),
                 self.sim.substrate.invulnerability(id),
+                self.sim.substrate.cloak(id),
             )
         };
         let facts = match self.facts {

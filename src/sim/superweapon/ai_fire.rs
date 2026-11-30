@@ -719,9 +719,9 @@ fn ares_spread_target(
                 .filter(|member| {
                     counted(sim, member, |entity| {
                         hostile_and_low(sim, rules, terrain, owner, entity)
-                            && !entity
-                                .cloak
-                                .as_ref()
+                            && !sim
+                                .substrate
+                                .cloak(entity.stable_id())
                                 .is_some_and(|cloak| cloak.is_fully_cloaked())
                             && (genetic
                                 || sim.can_be_perma_mind_controlled(entity.stable_id(), rules))
@@ -798,11 +798,11 @@ fn rally_entry(
             sim.resolved_terrain.as_ref(),
             None,
         ),
-        cloaked: entity
-            .cloak
-            .as_ref()
+        cloaked: sim
+            .substrate
+            .cloak(entity.stable_id())
             .is_some_and(|cloak| cloak.is_fully_cloaked())
-            || entity.building_cloak_stage() == 15,
+            || entity.building_cloak_stage(sim.substrate.cloak(entity.stable_id())) == 15,
     }
 }
 

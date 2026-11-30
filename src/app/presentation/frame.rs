@@ -182,7 +182,7 @@ struct Answers {
 }
 
 impl Answers {
-    fn of(entity: &GameEntity) -> Self {
+    fn of(entity: &GameEntity, cloak: Option<&crate::sim::cloak_disguise::CloakRuntime>) -> Self {
         Self {
             is_fully_deployed: entity.is_fully_deployed(),
             unit_deploying: entity.unit_deploying(),
@@ -199,7 +199,7 @@ impl Answers {
             infantry_sprite_pose: entity.infantry_sprite_pose(),
             building_online: entity.building_online(),
             has_airstrike_marker: entity.has_airstrike_marker(),
-            building_cloak_stage: entity.building_cloak_stage(),
+            building_cloak_stage: entity.building_cloak_stage(cloak),
             driver_killed: entity.driver_killed(),
             #[cfg(feature = "phobos")]
             is_power_plant_enhancer_active: entity.is_power_plant_enhancer_active(),
@@ -579,6 +579,7 @@ impl Seen {
                 observer.is_campaign,
                 false,
             ),
+            sim.substrate().cloak(entity.stable_id()),
         );
         let disguised_to = |viewer| {
             entity.is_disguised_to(
@@ -613,7 +614,7 @@ impl ObjectRecord {
             at.sim.substrate().rocking(entity.stable_id()).copied(),
             at.binary_frame,
         );
-        let answers = Answers::of(entity);
+        let answers = Answers::of(entity, at.sim.substrate().cloak(entity.stable_id()));
         // `object_location` on the live map, which placing, the HUD and the
         // radar all read.
         let location =
@@ -680,10 +681,14 @@ impl ObjectRecord {
                 .map(|miner| Miner {
                     harvesting: miner.harvesting(),
                 }),
-            cloak: entity.cloak.as_deref().map(|cloak| Cloak {
-                state: cloak.state(),
-                depth: cloak.depth(),
-            }),
+            cloak: at
+                .sim
+                .substrate()
+                .cloak(entity.stable_id())
+                .map(|cloak| Cloak {
+                    state: cloak.state(),
+                    depth: cloak.depth(),
+                }),
             capture_manager: at
                 .sim
                 .substrate()
@@ -1529,6 +1534,7 @@ impl ObjectRecord {
             &crate::rules::ruleset::RuleSet::empty_for_test(),
             None,
             Some(invulnerability),
+            None,
         )
     }
 
@@ -1556,6 +1562,7 @@ impl ObjectRecord {
             &crate::rules::ruleset::RuleSet::empty_for_test(),
             rocking,
             None,
+            None,
         )
     }
 
@@ -1571,24 +1578,41 @@ impl ObjectRecord {
             .expect("the object has a record")
     }
 
+    /// [`Self::of_test`] with the cloak row a test would give the entity,
+    /// since the module table is not part of a bare `GameEntity`.
+    pub(crate) fn of_test_with_cloak(
+        entity: &GameEntity,
+        cloak: crate::sim::cloak_disguise::CloakRuntime,
+    ) -> Self {
+        Self::of_test_world(
+            entity,
+            None,
+            &crate::rules::ruleset::RuleSet::empty_for_test(),
+            None,
+            None,
+            Some(cloak),
+        )
+    }
+
     /// [`Self::of_test`] on `terrain`'s map under `rules`.
     pub(crate) fn of_test_in(
         entity: &GameEntity,
         terrain: Option<&crate::map::resolved_terrain::ResolvedTerrainGrid>,
         rules: &crate::rules::ruleset::RuleSet,
     ) -> Self {
-        Self::of_test_world(entity, terrain, rules, None, None)
+        Self::of_test_world(entity, terrain, rules, None, None, None)
     }
 
     /// The record a frame builds for `entity` alone in an empty world under
-    /// `rules`, with `rocking` installed as the body's module row and
-    /// `invulnerability` as the curtain's.
+    /// `rules`, with `rocking` installed as the body's module row,
+    /// `invulnerability` as the curtain's and `cloak` as the cloak's.
     fn of_test_world(
         entity: &GameEntity,
         terrain: Option<&crate::map::resolved_terrain::ResolvedTerrainGrid>,
         rules: &crate::rules::ruleset::RuleSet,
         rocking: Option<crate::sim::rocking::RockingState>,
         invulnerability: Option<crate::sim::superweapon::invulnerability::InvulnerabilityState>,
+        cloak: Option<crate::sim::cloak_disguise::CloakRuntime>,
     ) -> Self {
         let mut sim = Simulation::new();
         *sim.interner_mut_for_test() = crate::sim::intern::test_interner();
@@ -1606,6 +1630,8 @@ impl ObjectRecord {
             .install_rocking_for_test(entity.stable_id(), rocking);
         sim.substrate_mut_for_test()
             .install_invulnerability_for_test(entity.stable_id(), invulnerability);
+        sim.substrate_mut_for_test()
+            .install_cloak_for_test(entity.stable_id(), cloak);
         PresentationFrame::of_test(&sim, rules)
             .object(entity.stable_id())
             .cloned()

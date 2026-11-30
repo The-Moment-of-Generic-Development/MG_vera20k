@@ -307,6 +307,7 @@ fn psycho_stops_the_cell_on_an_ally_while_hunt_still_sees_the_enemy_behind_it() 
     let scan = |sim: &Simulation, mask| {
         combat_targeting::greatest_threat_for_entity(
             &sim.substrate.entities,
+            &sim.substrate.module_rows,
             &cells,
             &rules,
             &sim.interner,
@@ -359,6 +360,7 @@ fn attack_friendlies_is_consumed_by_the_shared_ground_and_flat_scans() {
         for mask in [ScanMission::Guard, ScanMission::Hunt] {
             let result = combat_targeting::greatest_threat_for_entity(
                 &sim.substrate.entities,
+                &sim.substrate.module_rows,
                 &cells,
                 &rules,
                 &sim.interner,

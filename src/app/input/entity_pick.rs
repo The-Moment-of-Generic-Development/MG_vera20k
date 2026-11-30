@@ -21,6 +21,11 @@ use crate::sim::world::ControlProjection;
 /// mutation of authoritative entities. Native callers/tests retain raw geometry.
 pub(crate) trait PickSource: Copy {
     fn entities(&self) -> &EntityStore;
+    /// The cloak row of `id`, when the source owns a module table. A bare
+    /// EntityStore has none.
+    fn cloak(&self, _id: u64) -> Option<&crate::sim::cloak_disguise::CloakRuntime> {
+        None
+    }
     /// Type facts are supplied by the live presentation view. Bare stores used
     /// for Tactical6DA380 fixtures have no rules and leave Display's gate open.
     fn type_invisible(&self, _entity: &crate::sim::game_entity::GameEntity) -> bool {
@@ -94,6 +99,9 @@ impl PickSource for &crate::sim::world::Simulation {
     fn entities(&self) -> &EntityStore {
         crate::sim::world::Simulation::entities(self)
     }
+    fn cloak(&self, id: u64) -> Option<&crate::sim::cloak_disguise::CloakRuntime> {
+        self.substrate().cloak(id)
+    }
     fn first_ground_cell_object(&self, cell: (u16, u16)) -> Option<CellObjectMember> {
         crate::sim::world::Simulation::first_ground_cell_object(self, cell)
     }
@@ -139,6 +147,9 @@ impl PickSource for PresentedWorld<'_> {
     }
     fn entities(&self) -> &EntityStore {
         self.sim.entities()
+    }
+    fn cloak(&self, id: u64) -> Option<&crate::sim::cloak_disguise::CloakRuntime> {
+        self.sim.substrate().cloak(id)
     }
     fn screen_position(&self, entity: &crate::sim::game_entity::GameEntity) -> (f32, f32) {
         let (x, y) = crate::render::locomotor_visual::screen_position(entity);
@@ -672,6 +683,7 @@ pub(crate) fn band_rect_contains_drawn_object(
 /// derive this byte too. Tooltips retain their separately repeated gate.
 pub(crate) fn pick_admits_object(
     entity: &crate::sim::game_entity::GameEntity,
+    cloak: Option<&crate::sim::cloak_disguise::CloakRuntime>,
     fog: Option<&FogState>,
     player: Option<InternedId>,
 ) -> bool {
@@ -684,10 +696,7 @@ pub(crate) fn pick_admits_object(
     //6DA3FF reads retained Techno+41A. Its owner classifies this at
     // InitManagers6F3F43 and ChangeOwner70173B; save/load preserves the byte.
     entity.seldom.discovery.owned_by_current_house()
-        || !entity
-            .cloak
-            .as_ref()
-            .is_some_and(|cloak| cloak.is_fully_cloaked())
+        || !cloak.is_some_and(|cloak| cloak.is_fully_cloaked())
         || fog.senses_object_for_house(player, entity)
 }
 
@@ -1578,7 +1587,7 @@ pub(crate) fn pick_object_at_point<'a>(
         let distance = pick_distance_sq(sx - world_x, sy - world_y) as i32;
         if distance < PICK_DISTANCE_THRESHOLD as i32
             && best.is_none_or(|(_, best_distance)| distance < best_distance)
-            && pick_admits_object(entity, fog, player)
+            && pick_admits_object(entity, source.cloak(entity.stable_id()), fog, player)
             && !source.conceals(entity)
             && !source.invisible_in_game_building(entity)
         {
@@ -1593,7 +1602,8 @@ pub(crate) fn pick_object_at_point<'a>(
             CellObjectMember::Entity(id) => entities
                 .get(id)
                 .filter(|entity| {
-                    pick_admits_object(entity, fog, player) && !source.conceals(entity)
+                    pick_admits_object(entity, source.cloak(entity.stable_id()), fog, player)
+                        && !source.conceals(entity)
                 })
                 .map(|_| CellObjectMember::Entity(id)),
             terrain => Some(terrain),
@@ -1607,7 +1617,8 @@ pub(crate) fn pick_object_at_point<'a>(
         CellObjectMember::Entity(id) => {
             let entity = entities.get(id)?;
             (entity.seldom.discovery.owned_by_current_house()
-                || !source.type_invisible(entity) && !faded_out_unsensed(entity, fog, player))
+                || !source.type_invisible(entity)
+                    && !faded_out_unsensed(entity, source.cloak(entity.stable_id()), fog, player))
             .then_some(picked)
         }
         CellObjectMember::Terrain(_) => Some(picked),
@@ -1622,11 +1633,12 @@ pub(crate) fn pick_object_at_point<'a>(
 /// test on the object it returns.
 fn faded_out_unsensed(
     entity: &crate::sim::game_entity::GameEntity,
+    cloak: Option<&crate::sim::cloak_disguise::CloakRuntime>,
     fog: Option<&FogState>,
     player: Option<InternedId>,
 ) -> bool {
     entity.category() == EntityCategory::Structure
-        && entity.building_cloak_stage() == 15
+        && cloak.is_some_and(|cloak| cloak.building_stage() == 15)
         && fog
             .zip(player)
             .is_some_and(|(fog, player)| !fog.senses_object_for_house(player, entity))
@@ -1993,10 +2005,11 @@ mod tests {
         let typ = sim.intern("GAPOWR");
         *sim.fog_mut_for_test() = FogState::new(32, 32);
         sim.fog_mut_for_test().reveal_all_for_owner(viewer);
-        let mut building = item83_entity(1, 10, 10, other, typ, EntityCategory::Structure, false);
-        building.cloak = Some(Box::new(CloakRuntime::new(0)));
+        let building = item83_entity(1, 10, 10, other, typ, EntityCategory::Structure, false);
         let (x, y) = crate::render::locomotor_visual::screen_position(&building);
         sim.entities_mut_for_test().insert(building);
+        sim.substrate_mut_for_test()
+            .install_cloak_for_test(1, Some(CloakRuntime::new(0)));
         sim.occupancy_mut().add(
             10,
             10,
@@ -2010,12 +2023,10 @@ mod tests {
         // ProcessClickCoords692529..69257F repeats the cloak gate after the
         // chosen fallback; sharing the picker must preserve hover's refusal.
         for (cloak_state, expected) in [(0, Some(1)), (2, None)] {
-            sim.entity_mut_for_test(1)
-                .unwrap()
-                .cloak
-                .as_mut()
-                .unwrap()
-                .set_state_for_test(cloak_state);
+            let mut cloak = *sim.substrate().cloak(1).unwrap();
+            cloak.set_state_for_test(cloak_state);
+            sim.substrate_mut_for_test()
+                .install_cloak_for_test(1, Some(cloak));
             assert_eq!(
                 pick_entity_at_point(
                     &sim,
@@ -2456,9 +2467,10 @@ mod tests {
                 .set_owned_by_current_house_for_test(retained_owned);
             let mut cloak = CloakRuntime::new(0);
             cloak.set_state_for_test(cloak_state);
-            entity.cloak = Some(Box::new(cloak));
             let world = crate::render::locomotor_visual::screen_position(&entity);
             sim.entities_mut_for_test().insert(entity);
+            sim.substrate_mut_for_test()
+                .install_cloak_for_test(1, Some(cloak));
             sim.resubmit_entity_display_for_test(1);
             let order =
                 crate::app::presentation::instances::tactical_entity_encounter_order(&sim, None);
@@ -2466,7 +2478,7 @@ mod tests {
             let expected = admitted.then_some(1);
             assert_eq!(
                 pick_entity_at_point(
-                    sim.entities(),
+                    &sim,
                     &order,
                     Some(sim.fog()),
                     Some("viewer"),

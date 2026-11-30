@@ -380,7 +380,7 @@ impl Simulation {
             && self.substrate.capture_manager(id).is_none()
             && entity.spawn_manager.is_none()
             && self.substrate.slave_manager(id).is_none()
-            && entity.cloak.is_none()
+            && self.substrate.cloak(id).is_none()
             && self.substrate.rocking(id).is_none()
             && entity.passenger_role().occupants().is_empty()
             && !entity.berserk.is_active()
@@ -456,7 +456,18 @@ impl Simulation {
         let in_tube = self.substrate.active_tube(id).is_some();
         let bomb = self.substrate.bomb(id).is_some();
         let rocking = self.substrate.rocking(id);
-        let idle = infantry_rests(entity, object, behind_anim, in_tube, bomb, self.substrate.capture_manager(id).is_some(), self.substrate.slave_manager(id).is_some(), rocking)
+        let cloak = self.substrate.cloak(id);
+        let idle = infantry_rests(
+            entity,
+            object,
+            behind_anim,
+            in_tube,
+            bomb,
+            self.substrate.capture_manager(id).is_some(),
+            self.substrate.slave_manager(id).is_some(),
+            cloak,
+            rocking,
+        )
             && matches!(
                 entity.mission.current().known(),
                 Some(MissionType::Guard | MissionType::AreaGuard)
@@ -529,6 +540,7 @@ fn infantry_rests(
     bomb: bool,
     captured: bool,
     enslaves: bool,
+    cloak: Option<&crate::sim::cloak_disguise::CloakRuntime>,
     rocking: Option<&crate::sim::rocking::RockingState>,
 ) -> bool {
     object.idle_rate == 0
@@ -554,7 +566,7 @@ fn infantry_rests(
         && !enslaves
         && !captured
         && entity.spawn_manager.is_none()
-        && entity.cloak.is_none()
+        && cloak.is_none()
         && entity.native_stage().rests()
         && entity.mission_leaf.foot_idle_entry_latch() == 0
         && entity.pending_entry().is_none()

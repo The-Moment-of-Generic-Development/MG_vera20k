@@ -70,6 +70,7 @@ impl FlyingCredits {
                 observer.is_campaign,
                 false,
             ),
+            sim.substrate().cloak(actor.stable_id()),
         ) == 5
         {
             return;

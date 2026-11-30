@@ -203,7 +203,7 @@ impl TacticalCaptureSession {
                 // Read the existing cloak/type owners, without advancing a
                 // timer or inferring a phase from the rendered pixels. Signed
                 // +224 progress is what the native visual query consumes.
-                let cloak = if let Some(cloak) = entity.cloak.as_ref() {
+                let cloak = if let Some(cloak) = sim.substrate().cloak(entity.stable_id()) {
                     let rules = state.rules().context("cloak observation rules absent")?;
                     let object = rules
                         .object(type_name)

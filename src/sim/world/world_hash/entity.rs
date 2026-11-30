@@ -101,8 +101,8 @@ fn hash_mission_leaf(leaf: &crate::sim::mission::MissionLeafState, hasher: &mut 
 /// `damage_fires` for the damage-fire row (E34), `tube` for the foot tube row
 /// (E35), `rocking` for the body-rocking row (E36), `invulnerability` for the
 /// curtain row (E37), `bomb` for the carried bomb (E38), `capture_manager`
-/// for the mind-control manager row (E39) and `slave_manager` for the master's
-/// manager row (E40).
+/// for the mind-control manager row (E39), `slave_manager` for the master's
+/// manager row (E40) and `cloak` for the runtime cloak row (E41).
 pub(super) fn hash_entity_owed(
     entity: &GameEntity,
     frame: u32,
@@ -117,6 +117,7 @@ pub(super) fn hash_entity_owed(
     bomb: Option<&crate::sim::bomb::Bomb>,
     capture_manager: Option<&crate::sim::capture_manager::CaptureManagerState>,
     slave_manager: Option<&crate::sim::slave_manager::SlaveManager>,
+    cloak: Option<&crate::sim::cloak_disguise::CloakRuntime>,
     hasher: &mut StateHasher,
 ) {
     entity.stable_id().hash(hasher);
@@ -725,20 +726,7 @@ pub(super) fn hash_entity_owed(
     if entity.cloak_attached() {
         b"ares-attached-stealth-v1".hash(hasher);
     }
-    if let Some(cloak) = entity.cloak.as_ref() {
-        1u8.hash(hasher);
-        cloak.state().hash(hasher);
-        cloak.depth().hash(hasher);
-        cloak.step_delta().hash(hasher);
-        cloak.step_timer().timer().start_frame().hash(hasher);
-        cloak.step_timer().speed().hash(hasher);
-        cloak.step_timer().timer().duration().hash(hasher);
-        cloak.recloak_delay().start_frame().hash(hasher);
-        cloak.recloak_delay().duration().hash(hasher);
-        cloak.building_stage().hash(hasher);
-    } else {
-        0u8.hash(hasher);
-    }
+    crate::sim::module_rows::hash_cloak(cloak, hasher);
     if let Some(disguise) = entity.seldom.disguise.as_ref() {
         1u8.hash(hasher);
         disguise.hash_state(hasher);

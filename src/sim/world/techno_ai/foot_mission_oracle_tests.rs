@@ -985,6 +985,7 @@ fn assert_recorded_scores(fixture: &SuppliedFootFixture, rules: &RuleSet, row: &
                 .unwrap();
             let actual = calculate_threat_score(
                 &fixture.sim.substrate.entities,
+                &fixture.sim.substrate.module_rows,
                 fixture.actor,
                 candidate,
                 rules,

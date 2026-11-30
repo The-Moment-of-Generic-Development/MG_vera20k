@@ -314,9 +314,9 @@ impl<'a> FireSubject<'a> {
                 }),
             transporter_cloaked: self.rules.ares()
                 && transport.is_some_and(|transport| {
-                    transport
-                        .cloak
-                        .as_ref()
+                    self.world
+                        .substrate
+                        .cloak(transport.stable_id())
                         .is_some_and(|cloak| cloak.state() != 0)
                 }),
             wave_live: self.world.active_wave_id(firer.stable_id()).is_some(),
@@ -334,7 +334,11 @@ impl<'a> FireSubject<'a> {
                 != 0,
             ammo: firer.ammo().map_or(-1, |ammo| ammo.current()),
             firing_frame: firer.unit_firing_counter.get(),
-            cloak_state: firer.cloak.as_ref().map_or(0, |cloak| cloak.state()),
+            cloak_state: self
+                .world
+                .substrate
+                .cloak(firer.stable_id())
+                .map_or(0, |cloak| cloak.state()),
             current_weapon: combat_weapon::attacker_facts(firer, obj).current_weapon_number,
             draining_me: firer.drain.draining_me().is_some(),
             // [`FirerPart::facts`] links these to the target.
@@ -801,6 +805,7 @@ impl FireQuery for WorldQuery<'_, '_> {
                     self.house_allied(subject.firer.owner(), entity.owner()),
                     subject.rules,
                     &subject.world.interner,
+                    subject.world.substrate.cloak(entity.stable_id()),
                 )
             })
             .or_else(|| {
@@ -832,6 +837,7 @@ impl FireQuery for WorldQuery<'_, '_> {
             invisible,
             subject.world.shared_owned_by_current_house(target),
             crate::sim::cloak_disguise::VisualCharacterQuery::sensor(true, sensed, false),
+            subject.world.substrate.cloak(target.stable_id()),
         ))
     }
 

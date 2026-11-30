@@ -339,8 +339,8 @@ fn cell_fog_sensor_and_cloak_state_roundtrips_with_hash() {
     );
     let mut cloak = CloakRuntime::new(0);
     cloak.establish_unlimbo_fully_cloaked();
-    entity.cloak = Some(Box::new(cloak));
     sim.substrate.entities.insert(entity);
+    sim.substrate.install_cloak_for_test(entity_id, Some(cloak));
     // Native in-scenario load restarts Scenario RNG from Seed0; isolate
     // fog/sensor/cloak persistence on that same post-load cursor.
     sim.scenario_rng = crate::sim::rng::SimRng::new(0);
@@ -353,10 +353,9 @@ fn cell_fog_sensor_and_cloak_state_roundtrips_with_hash() {
     assert_eq!(restored.fog.fogged_objects().len(), 1);
     assert!(restored.fog.has_sensor_for_house(viewer, 3, 3));
     assert!(restored.fog.is_cloaked_by_house(7, 3, 3));
-    let restored_entity = restored.substrate.entities.get(entity_id).unwrap();
     assert_eq!(
-        restored_entity.cloak,
-        sim.substrate.entities.get(entity_id).unwrap().cloak
+        restored.substrate.cloak(entity_id),
+        sim.substrate.cloak(entity_id)
     );
 }
 

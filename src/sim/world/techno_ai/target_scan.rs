@@ -906,6 +906,7 @@ impl Simulation {
         let _area = crate::sim::frame_profile::area(crate::sim::frame_profile::phase::TARGETING);
         crate::sim::combat::combat_targeting::greatest_threat_for_entity(
             &self.substrate.entities,
+            &self.substrate.module_rows,
             &self.substrate.occupancy,
             rules,
             &self.interner,

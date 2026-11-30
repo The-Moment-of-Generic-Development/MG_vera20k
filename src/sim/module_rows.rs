@@ -19,6 +19,7 @@ use crate::rules::recoil::{RecoilConfig, RecoilControl};
 use crate::sim::anim_class::{AnimId, DamageFires};
 use crate::sim::bomb::Bomb;
 use crate::sim::capture_manager::CaptureManagerState;
+use crate::sim::cloak_disguise::CloakRuntime;
 use crate::sim::entity_layout::BuiltinModule;
 use crate::sim::module_pool::ModulePool;
 use crate::sim::movement::tube_movement::LowBridgeTubeMovementState;
@@ -95,6 +96,13 @@ pub(crate) struct ModuleRows {
     /// Native notes: docs/zh-CN/game-entity-native-notes.md §slave_manager
     #[serde(default)]
     pub(crate) slave_manager: ModulePool<SlaveManager>,
+    /// Techno's runtime cloak (state, `CloakProgress +0x224`, the re-cloak
+    /// `+0x240/+0x248` pair and a Building's fade stage `+0x6ED`): installed by
+    /// the constructor/Unlimbo and by the cloak AI when a rank, crate or Ares
+    /// attached effect first grants the ability, and kept for the entity's life
+    /// once installed. Native notes: docs/zh-CN/game-entity-native-notes.md §cloak
+    #[serde(default)]
+    pub(crate) cloak: ModulePool<CloakRuntime>,
 }
 
 impl ModuleRows {
@@ -107,6 +115,11 @@ impl ModuleRows {
     /// slave deposit query).
     pub(crate) fn slave_manager(&self, id: u64) -> Option<&SlaveManager> {
         self.slave_manager.get(id)
+    }
+    /// The cloak row, for readers that hold the table alone (the threat
+    /// scan's candidate facts).
+    pub(crate) fn cloak(&self, id: u64) -> Option<&CloakRuntime> {
+        self.cloak.get(id)
     }
 }
 
@@ -635,6 +648,80 @@ impl ObjectSubstrate {
         }
     }
 
+    /// The cloak row of `id`, if any: state, progress, timers and fade stage.
+    pub fn cloak(&self, id: u64) -> Option<&CloakRuntime> {
+        self.module_rows.cloak.get(id)
+    }
+
+    /// The cloak row of `id`, mutably: every state and timer write rewrites it.
+    pub(crate) fn cloak_mut(&mut self, id: u64) -> Option<&mut CloakRuntime> {
+        self.module_rows.cloak.get_mut(id)
+    }
+
+    /// Install (or materialize) the constructor/unlimbo cloak row and its bit.
+    ///
+    /// An existing row keeps its progress; `fully_cloaked` sets Unlimbo's state 2
+    /// only (`UnitClass::Unlimbo @ 0x00737BD7..0x00737BEB`), and re-installing
+    /// never restarts the timers.
+    pub(crate) fn install_cloak(&mut self, id: u64, current_frame: i32, fully_cloaked: bool) {
+        let ObjectSubstrate {
+            entities,
+            module_rows,
+            ..
+        } = self;
+        let Some(entity) = entities.get_mut(id) else {
+            return;
+        };
+        let mut cloak = module_rows
+            .cloak
+            .get(id)
+            .copied()
+            .unwrap_or_else(|| CloakRuntime::new(current_frame));
+        if fully_cloaked {
+            cloak.establish_unlimbo_fully_cloaked();
+        }
+        install_cloak_row(module_rows, entity, Some(cloak));
+    }
+
+    /// The cloak AI's install for a row gained after construction (rank, crate or
+    /// Ares attached effect): create it only when absent, and record the bit.
+    pub(crate) fn install_cloak_if_absent(&mut self, id: u64, current_frame: i32) {
+        let ObjectSubstrate {
+            entities,
+            module_rows,
+            ..
+        } = self;
+        let Some(entity) = entities.get_mut(id) else {
+            return;
+        };
+        let cloak = module_rows
+            .cloak
+            .get(id)
+            .copied()
+            .unwrap_or_else(|| CloakRuntime::new(current_frame));
+        install_cloak_row(module_rows, entity, Some(cloak));
+    }
+
+    /// Client tests install the row through the substrate: `None` clears it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn install_cloak_for_test(&mut self, id: u64, cloak: Option<CloakRuntime>) {
+        let ObjectSubstrate {
+            entities,
+            module_rows,
+            ..
+        } = self;
+        let Some(entity) = entities.get_mut(id) else {
+            return;
+        };
+        install_cloak_row(module_rows, entity, cloak);
+    }
+
+    fn note_cloak_row(&mut self, id: u64, installed: bool) {
+        if let Some(entity) = self.entities.get_mut(id) {
+            entity.note_module(BuiltinModule::Cloak, installed);
+        }
+    }
+
     fn note_rocking_row(&mut self, id: u64, installed: bool) {
         if let Some(entity) = self.entities.get_mut(id) {
             entity.note_module(BuiltinModule::Rocking, installed);
@@ -691,6 +778,7 @@ impl ObjectSubstrate {
         self.module_rows.bomb.remove(id);
         self.module_rows.capture_manager.remove(id);
         self.module_rows.slave_manager.remove(id);
+        self.module_rows.cloak.remove(id);
     }
 
     /// Re-name the bits of every row that moved to the module table.
@@ -710,6 +798,7 @@ impl ObjectSubstrate {
         let bombs: Vec<u64> = self.module_rows.bomb.ids().collect();
         let capture_managers: Vec<u64> = self.module_rows.capture_manager.ids().collect();
         let slave_managers: Vec<u64> = self.module_rows.slave_manager.ids().collect();
+        let cloaks: Vec<u64> = self.module_rows.cloak.ids().collect();
         for id in behind_anims {
             self.note_behind_anim_row(id, true);
         }
@@ -743,6 +832,9 @@ impl ObjectSubstrate {
         }
         for id in slave_managers {
             self.note_slave_manager_row(id, true);
+        }
+        for id in cloaks {
+            self.note_cloak_row(id, true);
         }
     }
 }
@@ -1028,6 +1120,24 @@ pub(crate) fn hash_capture_manager(
     }
 }
 
+/// The one place a cloak row and its bit are installed together: the
+/// constructor, Unlimbo and the cloak AI all write through it, and `None`
+/// clears both.
+pub(crate) fn install_cloak_row(
+    rows: &mut ModuleRows,
+    entity: &mut crate::sim::game_entity::GameEntity,
+    cloak: Option<CloakRuntime>,
+) {
+    let id = entity.stable_id();
+    entity.note_module(BuiltinModule::Cloak, cloak.is_some());
+    match cloak {
+        Some(cloak) => rows.cloak.insert(id, cloak),
+        None => {
+            rows.cloak.remove(id);
+        }
+    }
+}
+
 /// The one place a slave-manager row and its bit are installed together:
 /// `Init_Managers` runs inside the construction stamp, and the hand-off moves
 /// the same manager between two entities, clearing the giver's bit with its row.
@@ -1056,6 +1166,26 @@ pub(crate) fn hash_slave_manager(
     if let Some(manager) = manager {
         b"slave-manager-v209".hash(hasher);
         manager.hash(hasher);
+    }
+}
+
+/// Hash the cloak row exactly where the entity's `Option<Box<CloakRuntime>>`
+/// field was hashed (`1u8`, then the row's words; `0u8` when absent), so
+/// moving the row keeps the state digest byte for byte.
+pub(crate) fn hash_cloak(cloak: Option<&CloakRuntime>, hasher: &mut impl std::hash::Hasher) {
+    if let Some(cloak) = cloak {
+        1u8.hash(hasher);
+        cloak.state().hash(hasher);
+        cloak.depth().hash(hasher);
+        cloak.step_delta().hash(hasher);
+        cloak.step_timer().timer().start_frame().hash(hasher);
+        cloak.step_timer().speed().hash(hasher);
+        cloak.step_timer().timer().duration().hash(hasher);
+        cloak.recloak_delay().start_frame().hash(hasher);
+        cloak.recloak_delay().duration().hash(hasher);
+        cloak.building_stage().hash(hasher);
+    } else {
+        0u8.hash(hasher);
     }
 }
 

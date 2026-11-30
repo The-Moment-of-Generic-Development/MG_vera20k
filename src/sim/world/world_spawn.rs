@@ -2439,9 +2439,7 @@ impl Simulation {
         // Only UnitClass owns the direct Unlimbo state write, and it tests the
         // copied runtime Cloakable byte rather than rank-granted CLOAK.
         let fully_cloaked = category == EntityCategory::Unit && intrinsic_cloak && !in_playfield;
-        if let Some(entity) = substrate.entities.get_mut(stable_id) {
-            entity.install_cloak(frame, fully_cloaked);
-        }
+        substrate.install_cloak(stable_id, frame, fully_cloaked);
     }
 
     /// `UnitClass::Deploy @ 0x007393C0`: a stopped unit whose DeploysInto

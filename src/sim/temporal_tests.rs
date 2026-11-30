@@ -2231,6 +2231,7 @@ fn only_a_temporal_scanner_acquires_a_warped_enemy() {
     let acquire = |sim: &Simulation, scanner: u64| {
         crate::sim::combat::combat_targeting::greatest_threat_for_entity(
             &sim.substrate.entities,
+            &sim.substrate.module_rows,
             &sim.substrate.occupancy,
             &rules,
             &sim.interner,

@@ -82,6 +82,7 @@ fn custom_armor_selection_preserves_numeric_zero_and_secondary_first_order() {
             false,
             &rules,
             &sim.interner,
+            sim.substrate.cloak(target),
         );
         assert_eq!(
             what_weapon_should_i_use(
@@ -205,6 +206,7 @@ fn custom_armor_threat_score_consumes_both_effectiveness_terms() {
         let (sim, scorer, target) = scene(&rules);
         let result = greatest_threat::calculate_threat_score(
             &sim.substrate.entities,
+            &sim.substrate.module_rows,
             scorer,
             target,
             &rules,

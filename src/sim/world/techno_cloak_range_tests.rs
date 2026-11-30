@@ -40,10 +40,16 @@ fn placed_sub_with_attack(
     assert!(actor.lifecycle.cell_marked());
     assert!(!actor.lifecycle.in_limbo());
     assert_eq!(actor.health.current(), sub_type.strength);
-    assert_eq!(actor.cloak.as_ref().unwrap().state(), 0);
+    assert_eq!(sim.substrate.cloak(sub).unwrap().state(), 0);
     let frame = sim.session.binary_frame() as i32;
     assert!(actor.seldom.rearm_timer.timer().expired(frame));
-    assert!(actor.cloak.as_ref().unwrap().recloak_delay().expired(frame));
+    assert!(
+        sim.substrate
+            .cloak(sub)
+            .unwrap()
+            .recloak_delay()
+            .expired(frame)
+    );
     assert!(sim.houses[&owner].is_human());
     assert!(sim.apply_command(
         "Americans",
@@ -83,17 +89,7 @@ fn retail_sub_in_range_attack_blocks_cloak_before_weapon_rearm() {
     );
     let grid = sim.path_grid_snapshot().unwrap();
     sim.advance_tick(&[], Some(rules), Some(&grid), None, 67);
-    assert_eq!(
-        sim.substrate
-            .entities
-            .get(sub)
-            .unwrap()
-            .cloak
-            .as_ref()
-            .unwrap()
-            .state(),
-        0
-    );
+    assert_eq!(sim.substrate.cloak(sub).unwrap().state(), 0);
 }
 
 #[test]
@@ -110,7 +106,7 @@ fn retail_sub_finishes_cloak_with_distant_attack_retained() {
         sim.advance_tick(&[], Some(rules), Some(&grid), None, 67);
     }
     let actor = sim.substrate.entities.get(sub).unwrap();
-    assert_eq!(actor.cloak.as_ref().unwrap().state(), 2);
+    assert_eq!(sim.substrate.cloak(sub).unwrap().state(), 2);
     assert_eq!(
         actor.attack_target.target(),
         Some(TargetKind::Entity(target))

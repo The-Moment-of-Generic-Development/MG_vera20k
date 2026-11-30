@@ -56,17 +56,7 @@ fn stock_cloak_producer_healthy_trace_uses_type_speed_and_no_rng() {
         None,
         &mut crate::sim::world::FrameEffects::default(),
     );
-    assert_eq!(
-        sim.substrate
-            .entities
-            .get(id)
-            .unwrap()
-            .cloak
-            .as_ref()
-            .unwrap()
-            .state(),
-        1
-    );
+    assert_eq!(sim.substrate.cloak(id).unwrap().state(), 1);
     assert_eq!(sim.scenario_rng.logical_state(), before);
     let entity = sim.substrate.entities.get(id).unwrap();
     assert!(matches!(
@@ -99,17 +89,7 @@ fn stock_cloak_producer_healthy_trace_uses_type_speed_and_no_rng() {
             &mut crate::sim::world::FrameEffects::default(),
         );
     }
-    assert_eq!(
-        sim.substrate
-            .entities
-            .get(id)
-            .unwrap()
-            .cloak
-            .as_ref()
-            .unwrap()
-            .state(),
-        2
-    );
+    assert_eq!(sim.substrate.cloak(id).unwrap().state(), 2);
     assert_eq!(
         sim.sound_events.len(),
         1,
@@ -127,7 +107,8 @@ fn stock_cloak_producer_weapons_factory_contact_blocks_entry() {
         .entities
         .get_mut(id)
         .unwrap()
-        .seldom.radio_contacts
+        .seldom
+        .radio_contacts
         .insert(yard);
     tick_stock_cloak_producer(
         &mut sim,
@@ -136,23 +117,14 @@ fn stock_cloak_producer_weapons_factory_contact_blocks_entry() {
         None,
         &mut crate::sim::world::FrameEffects::default(),
     );
-    assert_eq!(
-        sim.substrate
-            .entities
-            .get(id)
-            .unwrap()
-            .cloak
-            .as_ref()
-            .unwrap()
-            .state(),
-        0
-    );
+    assert_eq!(sim.substrate.cloak(id).unwrap().state(), 0);
 
     sim.substrate
         .entities
         .get_mut(id)
         .unwrap()
-        .seldom.radio_contacts
+        .seldom
+        .radio_contacts
         .remove(yard);
     tick_stock_cloak_producer(
         &mut sim,
@@ -161,17 +133,7 @@ fn stock_cloak_producer_weapons_factory_contact_blocks_entry() {
         None,
         &mut crate::sim::world::FrameEffects::default(),
     );
-    assert_eq!(
-        sim.substrate
-            .entities
-            .get(id)
-            .unwrap()
-            .cloak
-            .as_ref()
-            .unwrap()
-            .state(),
-        1
-    );
+    assert_eq!(sim.substrate.cloak(id).unwrap().state(), 1);
 }
 
 #[test]
@@ -180,11 +142,7 @@ fn chrono_warp_surfaces_a_fully_cloaked_sub() {
     // `vt+0x1D4`/`vt+0x1D8` WarpIn/WarpOut. `StartUncloaking(0)` owns the cue.
     let (mut sim, rules, id) = spawned_sub();
     sim.substrate
-        .entities
-        .get_mut(id)
-        .unwrap()
-        .cloak
-        .as_mut()
+        .cloak_mut(id)
         .unwrap()
         .establish_unlimbo_fully_cloaked();
     sim.substrate
@@ -199,17 +157,7 @@ fn chrono_warp_surfaces_a_fully_cloaked_sub() {
         None,
         &mut crate::sim::world::FrameEffects::default(),
     );
-    assert_eq!(
-        sim.substrate
-            .entities
-            .get(id)
-            .unwrap()
-            .cloak
-            .as_ref()
-            .unwrap()
-            .state(),
-        3
-    );
+    assert_eq!(sim.substrate.cloak(id).unwrap().state(), 3);
     assert!(matches!(
         sim.sound_events.as_slice(),
         [crate::sim::world::SimSoundEvent::CloakSound { sound_id, .. }]
@@ -229,7 +177,7 @@ fn stock_cloak_producer_honors_rank_selected_cloak_ability() {
     let ranked = sim
         .spawn_object_at_height("RANKED", "Soviet", rx, ry, 0, 0, &rules)
         .unwrap();
-    assert!(sim.substrate.entities.get(ranked).unwrap().cloak.is_none());
+    assert!(sim.substrate.cloak(ranked).is_none());
     sim.substrate
         .entities
         .get_mut(ranked)
@@ -243,17 +191,7 @@ fn stock_cloak_producer_honors_rank_selected_cloak_ability() {
         None,
         &mut crate::sim::world::FrameEffects::default(),
     );
-    assert_eq!(
-        sim.substrate
-            .entities
-            .get(ranked)
-            .unwrap()
-            .cloak
-            .as_ref()
-            .unwrap()
-            .state(),
-        1
-    );
+    assert_eq!(sim.substrate.cloak(ranked).unwrap().state(), 1);
 }
 
 /// Set the `CloakedByHouses` bit `CellClass::IsVisibleToHouse @ 0x004870B0`
@@ -297,14 +235,7 @@ fn sensor_deposit_alone_never_force_cloaks_an_eligible_unit() {
 
     assert_eq!(outcome, SensorCloakReevaluation::default());
     assert_eq!(
-        sim.substrate
-            .entities
-            .get(cloaker)
-            .unwrap()
-            .cloak
-            .as_ref()
-            .unwrap()
-            .state(),
+        sim.substrate.cloak(cloaker).unwrap().state(),
         0,
         "no cloak generator field means the vt+0x420 cloak arm never runs"
     );
@@ -422,11 +353,7 @@ fn already_cloaked_object_is_refused_by_can_auto_cloak_step_two() {
         .map(|entity| ((entity.position.rx(), entity.position.ry()), entity.owner()))
         .unwrap();
     sim.substrate
-        .entities
-        .get_mut(cloaker)
-        .unwrap()
-        .cloak
-        .as_mut()
+        .cloak_mut(cloaker)
         .unwrap()
         .establish_unlimbo_fully_cloaked();
 
@@ -437,7 +364,8 @@ fn already_cloaked_object_is_refused_by_can_auto_cloak_step_two() {
         let entity = sim.substrate.entities.get_mut(targeter).unwrap();
         let attack = TargetKind::Entity(cloaker);
         entity
-            .seldom.rearm_timer
+            .seldom
+            .rearm_timer
             .set_for_test(crate::sim::timer::CdTimer::started(0, 17));
         entity.seldom.weapon_burst.complete_shot(4);
         entity
@@ -456,24 +384,20 @@ fn already_cloaked_object_is_refused_by_can_auto_cloak_step_two() {
     // CanAutoCloak and not from the outer CloakedByHouses gate.
     arm_cloak_field_for(&mut sim, cloaker_owner, cell);
     sim.scenario_rng = crate::sim::rng::SimRng::new(0);
-    let mission_before = sim.substrate.entities.get(targeter).unwrap().mission.clone();
+    let mission_before = sim
+        .substrate
+        .entities
+        .get(targeter)
+        .unwrap()
+        .mission
+        .clone();
     let hash_before = sim.state_hash();
 
     let outcome = sensor_reevaluate_stock_cloak(&mut sim, cloaker, &rules, None);
 
     assert_eq!(outcome, SensorCloakReevaluation::default());
     assert!(sim.sound_events.is_empty());
-    assert_eq!(
-        sim.substrate
-            .entities
-            .get(cloaker)
-            .unwrap()
-            .cloak
-            .as_ref()
-            .unwrap()
-            .state(),
-        2
-    );
+    assert_eq!(sim.substrate.cloak(cloaker).unwrap().state(), 2);
     let entity = sim.substrate.entities.get(targeter).unwrap();
     assert!(
         entity.passive_scan.acquired(),
@@ -527,7 +451,8 @@ fn the_weapon_rearm_countdown_blocks_the_next_auto_cloak() {
         .entities
         .get_mut(id)
         .unwrap()
-        .seldom.rearm_timer
+        .seldom
+        .rearm_timer
         .set_for_test(crate::sim::timer::CdTimer::started(0, 20));
 
     for frame in 0..20 {
@@ -540,14 +465,7 @@ fn the_weapon_rearm_countdown_blocks_the_next_auto_cloak() {
             &mut crate::sim::world::FrameEffects::default(),
         );
         assert_eq!(
-            sim.substrate
-                .entities
-                .get(id)
-                .unwrap()
-                .cloak
-                .as_ref()
-                .unwrap()
-                .state(),
+            sim.substrate.cloak(id).unwrap().state(),
             0,
             "frame {frame} is still inside the ROF window"
         );
@@ -561,14 +479,7 @@ fn the_weapon_rearm_countdown_blocks_the_next_auto_cloak() {
         &mut crate::sim::world::FrameEffects::default(),
     );
     assert_eq!(
-        sim.substrate
-            .entities
-            .get(id)
-            .unwrap()
-            .cloak
-            .as_ref()
-            .unwrap()
-            .state(),
+        sim.substrate.cloak(id).unwrap().state(),
         1,
         "the rearm countdown has expired, so the auto-cloak may begin"
     );
@@ -590,11 +501,7 @@ fn a_sensors_neighbour_asks_its_own_house_about_the_mover() {
         .map(|entity| (entity.position.rx(), entity.position.ry()))
         .unwrap();
     sim.substrate
-        .entities
-        .get_mut(id)
-        .unwrap()
-        .cloak
-        .as_mut()
+        .cloak_mut(id)
         .unwrap()
         .establish_unlimbo_fully_cloaked();
     sim.spawn_object_at_height("DEST", "Americans", cell.0 + 1, cell.1, 0, 0, &rules)
@@ -662,17 +569,7 @@ fn start_cloaking_drops_every_targeter_whose_house_cannot_sense_the_cell() {
         None,
         &mut crate::sim::world::FrameEffects::default(),
     );
-    assert_eq!(
-        sim.substrate
-            .entities
-            .get(cloaker)
-            .unwrap()
-            .cloak
-            .as_ref()
-            .unwrap()
-            .state(),
-        1
-    );
+    assert_eq!(sim.substrate.cloak(cloaker).unwrap().state(), 1);
     assert!(
         sim.substrate
             .entities
@@ -900,11 +797,7 @@ fn the_sensors_neighbour_pick_is_nearest_to_the_cell_origin_not_lowest_id() {
             .map(|entity| (entity.position.rx(), entity.position.ry()))
             .unwrap();
         sim.substrate
-            .entities
-            .get_mut(id)
-            .unwrap()
-            .cloak
-            .as_mut()
+            .cloak_mut(id)
             .unwrap()
             .establish_unlimbo_fully_cloaked();
 
@@ -972,16 +865,7 @@ fn completing_the_cloak_scatters_only_a_computer_owned_unit() {
     let infantry = sim
         .spawn_object_at_height("CLOAKER", "Russians", 30, 30, 0, 0, &rules)
         .unwrap();
-    let state = |sim: &Simulation, id| {
-        sim.substrate
-            .entities
-            .get(id)
-            .unwrap()
-            .cloak
-            .as_ref()
-            .unwrap()
-            .state()
-    };
+    let state = |sim: &Simulation, id| sim.substrate.cloak(id).unwrap().state();
     let nav = |sim: &Simulation, id| {
         sim.substrate
             .entities
@@ -1048,22 +932,14 @@ fn a_non_player_object_leaves_the_selection_as_it_cloaks_and_while_unsensed() {
         .unwrap();
     // The player senses the enemy's cell throughout the cloak.
     sim.fog.increment_sensor_at(player, 20, 20);
-    let state = |sim: &Simulation, id| {
-        sim.substrate
-            .entities
-            .get(id)
-            .unwrap()
-            .cloak
-            .as_ref()
-            .unwrap()
-            .state()
-    };
+    let state = |sim: &Simulation, id| sim.substrate.cloak(id).unwrap().state();
     let selected = |sim: &Simulation, id| {
         sim.substrate
             .entities
             .get(id)
             .unwrap()
-            .seldom.selection
+            .seldom
+            .selection
             .is_selected()
     };
     let select = |sim: &mut Simulation, id| {
@@ -1071,7 +947,8 @@ fn a_non_player_object_leaves_the_selection_as_it_cloaks_and_while_unsensed() {
             .entities
             .get_mut(id)
             .unwrap()
-            .seldom.selection
+            .seldom
+            .selection
             .set_selected_for_test(true);
     };
     select(&mut sim, own);
@@ -1148,8 +1025,9 @@ fn a_dive_breaks_contact_zero_only_with_a_house_its_owner_is_not_allied_with() {
             &mut crate::sim::world::FrameEffects::default(),
         );
 
+        let cloak_state = sim.substrate.cloak(cloaker).unwrap().state();
         let cloaker = sim.substrate.entities.get(cloaker).unwrap();
-        assert_eq!(cloaker.cloak.as_ref().unwrap().state(), 1);
+        assert_eq!(cloak_state, 1);
         assert_eq!(
             cloaker.has_live_contact_with(partner),
             kept,
@@ -1261,15 +1139,15 @@ fn a_cloak_granted_building_fades_out_and_a_sensor_beside_it_brings_it_back() {
             None,
             &mut crate::sim::world::FrameEffects::default(),
         );
-        let entity = sim.substrate.entities.get(id).unwrap();
-        let cloak = entity.cloak.as_ref().unwrap();
+        let cloak = *sim.substrate.cloak(id).unwrap();
         // GetFireError's query (0x006FC25B): the firer's house holds no
         // sensor here.
-        let seen = entity.visual_character(
+        let seen = sim.substrate.entities.get(id).unwrap().visual_character(
             rules.general.cloaking_stages,
             false,
             false,
             VisualCharacterQuery::sensor(true, false, false),
+            sim.substrate.cloak(id),
         );
         (cloak.state(), cloak.building_stage(), seen)
     };
@@ -1361,14 +1239,7 @@ fn a_natural_particle_system_goes_with_the_cloak_and_comes_back_with_it() {
             None,
             &mut crate::sim::world::FrameEffects::default(),
         );
-        sim.substrate
-            .entities
-            .get(id)
-            .unwrap()
-            .cloak
-            .as_ref()
-            .unwrap()
-            .state()
+        sim.substrate.cloak(id).unwrap().state()
     };
     for _ in 0..15 {
         visit(&mut sim);

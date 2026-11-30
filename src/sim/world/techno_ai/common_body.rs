@@ -385,9 +385,9 @@ pub(super) fn drop_unsensed_cloaked_target_step(
     let Some(target) = sim.substrate.entities.get(target_id) else {
         return;
     };
-    if !target
-        .cloak
-        .as_ref()
+    if !sim
+        .substrate
+        .cloak(target_id)
         .is_some_and(|cloak| cloak.is_fully_cloaked())
     {
         return;
@@ -1224,6 +1224,7 @@ fn screen_visual_character(
             !sim.session.game_mode_nonzero(),
             false,
         ),
+        sim.substrate.cloak(entity.stable_id()),
     )
 }
 

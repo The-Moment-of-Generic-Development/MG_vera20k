@@ -67,12 +67,17 @@ fn store(attacker_type: &str, attacker_owner: &str) -> EntityStore {
         10,
         10,
     )));
-    let mut victim = live(GameEntity::test_default(2, "DLPH", "Soviet", 11, 10));
-    let mut cloak = CloakRuntime::new(0);
-    cloak.establish_unlimbo_fully_cloaked();
-    victim.cloak = Some(Box::new(cloak));
+    let victim = live(GameEntity::test_default(2, "DLPH", "Soviet", 11, 10));
     store.insert(victim);
     store
+}
+
+/// The fixture world owns the row, so the row a phase starts from travels in
+/// as an install and its state comes back through the tracking variant.
+fn fully_cloaked() -> CloakRuntime {
+    let mut cloak = CloakRuntime::new(0);
+    cloak.establish_unlimbo_fully_cloaked();
+    cloak
 }
 
 struct Landed {
@@ -128,7 +133,8 @@ fn hit_records(
         .map(|damage| EntityDamageEvent::area(2, *damage, 0, 1, attacker_owner, warhead_ref))
         .collect();
 
-    let _ = commit_damage_events(
+    let mut tracked: Vec<(u64, CloakRuntime)> = Vec::new();
+    let _ = commit_damage_events_tracking_cloak(
         &records,
         entities,
         &mut occupancy,
@@ -145,12 +151,16 @@ fn hit_records(
         TICK,
         &mut hooks,
         &mut sound_sink,
-        &[],
+        &[FixtureInstall::Cloak(2, fully_cloaked())],
+        &mut tracked,
     );
 
     let victim = entities.get(2).expect("victim survives the fixture");
     Landed {
-        cloak_state: victim.cloak.as_ref().map_or(-1, |cloak| cloak.state()),
+        cloak_state: tracked
+            .iter()
+            .find(|(id, _)| *id == 2)
+            .map_or(-1, |(_, cloak)| cloak.state()),
         sounds: collected,
         victim_hp: victim.health.current(),
     }

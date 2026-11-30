@@ -229,13 +229,6 @@ fn original_can_auto_cloak_matches_retail_inputs_and_retained_target_controls() 
         sim.session
             .set_binary_frame_for_test(u32::try_from(signed(&input["frame"])).unwrap());
         let actor = sim.substrate.entities.get_mut(source).unwrap();
-        // Deserialize explicit native component inputs through the cloak
-        // owner's existing persistence boundary; no new mutation API/state.
-        let mut cloak = serde_json::to_value(CloakRuntime::new(signed(&input["frame"]))).unwrap();
-        cloak["state"] = input["state"].clone();
-        cloak["depth"] = input["progress"].clone();
-        cloak["recloak_delay"] = json!({"start_frame": signed(&input["recloak"][0]), "duration": signed(&input["recloak"][1])});
-        actor.cloak = Some(Box::new(serde_json::from_value(cloak).unwrap()));
         actor.seldom.rearm_timer.set_for_test(CdTimer::from_raw(
             signed(&input["rearm"][0]),
             signed(&input["rearm"][1]),
@@ -246,7 +239,15 @@ fn original_can_auto_cloak_matches_retail_inputs_and_retained_target_controls() 
                 .unwrap()
                 .then_some(TargetKind::Entity(target)),
         );
-        let retained = actor.cloak.clone();
+        // Deserialize explicit native component inputs through the cloak
+        // owner's existing persistence boundary; no new mutation API/state.
+        let mut cloak = serde_json::to_value(CloakRuntime::new(signed(&input["frame"]))).unwrap();
+        cloak["state"] = input["state"].clone();
+        cloak["depth"] = input["progress"].clone();
+        cloak["recloak_delay"] = json!({"start_frame": signed(&input["recloak"][0]), "duration": signed(&input["recloak"][1])});
+        sim.substrate
+            .install_cloak_for_test(source, Some(serde_json::from_value(cloak).unwrap()));
+        let retained = sim.substrate.cloak(source).copied();
         sim.scenario_rng =
             SimRng::from_native_state_hex_for_test(row["rng_before"]["scenario"].as_str().unwrap());
         sim.main_rng =
@@ -268,8 +269,8 @@ fn original_can_auto_cloak_matches_retail_inputs_and_retained_target_controls() 
             );
         }
         assert_eq!(
-            sim.substrate.entities.get(source).unwrap().cloak,
-            retained,
+            sim.substrate.cloak(source),
+            retained.as_ref(),
             "{label} no timer/cloak writes"
         );
         assert_eq!(sim.rng_state(), rng, "{label} Rust query RNG");

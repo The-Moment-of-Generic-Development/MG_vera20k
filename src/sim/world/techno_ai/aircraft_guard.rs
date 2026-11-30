@@ -141,9 +141,9 @@ impl Simulation {
             if !self.house_outside_zones(owner, there)
                 || air_movement::current_fly_height(unit, self.resolved_terrain.as_ref())
                     < BRIDGE_TARGET_MIN_HEIGHT
-                || unit
-                    .cloak
-                    .as_ref()
+                || self
+                    .substrate
+                    .cloak(unit.stable_id())
                     .is_some_and(|cloak| cloak.is_fully_cloaked())
             {
                 continue;

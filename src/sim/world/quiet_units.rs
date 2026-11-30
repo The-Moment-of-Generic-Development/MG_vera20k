@@ -76,6 +76,7 @@ impl Simulation {
                         self.substrate.slave_manager(id).is_some(),
                         self.substrate.rocking(id),
                         self.substrate.invulnerability(id),
+                        self.substrate.cloak(id),
                     )
                 })
         });
@@ -122,6 +123,7 @@ impl Simulation {
                 self.substrate.slave_manager(id).is_some(),
                 self.substrate.rocking(id),
                 self.substrate.invulnerability(id),
+                self.substrate.cloak(id),
             ),
             "quiet unit {id} ({}) no longer rests on frame {frame}",
             self.interner.resolve(entity.type_ref())
@@ -151,6 +153,7 @@ pub(crate) fn rests(
     enslaves: bool,
     rocking: Option<&crate::sim::rocking::RockingState>,
     curtain: Option<&crate::sim::superweapon::invulnerability::InvulnerabilityState>,
+    cloak: Option<&crate::sim::cloak_disguise::CloakRuntime>,
 ) -> bool {
     entity.category() == EntityCategory::Unit
         // The fire visit (`UnitClass::AI @ 0x007365E1`, `0x007365E8`): no
@@ -203,8 +206,8 @@ pub(crate) fn rests(
         && !enslaves
         && !captured
         && entity.spawn_manager.is_none()
-        && entity.cloak.is_none()
-        && !super::techno_ai_cloak::cloak_producer_ticks(entity, object, ares)
+        && cloak.is_none()
+        && !super::techno_ai_cloak::cloak_producer_ticks(entity, object, ares, cloak)
         // The common stage clock.
         && entity.native_stage().rests()
         // FootClass::AI's idle-entry latch clear.

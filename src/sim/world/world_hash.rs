@@ -1294,6 +1294,11 @@ impl Simulation {
             .iter()
             .map(|&(entity, _)| self.substrate.slave_manager(entity.stable_id()))
             .collect();
+        // The runtime cloak rows (Techno+218); absent folds nothing.
+        let cloaks: Vec<Option<&crate::sim::cloak_disguise::CloakRuntime>> = entities
+            .iter()
+            .map(|&(entity, _)| self.substrate.cloak(entity.stable_id()))
+            .collect();
         let rows: Vec<(
             &GameEntity,
             u32,
@@ -1307,6 +1312,7 @@ impl Simulation {
             Option<&crate::sim::bomb::Bomb>,
             Option<crate::sim::capture_manager::CaptureManagerState>,
             Option<&crate::sim::slave_manager::SlaveManager>,
+            Option<&crate::sim::cloak_disguise::CloakRuntime>,
         )> = entities
             .into_iter()
             .zip(miner_rows)
@@ -1319,7 +1325,9 @@ impl Simulation {
             .zip(bombs)
             .zip(capture_managers)
             .zip(slave_managers)
+            .zip(cloaks)
             .map(|zipped| {
+                let (zipped, cloak) = zipped;
                 let (zipped, slave_manager) = zipped;
                 let (zipped, capture_manager) = zipped;
                 let (zipped, bomb) = zipped;
@@ -1344,6 +1352,7 @@ impl Simulation {
                     bomb,
                     capture_manager,
                     slave_manager,
+                    cloak,
                 )
             })
             .collect();
@@ -1363,6 +1372,7 @@ impl Simulation {
                 bomb,
                 ref capture_manager,
                 slave_manager,
+                cloak,
             ),
              hasher| {
                 hash_entity_owed(
@@ -1379,6 +1389,7 @@ impl Simulation {
                     bomb,
                     capture_manager.as_ref(),
                     slave_manager,
+                    cloak,
                     hasher,
                 );
                 if network {
