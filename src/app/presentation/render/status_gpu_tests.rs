@@ -1453,6 +1453,7 @@ fn native_status_controls(fixture: &'static str, type_name: &str, category: Enti
                 let mut cloak_prior = None;
                 let mut spawn_prior = None;
                 let mut disguise_prior = None;
+                let mut miner_prior = None;
                 if let Some(repairing) = actor["repairing"].as_bool() {
                     crate::sim::arena_fixture::install_status_repair(&mut entity, repairing);
                 }
@@ -1662,13 +1663,12 @@ fn native_status_controls(fixture: &'static str, type_name: &str, category: Enti
                     ));
                 }
                 if actor.get("ore_bales").is_some() || actor.get("gem_bales").is_some() {
-                    crate::sim::arena_fixture::install_status_miner_cargo(
-                        &mut entity,
+                    miner_prior = Some(crate::sim::arena_fixture::status_miner_cargo(
                         object,
                         rules,
                         actor["ore_bales"].as_u64().unwrap_or(0) as usize,
                         actor["gem_bales"].as_u64().unwrap_or(0) as usize,
-                    );
+                    ));
                 }
                 if let Some(stage) = actor["ammo_initialization"].as_str() {
                     let (initialized, current, pending) =
@@ -1724,6 +1724,10 @@ fn native_status_controls(fixture: &'static str, type_name: &str, category: Enti
                 if let Some(manager) = spawn_prior {
                     sim.substrate_mut_for_test()
                         .install_spawn_manager_for_test(id, Some(manager));
+                }
+                if let Some(miner) = miner_prior {
+                    sim.substrate_mut_for_test()
+                        .install_miner_for_test(id, Some(miner));
                 }
                 if let Some(manager) = capture_prior {
                     sim.substrate_mut_for_test()

@@ -7,7 +7,7 @@ use crate::rules::retail_ini_fixture::{
 };
 use crate::rules::ruleset::RuleSet;
 use crate::sim::capture_manager::CaptureManagerState;
-use crate::sim::miner::{CargoBale, Miner, MinerConfig, MinerKind, ResourceType};
+use crate::sim::miner::{CargoBale, ResourceType};
 use crate::sim::passenger::{PassengerCargo, PassengerRole};
 use crate::sim::slave_manager::SlaveLink;
 
@@ -93,14 +93,10 @@ fn check_fill(row: &serde_json::Value, rules: &RuleSet) {
             };
             total as usize
         ];
-        let mut miner = Miner::new(MinerKind::War, &MinerConfig::default(), 0);
-        miner.set_cargo_for_test(bales.clone());
-        entity.miner = Some(Box::new(miner));
         // The same native integer Storage total is already represented by
         // the slave owner's bales. Test its fallback without claiming a
         // complete SLAV draw/lifecycle comparison or inventing new goldens.
         let mut slave_storage = entity.clone();
-        slave_storage.miner = None;
         slave_storage.seldom.slave = SlaveLink::for_test(None, bales);
         assert_eq!(
             slave_storage.techno_pip_fill_level(object, rules, capture_prior.as_ref(), None, None),

@@ -185,16 +185,12 @@ impl TacticalCaptureSession {
                 } else {
                     None
                 };
-                let miner = sim
-                    .substrate()
-                    .miner_store()
-                    .get(entity.stable_id())
-                    .map(|miner| {
-                        json!({"cargo_bales": miner.cargo().len(),
+                let miner = sim.substrate().miner(entity.stable_id()).map(|miner| {
+                    json!({"cargo_bales": miner.cargo().len(),
                         "capacity_bales": miner.capacity_bales(),
                         "unload_active": miner.unload_active(),
                         "harvesting": miner.harvesting()})
-                    });
+                });
                 // Preserve contact slot positions, including null holes. Reads
                 // of the contact/tether owners never send a radio query.
                 let contacts: Vec<_> = (0..entity.seldom.radio_contacts.capacity())

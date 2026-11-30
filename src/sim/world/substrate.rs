@@ -518,12 +518,6 @@ pub struct ObjectSubstrate {
     /// without Ares.
     #[serde(default)]
     ares_temporal_factory_refresh: Vec<u64>,
-    /// P1 pilot module table: miner state by stable id. Dual-track with the
-    /// `GameEntity::miner` field (field = readers' authority this slice;
-    /// store written alongside). Not serialized: snapshot load rebuilds it
-    /// from the deserialized field (`sync_miner_store`).
-    #[serde(skip)]
-    pub(crate) miner_store: crate::sim::miner::MinerStore,
 }
 
 impl ObjectSubstrate {
@@ -543,17 +537,15 @@ impl ObjectSubstrate {
     }
 }
 
-/// The miner module's read face over the substrate (P1 slice 2: production
-/// readers migrated onto the module table; the entity field stays the save
-/// authority until the dual-track retires). These mirrors of the former
-/// `GameEntity` reads answer from the store row, so a reader no longer
-/// touches the entity's `Option<Box<Miner>>` at all.
+/// The miner module's read face over the substrate. These mirrors of the
+/// former `GameEntity` reads answer from the module table row, which is now
+/// the single owner (E44).
 impl ObjectSubstrate {
     /// The type's `Harvester=` (`+0xE0E`): a War or Chrono Miner, which runs
     /// the harvest and refinery dock missions. Reads the module table's row
     /// kind (the store is the readers' authority).
     pub fn is_harvester(&self, id: u64) -> bool {
-        self.miner_store.get(id).is_some_and(|miner| {
+        self.module_rows.miner.get(id).is_some_and(|miner| {
             matches!(
                 miner.kind(),
                 crate::sim::miner::MinerKind::War | crate::sim::miner::MinerKind::Chrono
@@ -564,7 +556,7 @@ impl ObjectSubstrate {
     /// The Harvest FSM cursor of record, decoded from
     /// `MissionCom::handler_state` for the entity's miner row.
     pub fn miner_state(&self, id: u64) -> Option<crate::sim::miner::MinerState> {
-        self.miner_store.get(id).map(|_| {
+        self.module_rows.miner.get(id).map(|_| {
             let cursor = self
                 .entities
                 .get(id)
@@ -578,7 +570,7 @@ impl ObjectSubstrate {
     /// The whole bales in this object's Storage (Techno `+0x33C`): the
     /// Miner's hold, or, without one, the SlaveLink's.
     pub fn storage_bales(&self, id: u64) -> &[crate::sim::miner::CargoBale] {
-        self.miner_store.get(id).map_or_else(
+        self.module_rows.miner.get(id).map_or_else(
             || {
                 self.entities
                     .get(id)
@@ -588,16 +580,22 @@ impl ObjectSubstrate {
         )
     }
 
-    /// The miner module's table (typed manager face, ModuleTrail v2 §3).
-    pub fn miner_store(&self) -> &crate::sim::miner::MinerStore {
-        &self.miner_store
-    }
-
-    /// Mutable miner table access, for the module's own writers (the SDK
-    /// update batch in the master frame is the first caller, M3).
-    #[allow(dead_code)] // driven by the module update batch from M3 on
-    pub(crate) fn miner_store_mut(&mut self) -> &mut crate::sim::miner::MinerStore {
-        &mut self.miner_store
+    /// StorageClass::AddAmount (`0x006C9690`) on the hold
+    /// [`Self::storage_bales`] reads: the miner row when the object has one,
+    /// else the SlaveLink's.
+    pub(crate) fn add_storage_bales(
+        &mut self,
+        id: u64,
+        bale: crate::sim::miner::CargoBale,
+        amount: u16,
+    ) {
+        if let Some(miner) = self.module_rows.miner.get_mut(id) {
+            miner.add_bales(bale, amount);
+            return;
+        }
+        if let Some(entity) = self.entities.get_mut(id) {
+            entity.seldom.slave.add_bales(bale, amount);
+        }
     }
 }
 
@@ -625,7 +623,6 @@ impl ObjectSubstrate {
             particle_systems: ParticleSystemStore::default(),
             pending_delete: DeferredDeleteQueue::default(),
             ares_temporal_factory_refresh: Vec::new(),
-            miner_store: Default::default(),
         }
     }
 }

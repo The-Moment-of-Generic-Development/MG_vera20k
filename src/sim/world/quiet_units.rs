@@ -58,8 +58,7 @@ impl Simulation {
                     // table's row.
                     let miner_harvesting = self
                         .substrate
-                        .miner_store
-                        .get(id)
+                        .miner(id)
                         .is_some_and(|miner| miner.harvesting());
                     rests(
                         entity,
@@ -105,8 +104,7 @@ impl Simulation {
         let speed = SpeedRules::new(rules, &self.interner, &self.houses);
         let miner_harvesting = self
             .substrate
-            .miner_store
-            .get(id)
+            .miner(id)
             .is_some_and(|miner| miner.harvesting());
         assert!(
             rests(

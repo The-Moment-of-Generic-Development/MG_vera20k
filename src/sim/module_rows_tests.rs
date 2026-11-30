@@ -191,7 +191,6 @@ fn a_recoil_row_carries_its_bit_and_leaves_with_its_entity() {
     );
     crate::sim::external_modules::debug_check_module_rows(
         &sim.substrate.entities,
-        &crate::sim::miner::MinerStore::default(),
         &sim.substrate.module_rows,
         crate::sim::external_modules::table(),
     );
@@ -231,7 +230,6 @@ fn a_damage_fire_row_carries_its_bit_and_leaves_with_its_entity() {
     );
     crate::sim::external_modules::debug_check_module_rows(
         &sim.substrate.entities,
-        &crate::sim::miner::MinerStore::default(),
         &sim.substrate.module_rows,
         crate::sim::external_modules::table(),
     );
@@ -277,7 +275,6 @@ fn a_low_bridge_tube_row_carries_its_bit_and_leaves_with_its_entity() {
     );
     crate::sim::external_modules::debug_check_module_rows(
         &sim.substrate.entities,
-        &crate::sim::miner::MinerStore::default(),
         &sim.substrate.module_rows,
         crate::sim::external_modules::table(),
     );
@@ -338,7 +335,6 @@ fn a_rocking_row_carries_its_bit_and_leaves_with_its_entity() {
     );
     crate::sim::external_modules::debug_check_module_rows(
         &sim.substrate.entities,
-        &crate::sim::miner::MinerStore::default(),
         &sim.substrate.module_rows,
         crate::sim::external_modules::table(),
     );
@@ -384,7 +380,6 @@ fn a_curtain_row_carries_its_bit_and_leaves_with_its_entity() {
     );
     crate::sim::external_modules::debug_check_module_rows(
         &sim.substrate.entities,
-        &crate::sim::miner::MinerStore::default(),
         &sim.substrate.module_rows,
         crate::sim::external_modules::table(),
     );
@@ -425,7 +420,6 @@ fn a_bomb_row_carries_its_bit_and_leaves_with_its_entity() {
     );
     crate::sim::external_modules::debug_check_module_rows(
         &sim.substrate.entities,
-        &crate::sim::miner::MinerStore::default(),
         &sim.substrate.module_rows,
         crate::sim::external_modules::table(),
     );
@@ -481,7 +475,6 @@ fn a_capture_row_carries_its_bit_and_leaves_with_its_entity() {
     );
     crate::sim::external_modules::debug_check_module_rows(
         &sim.substrate.entities,
-        &crate::sim::miner::MinerStore::default(),
         &sim.substrate.module_rows,
         crate::sim::external_modules::table(),
     );
@@ -529,7 +522,6 @@ fn a_slave_manager_row_carries_its_bit_and_leaves_with_its_entity() {
     );
     crate::sim::external_modules::debug_check_module_rows(
         &sim.substrate.entities,
-        &crate::sim::miner::MinerStore::default(),
         &sim.substrate.module_rows,
         crate::sim::external_modules::table(),
     );
@@ -584,7 +576,6 @@ fn a_cloak_row_carries_its_bit_and_leaves_with_its_entity() {
     );
     crate::sim::external_modules::debug_check_module_rows(
         &sim.substrate.entities,
-        &crate::sim::miner::MinerStore::default(),
         &sim.substrate.module_rows,
         crate::sim::external_modules::table(),
     );
@@ -635,7 +626,6 @@ fn a_spawn_manager_row_carries_its_bit_and_leaves_with_its_entity() {
     );
     crate::sim::external_modules::debug_check_module_rows(
         &sim.substrate.entities,
-        &crate::sim::miner::MinerStore::default(),
         &sim.substrate.module_rows,
         crate::sim::external_modules::table(),
     );
@@ -680,7 +670,6 @@ fn a_disguise_row_carries_its_bit_and_leaves_with_its_entity() {
     );
     crate::sim::external_modules::debug_check_module_rows(
         &sim.substrate.entities,
-        &crate::sim::miner::MinerStore::default(),
         &sim.substrate.module_rows,
         crate::sim::external_modules::table(),
     );
@@ -688,4 +677,52 @@ fn a_disguise_row_carries_its_bit_and_leaves_with_its_entity() {
     sim.substrate.entities.remove(19);
     sim.substrate.forget_module_rows(19);
     assert!(sim.substrate.disguise(19).is_none());
+}
+
+/// §2.5.5 + E44: the miner installer names the `Miner` bit with the row it
+/// inserts, so the gate accepts the pair, and the row cannot outlive its
+/// entity.
+#[test]
+fn a_miner_row_carries_its_bit_and_leaves_with_its_entity() {
+    let mut sim = crate::sim::world::Simulation::new();
+    sim.substrate
+        .entities
+        .insert(GameEntity::test_default(20, "HARV", "Americans", 20, 10));
+    let index = BuiltinModule::Miner.index();
+    let miner = || {
+        crate::sim::miner::Miner::new(
+            crate::sim::miner::MinerKind::War,
+            &crate::sim::miner::MinerConfig::default(),
+            0,
+        )
+    };
+    // A Techno without the `Harvester=` keys carries neither row nor bit.
+    assert!(sim.substrate.miner(20).is_none());
+    assert!(
+        !sim.substrate
+            .entities
+            .get(20)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    sim.substrate.install_miner(20, Some(miner()));
+    assert!(sim.substrate.miner(20).is_some());
+    assert!(
+        sim.substrate
+            .entities
+            .get(20)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    crate::sim::external_modules::debug_check_module_rows(
+        &sim.substrate.entities,
+        &sim.substrate.module_rows,
+        crate::sim::external_modules::table(),
+    );
+    // A row cannot outlive its entity.
+    sim.substrate.entities.remove(20);
+    sim.substrate.forget_module_rows(20);
+    assert!(sim.substrate.miner(20).is_none());
 }

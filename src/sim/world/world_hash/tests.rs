@@ -765,9 +765,6 @@ mod mission_authority_hash_tests {
         sim.substrate.entities.insert(entity);
         // The hash reads the miner module table (P1 slice 2); mirror the
         // inserted fields into it as the frame tail would.
-        sim.substrate
-            .miner_store
-            .sync_miner_store(&sim.substrate.entities);
         sim.state_hash()
     }
 

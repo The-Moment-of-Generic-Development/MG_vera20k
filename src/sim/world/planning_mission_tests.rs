@@ -609,13 +609,13 @@ fn retail_planned_depot_and_refinery_orders_reach_their_dock_owners() {
             .spawn_object(kind, "Americans", 12, 12, 0, &rules)
             .unwrap();
         if refinery {
-            crate::sim::arena_fixture::install_status_miner_cargo(
-                sim.substrate.entities.get_mut(actor).unwrap(),
+            let cargo = crate::sim::arena_fixture::status_miner_cargo(
                 rules.object(kind).unwrap(),
                 &rules,
                 3,
                 0,
             );
+            sim.substrate.install_miner(actor, Some(cargo));
         } else {
             sim.substrate
                 .entities
@@ -648,9 +648,8 @@ fn retail_planned_depot_and_refinery_orders_reach_their_dock_owners() {
                 .is_some_and(|entity| entity.seldom.radio_contacts.slot(0) == Some(target));
             let completed = sim.entities().get(actor).is_some_and(|entity| {
                 if refinery {
-                    entity
-                        .miner
-                        .as_ref()
+                    sim.substrate
+                        .miner(entity.stable_id())
                         .is_some_and(|miner| miner.cargo().is_empty())
                 } else {
                     entity.health.is_full(rules.object(kind).unwrap().strength)
@@ -663,7 +662,13 @@ fn retail_planned_depot_and_refinery_orders_reach_their_dock_owners() {
         assert!(docked, "planned Enter must reach dock, refinery={refinery}");
         let actor = sim.entities().get(actor).unwrap();
         if refinery {
-            assert!(actor.miner.as_ref().unwrap().cargo().is_empty());
+            assert!(
+                sim.substrate
+                    .miner(actor.stable_id())
+                    .unwrap()
+                    .cargo()
+                    .is_empty()
+            );
         } else {
             assert!(actor.health.is_full(rules.object(kind).unwrap().strength));
         }
@@ -808,15 +813,10 @@ fn retail_planned_and_ordinary_harvest_extracts_ore_after_walking() {
                     && (mission.current().known() == Some(crate::sim::mission::MissionType::Guard)
                         || mission.queued().known()
                             == Some(crate::sim::mission::MissionType::Guard));
-                if !sim
-                    .entities()
-                    .get(actor)
-                    .unwrap()
-                    .miner
-                    .as_ref()
-                    .unwrap()
-                    .cargo()
-                    .is_empty()
+                if sim
+                    .substrate()
+                    .miner(actor)
+                    .is_some_and(|miner| !miner.cargo().is_empty())
                 {
                     break;
                 }
@@ -828,7 +828,11 @@ fn retail_planned_and_ordinary_harvest_extracts_ore_after_walking() {
             );
             let harvests = dock_owner == Some("Americans") || rules.ares();
             assert_eq!(
-                !actor.miner.as_ref().unwrap().cargo().is_empty(),
+                !sim.substrate
+                    .miner(actor.stable_id())
+                    .unwrap()
+                    .cargo()
+                    .is_empty(),
                 harvests,
                 "planning={planning}, dock_owner={dock_owner:?}, mission={:?}",
                 actor.mission

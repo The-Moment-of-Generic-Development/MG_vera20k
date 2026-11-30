@@ -75,7 +75,16 @@ fn miner_status_answers_through_the_capability() {
     let mut substrate = ObjectSubstrate::new();
     let miner = Miner::new(MinerKind::War, &MinerConfig::default(), 0);
     let capacity = miner.capacity_bales();
-    substrate.miner_store.install(7, miner);
+    substrate
+        .entities
+        .insert(crate::sim::game_entity::GameEntity::test_default(
+            7,
+            "HARV",
+            "Americans",
+            4,
+            5,
+        ));
+    substrate.install_miner(7, Some(miner));
 
     let answer = sdk_tables().query(
         STATUS_CAPABILITY,

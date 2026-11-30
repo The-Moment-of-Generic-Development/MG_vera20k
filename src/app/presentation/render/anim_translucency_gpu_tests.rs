@@ -143,6 +143,7 @@ fn retail_smkpuff_effect_builder_matches_original_translucency() {
             None,
             Some(empty.interner()),
             &|_| None,
+            &|_| false,
         )
         .expect("physical retail effect atlas");
         for case in cases {

@@ -801,7 +801,7 @@ impl Simulation {
                 // its release hook. A row that survives here would name an
                 // entity the store no longer holds.
                 debug_assert!(
-                    self.substrate.miner_store.get(stable_id).is_none(),
+                    self.substrate.miner(stable_id).is_none(),
                     "miner row {stable_id} outlived its release hook"
                 );
                 // The module table's rows are the entity's; none may name an

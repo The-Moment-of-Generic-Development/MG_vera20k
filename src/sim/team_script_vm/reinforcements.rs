@@ -831,11 +831,6 @@ impl Simulation {
                 let Some(member) = member else {
                     continue;
                 };
-                let entity = self
-                    .substrate
-                    .entities
-                    .get_mut(member)
-                    .expect("constructed member");
                 // CreateMembers65DE7B calls StorageClass::AddAmount6C9690
                 // after the concrete ctor zeroes storage, before veterancy.
                 // Positive u16 capacities are exact in the native f32 slot.
@@ -843,13 +838,15 @@ impl Simulation {
                     let bale = full_cargo.expect("Full storage preflight resolved slot0");
                     let amount = u16::try_from(full_storage)
                         .expect("Full storage preflight bounded capacity");
-                    // Dual-track write: the field (save authority) and the
-                    // store row move together.
-                    entity.add_storage_bales(bale, amount);
-                    if let Some(miner) = self.substrate.miner_store.get_mut(member) {
-                        miner.add_bales(bale, amount);
-                    }
+                    // E44: the hold is the member's miner row, or its
+                    // SlaveLink's when it has none.
+                    self.substrate.add_storage_bales(member, bale, amount);
                 }
+                let entity = self
+                    .substrate
+                    .entities
+                    .get_mut(member)
+                    .expect("constructed member");
                 match metadata.veteran_level {
                     0 => entity.veterancy.set_rookie(),
                     2 => entity.veterancy.set_veteran(),

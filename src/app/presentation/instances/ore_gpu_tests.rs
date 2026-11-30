@@ -1028,12 +1028,9 @@ fn retail_ore_harvest_publication_matches_original_cell_raster() {
         }
         let miner_state = scene
             .sim()
-            .entities()
-            .get(miner)
-            .unwrap_or_else(|| panic!("miner missing at tick {tick}, ore {key}"))
-            .miner
-            .as_ref()
-            .unwrap();
+            .substrate()
+            .miner(miner)
+            .unwrap_or_else(|| panic!("miner missing at tick {tick}, ore {key}"));
         if key == "density_0" {
             zero_cargo = Some(miner_state.cargo().len());
         }
@@ -1102,8 +1099,14 @@ fn retail_ore_harvest_publication_matches_original_cell_raster() {
         last.position.rx(),
         last.position.ry(),
         last.navigation.nav_com(),
-        last.miner_state(),
-        last.miner.as_ref().unwrap().cargo().len()
+        scene.sim().substrate().miner_state(last.stable_id()),
+        scene
+            .sim()
+            .substrate()
+            .miner(last.stable_id())
+            .unwrap()
+            .cargo()
+            .len()
     );
 }
 

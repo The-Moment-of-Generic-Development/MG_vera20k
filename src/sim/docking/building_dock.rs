@@ -3159,12 +3159,14 @@ mod tests {
 
     fn spawn_damaged_miner(sim: &mut Simulation, sid: u64, rx: u16, ry: u16) {
         spawn_entity(sim, sid, "HARV", EntityCategory::Unit, rx, ry, 100);
-        let e = sim.substrate.entities.get_mut(sid).unwrap();
-        e.miner = Some(Box::new(crate::sim::miner::Miner::new(
-            crate::sim::miner::MinerKind::War,
-            &miner_cfg(),
-            0,
-        )));
+        sim.substrate.install_miner(
+            sid,
+            Some(crate::sim::miner::Miner::new(
+                crate::sim::miner::MinerKind::War,
+                &miner_cfg(),
+                0,
+            )),
+        );
     }
 
     /// The object-AI pass with the Harvest handler live, in live-object
@@ -3328,7 +3330,10 @@ mod tests {
         assert!(writes >= 1, "at least the first HELLO dispatch");
         let e = sim.substrate.entities.get(MINER).unwrap();
         assert_eq!(e.health.current(), 600);
-        assert!(e.miner.is_some(), "miner component survives the depot stay");
+        assert!(
+            sim.substrate.miner(e.stable_id()).is_some(),
+            "miner component survives the depot stay"
+        );
         assert!(!linked(&sim, MINER));
         assert_eq!(e.mission.queued().known(), Some(MissionType::Move));
         assert_eq!(harvest_cursor(&sim, MINER), cursor_at_order);
@@ -3665,13 +3670,15 @@ mod tests {
             }
             spawn_entity(&mut sim, 1, "HARV", EntityCategory::Unit, 14, 11, 600);
             {
-                let unit = sim.substrate.entities.get_mut(1).unwrap();
-                unit.miner = Some(Box::new(Miner::new(
-                    MinerKind::War,
-                    &MinerConfig::default(),
-                    0,
-                )));
-                unit.mark_live_contact_with(DEPOT);
+                sim.substrate.install_miner(
+                    1,
+                    Some(Miner::new(MinerKind::War, &MinerConfig::default(), 0)),
+                );
+                sim.substrate
+                    .entities
+                    .get_mut(1)
+                    .unwrap()
+                    .mark_live_contact_with(DEPOT);
             }
             sim.substrate
                 .entities

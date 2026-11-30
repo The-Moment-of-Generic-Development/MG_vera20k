@@ -416,6 +416,7 @@ fn render_original_body_pixels(
             None,
             Some(sim.interner()),
             &|id| sim.substrate().disguise(id).copied(),
+            &|id| sim.substrate().miner(id).is_some(),
         )
         .expect("physical E1/GI sprite atlas");
         let fog = ShroudBuffer::fixture(

@@ -136,7 +136,6 @@ impl Simulation {
             Some(obj),
             rules,
             ComponentOrigin::Runtime,
-            &mut self.substrate.miner_store,
             &mut self.substrate.module_rows,
             &assembly,
         );
@@ -161,7 +160,6 @@ impl Simulation {
         obj: Option<&ObjectType>,
         rules: &RuleSet,
         origin: ComponentOrigin,
-        miner_store: &mut crate::sim::miner::MinerStore,
         module_rows: &mut crate::sim::module_rows::ModuleRows,
         assembly: &crate::sim::module_assembly::ModuleAssembly,
     ) {
@@ -173,7 +171,6 @@ impl Simulation {
             obj,
             rules,
             origin,
-            miner_store,
             module_rows,
         };
         for phase in super::construction_phases::INSTALL_PHASES {

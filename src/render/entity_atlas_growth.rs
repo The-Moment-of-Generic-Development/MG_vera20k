@@ -137,6 +137,7 @@ impl EntityAtlasCheck {
             rules,
             house_colors,
             &|id| sim.substrate().disguise(id).copied(),
+            &|id| sim.substrate().miner(id).is_some(),
         ) && unit_atlas::atlas_covers_objects(
             unit_atlas,
             objects.iter().copied(),
@@ -187,6 +188,7 @@ impl EntityAtlasGrowth {
             &coverage.anim_remap_keys,
             Some(sim.interner()),
             &|id| sim.substrate().disguise(id).copied(),
+            &|id| sim.substrate().miner(id).is_some(),
         ) && sprite_atlas::atlas_covers_sprite_keys(
             sprite_atlas,
             &coverage.frozen_keys,
@@ -222,6 +224,7 @@ impl EntityAtlasGrowth {
             sprite_atlas,
             Some(sim.interner()),
             &|id| sim.substrate().disguise(id).copied(),
+            &|id| sim.substrate().miner(id).is_some(),
         );
         match prepared {
             PreparedSpriteAtlas::Unchanged => {}

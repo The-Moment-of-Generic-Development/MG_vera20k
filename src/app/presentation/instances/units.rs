@@ -787,24 +787,21 @@ pub(crate) fn unit_visitor<'a>(
                 // not a dock phase: the War Miner docks through its Enter and Unload
                 // missions. VERA-internal draw-order heuristic, not a port of the
                 // native display sort.
-                let dock_depth_y_offset: f32 = if sim
-                    .substrate()
-                    .miner_store()
-                    .get(entity.stable_id())
-                    .is_some()
-                    && sim
-                        .occupancy()
-                        .first_building_on_layer(
-                            pos.rx(),
-                            pos.ry(),
-                            crate::sim::movement::locomotor::MovementLayer::Ground,
-                        )
-                        .is_some()
-                {
-                    TILE_HEIGHT
-                } else {
-                    0.0
-                };
+                let dock_depth_y_offset: f32 =
+                    if sim.substrate().miner(entity.stable_id()).is_some()
+                        && sim
+                            .occupancy()
+                            .first_building_on_layer(
+                                pos.rx(),
+                                pos.ry(),
+                                crate::sim::movement::locomotor::MovementLayer::Ground,
+                            )
+                            .is_some()
+                    {
+                        TILE_HEIGHT
+                    } else {
+                        0.0
+                    };
 
                 let turret_index =
                     object_voxel_turret_index(model_object, entity.current_turret_index());

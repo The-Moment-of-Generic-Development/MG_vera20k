@@ -93,11 +93,7 @@ fn script68_converts_in_place_keeps_team_and_updates_native_counts_health_ammo_a
         .unwrap(),
     ];
     sim.substrate
-        .entities
-        .get_mut(members[0])
-        .unwrap()
-        .miner
-        .as_mut()
+        .miner_mut(members[0])
         .unwrap()
         .set_cargo_for_test(cargo.clone());
     sim.update_ares_attach_effects(members[1], &rules);
@@ -141,8 +137,8 @@ fn script68_converts_in_place_keeps_team_and_updates_native_counts_health_ammo_a
         LocomotorKind::Hover
     );
     assert_eq!(actor.body_facing.rot_per_frame(), 8 << 8);
-    assert!(!actor.is_harvester());
-    let storage = actor.miner.as_ref().unwrap();
+    assert!(!sim.substrate.is_harvester(actor.stable_id()));
+    let storage = sim.substrate.miner(actor.stable_id()).unwrap();
     assert_eq!(storage.capacity_bales(), 2);
     assert_eq!(
         storage.cargo(),
@@ -260,14 +256,7 @@ fn script68_converts_in_place_keeps_team_and_updates_native_counts_health_ammo_a
         .unwrap()
         .sim;
     assert_eq!(
-        restored
-            .entities()
-            .get(members[0])
-            .unwrap()
-            .miner
-            .as_ref()
-            .unwrap()
-            .cargo(),
+        restored.substrate().miner(members[0]).unwrap().cargo(),
         cargo.as_slice()
     );
     assert_eq!(

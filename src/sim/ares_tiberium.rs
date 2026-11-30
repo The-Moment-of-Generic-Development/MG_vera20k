@@ -43,10 +43,11 @@ use crate::util::native_x87::MaskedX87Chop53 as X87;
 
 /// The bales of a techno's Storage (`TechnoClass+0x33C`): a harvester's
 /// hold or a slave's load.
-fn stored_bales(entity: &GameEntity) -> impl Iterator<Item = &CargoBale> {
-    entity
-        .miner
-        .as_ref()
+fn stored_bales<'a>(
+    entity: &'a GameEntity,
+    miner: Option<&'a crate::sim::miner::Miner>,
+) -> impl Iterator<Item = &'a CargoBale> {
+    miner
         .map_or(&[][..], |miner| miner.cargo())
         .iter()
         .chain(entity.seldom.slave.cargo())
@@ -394,7 +395,7 @@ impl Simulation {
         if !object.techno_combat().tiberium().tiberium_spill() {
             return;
         }
-        let stored = stored_bales(entity).count() as i32;
+        let stored = stored_bales(entity, self.substrate.miner(id)).count() as i32;
         if entity.category() == EntityCategory::Structure
             || stored <= 0
             || self.session.harvester_immune()
@@ -529,7 +530,7 @@ impl Simulation {
             return;
         };
         let mut amounts = vec![0i32; rules.tiberium_types.len()];
-        for bale in stored_bales(entity) {
+        for bale in stored_bales(entity, self.substrate.miner(id)) {
             if let Some(amount) = amounts.get_mut(usize::from(bale.tiberium_type.0)) {
                 *amount += 1;
             }

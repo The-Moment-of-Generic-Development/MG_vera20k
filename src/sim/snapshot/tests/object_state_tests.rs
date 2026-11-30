@@ -506,50 +506,47 @@ fn native_tiberium_cargo_identity_roundtrips_and_changes_miner_and_slave_hashes(
         }];
         if slave {
             entity.seldom.slave = crate::sim::slave_manager::SlaveLink::for_test(None, cargo);
+            sim.substrate.entities.insert(entity);
         } else {
             let mut miner = Miner::new(MinerKind::War, &MinerConfig::default(), 40);
             miner.set_cargo_for_test(cargo);
-            entity.miner = Some(Box::new(miner));
+            sim.substrate.entities.insert(entity);
+            sim.substrate.install_miner(1, Some(miner));
         }
-        sim.substrate.entities.insert(entity);
-        // Dual-track (P1): hash reads the miner table; mirror the field the
-        // fixture just installed before hashing and saving.
-        sim.substrate
-            .miner_store
-            .sync_miner_store(&sim.substrate.entities);
         // Native loading resets Scenario RNG to Seed(0). Keep that
         // independent rule out of this cargo persistence/hash comparison.
         sim.scenario_rng = crate::sim::rng::SimRng::new(0);
         let hash = sim.state_hash();
         let bytes = GameSnapshot::save(&sim, 0, 0, "native cargo identity", 0);
         let mut restored = GameSnapshot::load(&bytes).unwrap().sim;
-        // Dual-track (P1): `load` stops before `restore_after_snapshot_load`
-        // (which rebuilds the miner table); mirror here the same way the
-        // production restore does, then hash.
-        restored
-            .substrate
-            .miner_store
-            .sync_miner_store(&restored.substrate.entities);
         assert_eq!(restored.state_hash(), hash);
-        let entity = restored.substrate.entities.get_mut(1).unwrap();
         let mut cargo = if slave {
-            entity.seldom.slave.cargo().to_vec()
+            restored
+                .substrate
+                .entities
+                .get(1)
+                .unwrap()
+                .seldom
+                .slave
+                .cargo()
+                .to_vec()
         } else {
-            entity.miner.as_ref().unwrap().cargo().to_vec()
+            restored.substrate.miner(1).unwrap().cargo().to_vec()
         };
         assert_eq!(cargo[0].tiberium_type, TiberiumTypeId(2));
         // Same presentation/value/amount; only the native slot differs.
         cargo[0].tiberium_type = TiberiumTypeId(0);
         if slave {
-            entity.seldom.slave = crate::sim::slave_manager::SlaveLink::for_test(None, cargo);
+            restored.substrate.entities.get_mut(1).unwrap().seldom.slave =
+                crate::sim::slave_manager::SlaveLink::for_test(None, cargo);
         } else {
-            entity.miner.as_mut().unwrap().set_cargo_for_test(cargo);
+            restored
+                .substrate
+                .miner_mut(1)
+                .unwrap()
+                .set_cargo_for_test(cargo);
         }
         // Dual-track (P1): hash reads the miner table; mirror the mutation.
-        restored
-            .substrate
-            .miner_store
-            .sync_miner_store(&restored.substrate.entities);
         assert_ne!(restored.state_hash(), hash, "slave={slave}");
     }
 }

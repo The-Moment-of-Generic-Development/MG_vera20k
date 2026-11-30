@@ -595,7 +595,8 @@ fn declare_builtin(b: &mut ModuleCatalogBuilder) {
         let attached = builtin_probe(module);
         if module == BuiltinModule::Miner {
             // The miner module's capability claim (ModuleTrail v2 §3 / M2): the
-            // MinerStore answers miner.status through the SDK CallTable.
+            // module answers miner.status over its table row through the SDK
+            // CallTable.
             b.declare_builtin_sdk(
                 module.name(),
                 attached,
@@ -615,7 +616,7 @@ fn declare_builtin(b: &mut ModuleCatalogBuilder) {
 /// [sync_bits]. Keeping one probe per variant keeps the two roles visibly apart.
 fn builtin_probe(module: BuiltinModule) -> AttachedFn {
     match module {
-        BuiltinModule::Miner => |e| e.miner.is_some(),
+        BuiltinModule::Miner => |e| e.modules.contains(BuiltinModule::Miner.index()),
         BuiltinModule::Capture => |e| e.modules.contains(BuiltinModule::Capture.index()),
         BuiltinModule::Spawn => |e| e.modules.contains(BuiltinModule::Spawn.index()),
         BuiltinModule::Cloak => |e| e.modules.contains(BuiltinModule::Cloak.index()),
@@ -794,11 +795,10 @@ fn type_declared(
 /// release skipped its store.
 ///
 /// Coverage is partial by design of what exists today: this function walks the
-/// miner store (the only module store) and the bits. It does not close the
+/// module table's rows and the bits. It does not close the
 /// row-without-bit direction for the modules whose rows are created after the
-/// stamp without recording it — animation and building art — or for
-/// container fields such as `disguise`; those are the stamping-time gap Plan
-/// §2.5.4 records, not something this gate can see. Cloak, invulnerability,
+/// stamp without recording it — animation and building art; those are the
+/// stamping-time gap Plan §2.5.4 records, not something this gate can see. Cloak, invulnerability,
 /// Ares superweapons, behind anims, the foot tube row, damage fires, rocking,
 /// the voxel recoil row and the bomb are covered: their installers record the
 /// bit through `GameEntity::note_module`.
@@ -812,11 +812,11 @@ fn type_declared(
 /// that is `behind_anim` (E30), `ares_super` (E31), `voxel_recoil` (E32),
 /// `damage_fires` (E34), `low_bridge_tube` (E35), `rocking` (E36),
 /// `invulnerability` (E37), `bomb` (E38), `capture_manager` (E39),
-/// `slave_manager` (E40), `cloak` (E41), `spawn_manager` (E42) and `disguise` (E43); the check grows with each moved module.
+/// `slave_manager` (E40), `cloak` (E41), `spawn_manager` (E42), `disguise` (E43)
+/// and `miner` (E44); the check grows with each moved module.
 #[cfg(debug_assertions)]
 pub(crate) fn debug_check_module_rows(
     entities: &crate::sim::entity_store::EntityStore,
-    miners: &crate::sim::miner::MinerStore,
     module_rows: &crate::sim::module_rows::ModuleRows,
     catalog: &ModuleCatalog,
 ) {
@@ -831,7 +831,7 @@ pub(crate) fn debug_check_module_rows(
         );
     }
     let miner = BuiltinModule::Miner.index();
-    for id in miners.ids() {
+    for id in module_rows.miner.ids() {
         let entity = entities.get(id).unwrap_or_else(|| {
             panic!("miner row for entity {id} outlives its entity (§2.5.5: a row belongs to a live entity)")
         });

@@ -152,7 +152,6 @@ impl Simulation {
         // differ in them (retail sets none); the surface keys fire on each
         // shoreline crossing. Effect: the object keeps the old type's values;
         // converting a transport is the visible case, keeping its old capacity.
-        crate::sim::miner::Miner::change_type_binding(&mut actor.miner, destination);
         health.apply(actor);
         HouseTracking::register_object(&mut self.substrate, &mut self.houses, id);
         if self
@@ -222,20 +221,12 @@ impl Simulation {
                 rules,
             );
         }
-        // Dual-track write: the conversion's miner binding change (Ares
-        // 10043740) lands in the module table row too (P1; the field stays
-        // the save authority). Mirrored here, after the last actor borrow.
-        let miner_binding = self
-            .substrate
-            .entities
-            .get(id)
-            .and_then(|actor| actor.miner.as_deref().cloned());
-        match miner_binding {
-            Some(miner) => self.substrate.miner_store.install(id, miner),
-            None => {
-                self.substrate.miner_store.remove(id);
-            }
-        }
+        // Ares 10043740: the conversion's miner binding change lands on the
+        // module table row, which is the only copy (E44). The destination
+        // type's bits are stamped below.
+        let mut miner_binding = self.substrate.miner(id).cloned();
+        crate::sim::miner::Miner::change_type_binding(&mut miner_binding, destination);
+        self.substrate.install_miner(id, miner_binding);
         // §2.5.5: conversion is the other moment the declared set changes, so the
         // bits are stamped from the destination type here, against this match's
         // module table, beside the re-mirror.

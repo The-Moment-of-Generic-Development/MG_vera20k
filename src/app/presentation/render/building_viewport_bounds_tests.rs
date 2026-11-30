@@ -85,6 +85,7 @@ fn retail_rushhr_roof_below_viewport_keeps_its_visible_body() {
         None,
         Some(sim.interner()),
         &|id| sim.substrate().disguise(id).copied(),
+        &|id| sim.substrate().miner(id).is_some(),
     )
     .expect("the selected NEWURBAN physical building SHP");
     let (_, body) = atlas

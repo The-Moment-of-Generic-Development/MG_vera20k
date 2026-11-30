@@ -2433,7 +2433,7 @@ fn full_harvester_reinforcement_fills_its_hold_with_slot_zero_before_placement()
     let entity = sim.entities().get(members[0]).unwrap();
     assert!(!entity.lifecycle.in_limbo() && entity.lifecycle.cell_marked());
     assert_eq!(sim.interner.resolve(entity.type_ref()), "HARV");
-    let cargo = entity.miner.as_ref().unwrap().cargo();
+    let cargo = sim.substrate.miner(entity.stable_id()).unwrap().cargo();
     assert_eq!(cargo.len(), 40);
     assert!(
         cargo
@@ -2473,7 +2473,7 @@ fn full_slave_miner_reinforcement_fills_the_miner_and_slave_holds() {
                 .all(|bale| bale.tiberium_type == TiberiumTypeId(0))
         );
         if object.id == "SLAV" {
-            assert!(entity.miner.is_none());
+            assert!(sim.substrate.miner(entity.stable_id()).is_none());
             assert_eq!(
                 entity.techno_pip_fill_level(object, rules, None, None, None),
                 object.pip_max(rules),

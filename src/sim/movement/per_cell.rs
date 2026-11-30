@@ -411,13 +411,13 @@ impl Simulation {
         // This promotes only: it does not dispatch a mission handler or
         // repeat the object AI prefix. mission_host_promote retains its
         // documented unavailable locomotor/height fallback for other inputs.
+        let unload_active = self
+            .substrate
+            .miner(id)
+            .is_some_and(|miner| miner.unload_active());
         let promote = reason == PerCellReason::Arrival
-            && self.substrate.entities.get(id).is_some_and(|entity| {
-                !entity
-                    .miner
-                    .as_ref()
-                    .is_some_and(|miner| miner.unload_active())
-            });
+            && self.substrate.entities.get(id).is_some()
+            && !unload_active;
         if promote {
             self.mission_host_promote(id, self.session.binary_frame(), rules);
         }

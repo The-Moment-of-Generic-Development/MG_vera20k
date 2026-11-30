@@ -601,7 +601,6 @@ impl Simulation {
                         sub_cell: map_ent.sub_cell,
                         bridge_deck: bridge_spawn,
                     },
-                    &mut sim.substrate.miner_store,
                     &mut sim.substrate.module_rows,
                     &assembly,
                 );

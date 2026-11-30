@@ -3737,9 +3737,9 @@ mod retail_construction_tests {
                         && sim.interner.resolve(entity.type_ref()) == "HARV"
                         && entity.seldom.radio_contacts.is_empty()
                         && entity.mission.current() == harvest
-                        && entity
-                            .miner
-                            .as_ref()
+                        && sim
+                            .substrate()
+                            .miner(entity.stable_id())
                             .is_some_and(|miner| miner.cargo().len() >= 5)
                 })
                 .map(|entity| entity.stable_id());

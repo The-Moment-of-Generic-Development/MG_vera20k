@@ -128,8 +128,7 @@ fn stop_leaves_a_miner_on_a_hidden_flat_cell_harvesting() {
             &crate::sim::miner::MinerConfig::default(),
             40,
         );
-        sim.substrate.miner_store.install(42, miner.clone());
-        sim.substrate.entities.get_mut(42).unwrap().miner = Some(Box::new(miner));
+        sim.substrate.install_miner(42, Some(miner.clone()));
         sim.substrate
             .mission_assign_exact(42, harvest, 0)
             .expect("miner");
@@ -181,12 +180,8 @@ fn stop_admits_a_live_actor_at_zero_strength() {
         &crate::sim::miner::MinerConfig::default(),
         40,
     );
-    sim.substrate.miner_store.install(42, miner.clone());
-    {
-        let entity = sim.substrate.entities.get_mut(42).unwrap();
-        entity.miner = Some(Box::new(miner));
-        entity.health = crate::sim::combat::Health::new(0);
-    }
+    sim.substrate.install_miner(42, Some(miner));
+    sim.substrate.entities.get_mut(42).unwrap().health = crate::sim::combat::Health::new(0);
     sim.substrate
         .mission_assign_exact(42, MissionId::from_known(MissionType::Harvest), 0)
         .expect("miner");

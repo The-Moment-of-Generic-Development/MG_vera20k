@@ -188,7 +188,6 @@ fn hunter_seeker_launch_uses_side_and_global_fallbacks_and_normal_lifecycle() {
     let assembly = restored.module_assembly();
     crate::sim::external_modules::debug_check_module_rows(
         &restored.substrate.entities,
-        &restored.substrate.miner_store,
         &restored.substrate.module_rows,
         assembly.catalog(),
     );

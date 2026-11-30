@@ -515,7 +515,7 @@ fn a_map_placed_chrono_miner_takes_its_authored_mission() {
         let placements = crate::map::entities::parse_map_entities(&ini, 4);
         assert_eq!(sim.spawn_from_map(&placements, Some(rules)), 1);
         let miner = sim.substrate.entities.values().next().unwrap();
-        assert!(miner.is_harvester());
+        assert!(sim.substrate.is_harvester(miner.stable_id()));
         let id = miner.stable_id();
         (sim, id)
     };
@@ -599,7 +599,6 @@ fn building_contact_constructor_matches_original_slots_before_hello() {
             rules.object("BASE"),
             &rules,
             construction::ComponentOrigin::Runtime,
-            &mut sim.substrate.miner_store,
             &mut sim.substrate.module_rows,
             &assembly,
         );

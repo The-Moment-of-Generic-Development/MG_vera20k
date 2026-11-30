@@ -259,16 +259,10 @@ pub(super) fn row_scene_with(input: &Value, edit: impl FnOnce(&mut String, &mut 
             let (x, y) = cell(archive);
             entity.set_archive_target(Some(TargetKind::Cell(x, y)));
         }
-        if let Some(miner) = entity.miner.as_mut() {
+        if let Some(miner) = s.sim.substrate.miner_mut(s.miner) {
             miner.set_harvesting_for_test(input["harvesting"] == true);
         }
     }
-    // Dual-track (P1): the fixture armed the entity field; mirror it into
-    // the store the migrated readers query.
-    s.sim
-        .substrate
-        .miner_store
-        .sync_miner_store(&s.sim.substrate.entities);
     s.sim.scenario_rng = SimRng::new(input["seed"].as_u64().unwrap_or(1));
     if let Some(owned) = input["owned_by_current_house"].as_bool() {
         s.sim.session.set_game_mode(
@@ -394,18 +388,18 @@ pub(super) fn compare_state(s: &Scene, row: &Value, context: &str) {
     );
     assert_eq!(
         u64::from(
-            entity
-                .miner
-                .as_ref()
+            s.sim
+                .substrate
+                .miner(entity.stable_id())
                 .is_some_and(|miner| miner.harvesting())
         ),
         native["harvesting"].as_u64().unwrap(),
         "{context}: Unit+0x6D2"
     );
     let count = |slot| {
-        entity
-            .miner
-            .as_ref()
+        s.sim
+            .substrate
+            .miner(entity.stable_id())
             .into_iter()
             .flat_map(|miner| miner.cargo())
             .filter(|bale| usize::from(bale.tiberium_type.0) == slot)
@@ -586,7 +580,11 @@ fn mission_harvest_states_zero_and_one_match_the_original_dispatch() {
             row["delay"].as_i64().unwrap(),
             "{context}: delay"
         );
-        let status = entity.miner_state().map(MinerState::cursor);
+        let status = s
+            .sim
+            .substrate
+            .miner_state(entity.stable_id())
+            .map(MinerState::cursor);
         assert_eq!(
             status.map(u64::from),
             row["state"]["miner_status"].as_u64(),

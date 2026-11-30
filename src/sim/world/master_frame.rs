@@ -799,21 +799,16 @@ impl Simulation {
         self.enter_frame_step(FrameStep::PendingDelete);
         self.process_pending_delete_with(rules, effects, 1, self.session.started());
 
-        // P1 dual-track (miner): one authoritative end-of-frame mirror. The
-        // entity field is this slice's write authority, so every in-place
-        // mutation (dispatch commits, dock latch writes, pip-fill adds,
-        // unload clears) lands here without a per-write sync point. The
-        // store becomes the readers' authority in a later slice.
+        // E44: the miner row is the module table's, so no end-of-frame
+        // mirror remains; the gate below checks it with the other rows.
         let assembly = self.module_assembly();
         let substrate = &mut self.substrate;
-        substrate.miner_store.sync_miner_store(&substrate.entities);
-        // §2.5.5 gate, after the last store write of the frame: every miner row
+        // §2.5.5 gate, after the last row write of the frame: every module row
         // must carry its declaration bit, and every bit must name a row of this
         // match's table. Debug only; one lookup per entity.
         #[cfg(debug_assertions)]
         crate::sim::external_modules::debug_check_module_rows(
             &substrate.entities,
-            &substrate.miner_store,
             &substrate.module_rows,
             assembly.catalog(),
         );

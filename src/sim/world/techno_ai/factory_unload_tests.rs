@@ -1147,16 +1147,7 @@ fn original_harvester_and_weeder_primary_controls_use_shared_mission_authority()
         assert_snapshot(&fixture, &row["before"], name);
         import_rng(&mut fixture.sim, &row["rng"]);
         assert_rng(&fixture.sim, &row["rng"], "before_hex", name);
-        let miner = serde_json::to_value(
-            &fixture
-                .sim
-                .substrate
-                .entities
-                .get(fixture.product)
-                .unwrap()
-                .miner,
-        )
-        .unwrap();
+        let miner = serde_json::to_value(fixture.sim.substrate.miner(fixture.product)).unwrap();
         fixture
             .sim
             .per_cell_process(
@@ -1170,16 +1161,7 @@ fn original_harvester_and_weeder_primary_controls_use_shared_mission_authority()
         assert_snapshot(&fixture, &row["after"], name);
         assert_rng(&fixture.sim, &row["rng"], "after_hex", name);
         assert_eq!(
-            serde_json::to_value(
-                &fixture
-                    .sim
-                    .substrate
-                    .entities
-                    .get(fixture.product)
-                    .unwrap()
-                    .miner
-            )
-            .unwrap(),
+            serde_json::to_value(fixture.sim.substrate.miner(fixture.product)).unwrap(),
             miner,
             "{name}: existing miner lifecycle is retained"
         );

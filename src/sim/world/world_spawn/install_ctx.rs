@@ -11,7 +11,6 @@ use crate::rules::ruleset::RuleSet;
 use crate::sim::game_entity::GameEntity;
 use crate::sim::houses::Houses;
 use crate::sim::intern::StringInterner;
-use crate::sim::miner::MinerStore;
 use crate::sim::module_rows::ModuleRows;
 use crate::sim::scenario_session::ScenarioSession;
 
@@ -25,10 +24,6 @@ pub(crate) struct InstallCtx<'a> {
     pub(crate) obj: Option<&'a crate::rules::object_type::ObjectType>,
     pub(crate) rules: &'a RuleSet,
     pub(crate) origin: ComponentOrigin,
-    /// The miner module table (P1 dual-track): phases that write miner
-    /// state mirror into it; the entity field remains the readers'
-    /// authority until the store slice completes.
-    pub(crate) miner_store: &'a mut MinerStore,
     /// The module table's rows (E30+): a phase that installs a row-bearing
     /// module writes it here, and the row records its own bit.
     pub(crate) module_rows: &'a mut ModuleRows,

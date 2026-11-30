@@ -508,9 +508,9 @@ impl Simulation {
             self.session.binary_frame(),
         ) || crate::sim::mission::control::current_control(rules, &unit.mission)
             .is_some_and(|entry| entry.paralyzed)
-            || unit
-                .miner
-                .as_ref()
+            || self
+                .substrate
+                .miner(id)
                 .is_some_and(|miner| miner.unload_active())
             || (unit.navigation.nav_com().is_some() && unit.turret_rotation_latch.is_set())
         {

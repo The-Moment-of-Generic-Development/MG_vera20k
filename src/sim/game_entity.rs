@@ -23,7 +23,6 @@ use crate::sim::combat::base_defense_response::BaseDefenseResponseState;
 use crate::sim::combat::{Health, TarCom};
 use crate::sim::components::{NavigationState, Position};
 use crate::sim::intern::InternedId;
-use crate::sim::miner::Miner;
 use crate::sim::mission::{MissionCom, MissionLeafState, MissionType};
 use crate::sim::movement::locomotor::LocomotorState;
 use crate::sim::passenger::PassengerRole;
@@ -199,8 +198,6 @@ pub struct GameEntity {
     pub(crate) on_bridge: crate::sim::movement::movement_bridge::OnBridge,
     /// Infantry sprite animation state (sequence + frame + timing).
     pub animation: Option<Animation>,
-    /// The harvester's hold, unload and harvest latches, a [`Miner`] that `sim::miner` owns; native notes: docs/zh-CN/game-entity-native-notes.md §miner
-    pub miner: Option<Box<Miner>>,
     /// Instance stealth grant; sim::cloak_disguise owns its mutations.
     #[serde(default)]
     pub(crate) stealth_ability: StealthAbility,
@@ -1688,24 +1685,6 @@ impl GameEntity {
         self.owner = owner;
     }
 
-    /// The Harvest FSM cursor of record, decoded from `MissionCom::handler_state`; native notes: docs/zh-CN/game-entity-native-notes.md §miner_state
-    pub fn miner_state(&self) -> Option<crate::sim::miner::MinerState> {
-        self.miner.as_ref().map(|_| {
-            crate::sim::miner::MinerState::from_cursor(self.mission.handler_state())
-                .unwrap_or(crate::sim::miner::MinerState::SearchOre)
-        })
-    }
-
-    /// The type's `Harvester=` (`+0xE0E`): a War or Chrono Miner, which runs the harvest and; native notes: docs/zh-CN/game-entity-native-notes.md §is_harvester
-    pub fn is_harvester(&self) -> bool {
-        self.miner.as_ref().is_some_and(|miner| {
-            matches!(
-                miner.kind(),
-                crate::sim::miner::MinerKind::War | crate::sim::miner::MinerKind::Chrono
-            )
-        })
-    }
-
     /// The native Techno+3D0 useless latch read by Repair depots.
     pub(crate) fn is_useless(&self) -> bool {
         self.seldom.useless
@@ -1810,7 +1789,6 @@ impl GameEntity {
             unit_delivery_no_base: false,
             on_bridge: Default::default(),
             animation: None,
-            miner: None,
             stealth_ability: StealthAbility::default(),
             fall: ObjectFallState::default(),
             airstrike_tint: Default::default(),

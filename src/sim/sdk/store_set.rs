@@ -53,7 +53,7 @@ impl<'a> StoreSet<'a> {
 
     /// One miner row by stable id, when the entity is a harvester.
     pub fn miner_row(&self, stable_id: u64) -> Option<&'a Miner> {
-        self.substrate.miner_store().get(stable_id)
+        self.substrate.miner(stable_id)
     }
 
     /// The whole bales in this object's Storage (Techno `+0x33C`).

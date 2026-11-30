@@ -194,6 +194,7 @@ fn retail_atlas_refresh_costs() {
         None,
         Some(sim.interner()),
         &|id| sim.substrate().disguise(id).copied(),
+        &|id| sim.substrate().miner(id).is_some(),
     )
     .expect("initial sprite atlas");
     settle(&device, &queue);
@@ -272,6 +273,7 @@ fn retail_atlas_refresh_costs() {
             &remaps,
             Some(sim.interner()),
             &|id| sim.substrate().disguise(id).copied(),
+            &|id| sim.substrate().miner(id).is_some(),
         );
         let units_covered = unit_atlas::atlas_covers_world(
             Some(units),
@@ -494,6 +496,7 @@ fn retail_atlas_refresh_costs() {
         None,
         Some(sim.interner()),
         &|id| sim.substrate().disguise(id).copied(),
+        &|id| sim.substrate().miner(id).is_some(),
     )
     .expect("map-load sprite atlas of the grown world");
     settle(&device, &queue);

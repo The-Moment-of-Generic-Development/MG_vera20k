@@ -346,13 +346,12 @@ pub fn install_status_self_heal(
 
 /// Explicit drawing-consumer prior, using the existing private cargo setter.
 /// It establishes no harvesting, movement, deposit or full native lifecycle.
-pub fn install_status_miner_cargo(
-    entity: &mut crate::sim::game_entity::GameEntity,
+pub fn status_miner_cargo(
     object: &crate::rules::object_type::ObjectType,
     rules: &RuleSet,
     ore: usize,
     gems: usize,
-) {
+) -> crate::sim::miner::Miner {
     use crate::rules::tiberium_type::TiberiumTypeId;
     use crate::sim::miner::{CargoBale, Miner, MinerConfig, ResourceType, miner_kind_for_object};
     let kind = miner_kind_for_object(object).expect("native prior is a miner");
@@ -367,7 +366,7 @@ pub fn install_status_miner_cargo(
             .chain(std::iter::repeat_with(|| bale(1, ResourceType::Gem)).take(gems))
             .collect(),
     );
-    entity.miner = Some(Box::new(miner));
+    miner
 }
 
 /// Explicit Foot+694 prior for an object-action consumer comparison. Actual

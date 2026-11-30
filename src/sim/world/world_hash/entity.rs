@@ -835,47 +835,8 @@ pub(super) fn hash_entity_owed(
         0u8.hash(hasher);
     }
 
-    if let Some(miner) = miner_row {
-        1u8.hash(hasher);
-        // The FSM cursor retired from this block at the substate-
-        // authority flip: it is MissionCom.handler_state, folded by
-        // `hash_mission_com` (and the pre-v29 reconstruction).
-        (miner.kind() as u8).hash(hasher);
-        (miner.cargo().len() as u16).hash(hasher);
-        for bale in miner.cargo() {
-            bale.tiberium_type.0.hash(hasher);
-            (bale.resource_type as u8).hash(hasher);
-            bale.value.hash(hasher);
-        }
-        let retired_dock_fold = false;
-        if retired_dock_fold {
-            // home_refinery: None.
-            None::<u64>.hash(hasher);
-        }
-        // The retired return-order refinery; nothing writes it.
-        miner.reserved_refinery().hash(hasher);
-        let native_ore_field = true;
-        if !native_ore_field {
-            // The retired target_ore_cell (None) and harvest_timer
-            // (unarmed).
-            None::<(u16, u16)>.hash(hasher);
-            crate::sim::mission::MissionTimer::default().hash(hasher);
-        }
-        if native_ore_field {
-            // Unit+0x6D1/+0x6D2; the shared Stage is folded above.
-            miner.unload_active().hash(hasher);
-            miner.harvesting().hash(hasher);
-        }
-        if retired_dock_fold {
-            // dock_queued false, dock_phase Approach (discriminant 0),
-            // dock_pivot_facing None.
-            false.hash(hasher);
-            0_isize.hash(hasher);
-            None::<crate::sim::movement::FacingClass>.hash(hasher);
-        }
-    } else {
-        0u8.hash(hasher);
-    }
+    // The miner module row (E44); its fold lives with the table.
+    crate::sim::module_rows::hash_miner(miner_row, hasher);
 
     // Passenger/transport state.
     let role = entity.passenger_role();

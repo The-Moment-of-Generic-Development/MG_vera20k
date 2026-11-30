@@ -679,8 +679,7 @@ impl ObjectRecord {
             miner: at
                 .sim
                 .substrate()
-                .miner_store()
-                .get(entity.stable_id())
+                .miner(entity.stable_id())
                 .map(|miner| Miner {
                     harvesting: miner.harvesting(),
                 }),

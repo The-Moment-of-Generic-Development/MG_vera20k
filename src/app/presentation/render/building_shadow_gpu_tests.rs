@@ -168,6 +168,7 @@ fn assert_retail_embedded_shadow(expected_type: &str, expected_frame_count: u16)
         None,
         Some(sim.interner()),
         &|id| sim.substrate().disguise(id).copied(),
+        &|id| sim.substrate().miner(id).is_some(),
     )
     .expect("production atlas for the retail scenario and spawned SHP actor");
     assert_eq!(

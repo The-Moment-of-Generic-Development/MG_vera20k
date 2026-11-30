@@ -866,6 +866,7 @@ impl SpriteAtlas {
         anim_remaps: &HashSet<AnimRemapKey>,
         interner: Option<&crate::sim::intern::StringInterner>,
         disguise_of: &dyn Fn(u64) -> Option<crate::sim::cloak_disguise::DisguiseRuntime>,
+        miner_of: &dyn Fn(u64) -> bool,
     ) -> bool {
         object_pairs(
             entities,
@@ -876,7 +877,7 @@ impl SpriteAtlas {
         )
         .all(|(type_id, color)| self.covers_object(type_id, color))
             && anim_remaps.is_subset(&self.covered_anim_remaps)
-            && self.covers_harvest_overlay(entities.values())
+            && self.covers_harvest_overlay(entities.values(), miner_of)
     }
 
     fn covers_object(&self, type_id: &str, color: HouseColorIndex) -> bool {
@@ -889,8 +890,9 @@ impl SpriteAtlas {
     fn covers_harvest_overlay<'a>(
         &self,
         mut objects: impl Iterator<Item = &'a crate::sim::game_entity::GameEntity>,
+        miner_of: &dyn Fn(u64) -> bool,
     ) -> bool {
-        self.harvest_overlay_loaded || !objects.any(|entity| entity.miner.is_some())
+        self.harvest_overlay_loaded || !objects.any(|entity| miner_of(entity.stable_id()))
     }
 
     /// Admit one logical key only after its physical rectangle was uploaded.
@@ -1144,6 +1146,7 @@ pub fn atlas_covers_world(
     anim_remaps: &HashSet<AnimRemapKey>,
     interner: Option<&crate::sim::intern::StringInterner>,
     disguise_of: &dyn Fn(u64) -> Option<crate::sim::cloak_disguise::DisguiseRuntime>,
+    miner_of: &dyn Fn(u64) -> bool,
 ) -> bool {
     match atlas {
         Some(atlas) => atlas.covers_world(
@@ -1153,6 +1156,7 @@ pub fn atlas_covers_world(
             anim_remaps,
             interner,
             disguise_of,
+            miner_of,
         ),
         None => {
             object_pairs(
@@ -1455,6 +1459,7 @@ pub(crate) fn atlas_covers_changes<'a>(
     rules: Option<&RuleSet>,
     house_colors: &HouseColorMap,
     disguise_of: &dyn Fn(u64) -> Option<crate::sim::cloak_disguise::DisguiseRuntime>,
+    miner_of: &dyn Fn(u64) -> bool,
 ) -> bool {
     let mut pairs = entity_pairs(
         objects.iter().copied(),
@@ -1469,7 +1474,7 @@ pub(crate) fn atlas_covers_changes<'a>(
     match atlas {
         Some(atlas) => {
             pairs.all(|(type_id, color)| atlas.covers_object(type_id, color))
-                && atlas.covers_harvest_overlay(objects.iter().copied())
+                && atlas.covers_harvest_overlay(objects.iter().copied(), miner_of)
                 && remaps.all(|key| atlas.covered_anim_remaps.contains(&key))
                 && atlas_covers_sprite_keys(Some(atlas), &frozen, rules)
         }
@@ -2319,6 +2324,7 @@ pub fn build_sprite_atlas(
     existing: Option<SpriteAtlas>,
     interner: Option<&crate::sim::intern::StringInterner>,
     disguise_of: &dyn Fn(u64) -> Option<crate::sim::cloak_disguise::DisguiseRuntime>,
+    miner_of: &dyn Fn(u64) -> bool,
 ) -> Option<SpriteAtlas> {
     let prepared = prepare_sprite_atlas(
         device.limits().max_texture_dimension_2d,
@@ -2338,6 +2344,7 @@ pub fn build_sprite_atlas(
         existing.as_ref(),
         interner,
         disguise_of,
+        miner_of,
     );
     let mut atlas = existing;
     match prepared {
@@ -2368,6 +2375,7 @@ pub(crate) fn prepare_sprite_atlas(
     existing: Option<&SpriteAtlas>,
     interner: Option<&crate::sim::intern::StringInterner>,
     disguise_of: &dyn Fn(u64) -> Option<crate::sim::cloak_disguise::DisguiseRuntime>,
+    miner_of: &dyn Fn(u64) -> bool,
 ) -> PreparedSpriteAtlas {
     let started = Instant::now();
     let previous_atlas = existing;
@@ -3182,7 +3190,7 @@ pub(crate) fn prepare_sprite_atlas(
     // Step 2b: Render the harvest overlay frames once harvesters exist. Uses
     // anim.pal (effect palette) — no house color remap.
     let load_harvest_overlay = !previous_atlas.is_some_and(|atlas| atlas.harvest_overlay_loaded)
-        && entities.values().any(|e| e.miner.is_some());
+        && entities.values().any(|e| miner_of(e.stable_id()));
     if load_harvest_overlay {
         raster.harvest_overlay = harvest_overlay_source(asset_manager);
     }

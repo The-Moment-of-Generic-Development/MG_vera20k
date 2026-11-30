@@ -130,8 +130,7 @@ fn income_scene(row: &Value) -> Scene {
     // Cached pickup values deliberately disagree. Native payment must read
     // the live signed32 Tiberium type, including negative/large Values.
     {
-        let entity = scene.sim.substrate.entities.get_mut(scene.miner).unwrap();
-        let Some(miner) = entity.miner.as_mut() else {
+        let Some(miner) = scene.sim.substrate.miner_mut(scene.miner) else {
             panic!("the income fixture miner carries its module state");
         };
         let mut cargo = miner.cargo().to_vec();
@@ -140,12 +139,6 @@ fn income_scene(row: &Value) -> Scene {
         }
         miner.set_cargo_for_test(cargo);
     }
-    // The production readers consult the miner module table; mirror.
-    scene
-        .sim
-        .substrate
-        .miner_store
-        .sync_miner_store(&scene.sim.substrate.entities);
     scene
 }
 
@@ -167,11 +160,7 @@ fn native_income_controls_reach_unit_and_slave_payment_callers() {
                 let cargo = scene
                     .sim
                     .substrate
-                    .entities
-                    .get(scene.miner)
-                    .unwrap()
-                    .miner
-                    .as_ref()
+                    .miner(scene.miner)
                     .unwrap()
                     .cargo()
                     .to_vec();
@@ -204,7 +193,15 @@ fn native_income_controls_reach_unit_and_slave_payment_callers() {
                     &mut super::FrameEffects::default(),
                 );
                 let entity = scene.sim.entities().get(scene.miner).unwrap();
-                assert!(entity.miner.as_ref().unwrap().cargo().is_empty());
+                assert!(
+                    scene
+                        .sim
+                        .substrate
+                        .miner(entity.stable_id())
+                        .unwrap()
+                        .cargo()
+                        .is_empty()
+                );
                 assert_eq!(
                     i64::from(entity.native_stage().value()),
                     row["output"]["stage"].as_i64().unwrap()
@@ -687,7 +684,7 @@ fn dress(mut s: Scene, input: &Value) -> Scene {
             raw_stage[3],
             1,
         ));
-        if let Some(miner_state) = entity.miner.as_mut() {
+        if let Some(miner_state) = s.sim.substrate.miner_mut(s.miner) {
             miner_state.set_unload_active_for_test(input["unloading"] == true);
             if let Some(storage) = input["storage"].as_array() {
                 miner_state.set_cargo_for_test(
@@ -731,10 +728,6 @@ fn dress(mut s: Scene, input: &Value) -> Scene {
     }
     // The production readers consult the miner module table (P1 slice 2);
     // mirror the dressed entity fields into it, as the frame tail would.
-    s.sim
-        .substrate
-        .miner_store
-        .sync_miner_store(&s.sim.substrate.entities);
     s
 }
 
@@ -853,7 +846,7 @@ fn compare_state(s: &Scene, row: &Value, context: &str) {
 fn compare_unload(s: &Scene, row: &Value, context: &str) {
     let expected = &row["state"];
     let miner = s.sim.substrate.entities.get(s.miner).unwrap();
-    let state = miner.miner.as_ref().unwrap();
+    let state = s.sim.substrate.miner(miner.stable_id()).unwrap();
     if miner.mission.current() == MissionId::from_known(MissionType::Unload) {
         assert_eq!(
             miner.mission.handler_state() as i64,
@@ -1065,8 +1058,7 @@ fn mission_harvest_states_two_and_three_match_the_original_dispatch() {
         }
         // Full cargo: the Harvest handler is on its return states.
         {
-            let entity = s.sim.substrate.entities.get_mut(s.miner).unwrap();
-            let miner = entity.miner.as_mut().unwrap();
+            let miner = s.sim.substrate.miner_mut(s.miner).unwrap();
             miner.set_cargo_for_test(vec![
                 CargoBale {
                     tiberium_type: crate::rules::tiberium_type::TiberiumTypeId(0),
@@ -1075,7 +1067,11 @@ fn mission_harvest_states_two_and_three_match_the_original_dispatch() {
                 };
                 usize::from(miner.capacity_bales())
             ]);
-            entity
+            s.sim
+                .substrate
+                .entities
+                .get_mut(s.miner)
+                .unwrap()
                 .mission
                 .set_handler_state(match input["status"].as_u64() {
                     Some(3) => MinerState::Dock.cursor(),
@@ -1109,7 +1105,7 @@ fn mission_harvest_states_two_and_three_match_the_original_dispatch() {
             "{context}: legacy transmit suffix"
         );
         compare_delay(&s, row, delay, &mut stream, &context);
-        let status = if entity.miner_state() == Some(MinerState::Dock) {
+        let status = if s.sim.substrate.miner_state(entity.stable_id()) == Some(MinerState::Dock) {
             3
         } else {
             2
@@ -1180,7 +1176,12 @@ fn ares_mission_unload_faces_the_dock_exactly() {
             &mut crate::sim::world::FrameEffects::default(),
         );
         let miner = s.sim.substrate.entities.get(s.miner).unwrap();
-        let unloading = miner.miner.as_ref().unwrap().unload_active();
+        let unloading = s
+            .sim
+            .substrate
+            .miner(miner.stable_id())
+            .unwrap()
+            .unload_active();
         assert_eq!((delay == 5, unloading), (waits, !waits), "{name}");
     }
 }
@@ -1237,11 +1238,7 @@ fn per_cell_release_matches_the_original_track_end_arm() {
         if !s
             .sim
             .substrate
-            .entities
-            .get(s.miner)
-            .unwrap()
-            .miner
-            .as_ref()
+            .miner(s.miner)
             .is_some_and(|miner| miner.unload_active())
         {
             s.sim
@@ -1257,7 +1254,12 @@ fn per_cell_release_matches_the_original_track_end_arm() {
         compare_state(&s, row, &context);
         let miner = s.sim.substrate.entities.get(s.miner).unwrap();
         assert_eq!(
-            u64::from(miner.miner.as_ref().is_some_and(|m| m.unload_active())),
+            u64::from(
+                s.sim
+                    .substrate
+                    .miner(miner.stable_id())
+                    .is_some_and(|m| m.unload_active())
+            ),
             row["state"]["unloading"].as_u64().unwrap(),
             "{context}: unload latch"
         );

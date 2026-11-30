@@ -858,6 +858,15 @@ fn unit_source_arm_matches_original_execution() {
             MissionType::Guard,
         );
         *sim.substrate.entities.get_mut(unit).unwrap() = actor;
+        if flag("unload_active") {
+            let mut miner = crate::sim::miner::Miner::new(
+                crate::sim::miner::MinerKind::War,
+                &crate::sim::miner::MinerConfig::default(),
+                0,
+            );
+            miner.set_unload_active_for_test(true);
+            sim.substrate.install_miner(unit, Some(miner));
+        }
         let actor = sim.substrate.entities.get_mut(unit).unwrap();
         if flag("nav") {
             actor
@@ -872,15 +881,6 @@ fn unit_source_arm_matches_original_execution() {
         actor
             .turret_rotation_latch
             .set_for_test(flag("turret_latch"));
-        if flag("unload_active") {
-            let mut miner = crate::sim::miner::Miner::new(
-                crate::sim::miner::MinerKind::War,
-                &crate::sim::miner::MinerConfig::default(),
-                0,
-            );
-            miner.set_unload_active_for_test(true);
-            actor.miner = Some(Box::new(miner));
-        }
         let head = coord("head", [0, 0, 0]);
         if head != [0, 0, 0] {
             let head = DriveCoord {

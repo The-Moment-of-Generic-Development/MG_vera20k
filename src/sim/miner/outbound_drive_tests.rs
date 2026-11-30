@@ -264,7 +264,10 @@ fn spawn_stock_miner(
     assert!(entity.seldom.in_logic_vector.is_member());
     assert!(sim.live_object_order_snapshot().contains(&id));
     assert_eq!(
-        entity.miner.as_ref().expect("miner component").kind,
+        sim.substrate
+            .miner(entity.stable_id())
+            .expect("miner component")
+            .kind,
         expected_kind,
     );
     assert_eq!(
@@ -345,12 +348,7 @@ fn spawn_stock_refinery(
 }
 
 fn arm_full_ore_return(sim: &mut Simulation, entity_id: u64, rules: &RuleSet) {
-    let entity = sim
-        .substrate
-        .entities
-        .get_mut(entity_id)
-        .expect("miner entity");
-    let miner = entity.miner.as_mut().expect("miner component");
+    let miner = sim.substrate.miner_mut(entity_id).expect("miner component");
     miner.cargo = (0..miner.capacity_bales)
         .map(|_| {
             CargoBale::of_type(
@@ -361,14 +359,12 @@ fn arm_full_ore_return(sim: &mut Simulation, entity_id: u64, rules: &RuleSet) {
             .expect("rules list the first Tiberium type")
         })
         .collect();
-    entity
+    sim.substrate
+        .entities
+        .get_mut(entity_id)
+        .expect("miner entity")
         .mission
         .set_handler_state(MinerState::ReturnToRefinery.cursor());
-    // Dual-track (P1): fixtures that arm the entity field are this slice's
-    // write authority; mirror into the store the migrated readers query.
-    sim.substrate
-        .miner_store
-        .sync_miner_store(&sim.substrate.entities);
 }
 
 fn arm_search(sim: &mut Simulation, entity_id: u64) {
@@ -553,7 +549,10 @@ fn production_stock_miners_use_drive_command_for_adjacent_ore() {
         );
         let entity = sim.substrate.entities.get(entity_id).expect("miner");
         // Mission_Harvest state 0 holds through the drive (`0x0073E8C3`).
-        assert_eq!(entity.miner_state().unwrap(), MinerState::SearchOre);
+        assert_eq!(
+            sim.substrate.miner_state(entity.stable_id()).unwrap(),
+            MinerState::SearchOre
+        );
         assert_eq!(
             entity.navigation.nav_com(),
             Some(NavTargetRef::cell(target.0, target.1))
@@ -626,7 +625,11 @@ fn production_stock_miners_use_drive_command_for_adjacent_ore() {
             advance(&mut sim, &oracle, &grid);
             let entity = sim.substrate.entities.get(entity_id).expect("miner");
             physically_departed |= position_tuple(&sim, entity_id) != start_position;
-            reached_harvest |= entity.miner_state().expect("miner") == MinerState::Harvest;
+            reached_harvest |= sim
+                .substrate
+                .miner_state(entity.stable_id())
+                .expect("miner")
+                == MinerState::Harvest;
             assert!(entity.teleport_state().is_none());
             if type_id == "CMIN"
                 && crate::sim::movement::motion_query::is_moving(&entity) == Some(true)
@@ -803,7 +806,10 @@ fn production_stock_harv_far_return_drive_uses_rule_profile() {
         .and_then(|l| l.selected_drive_runtime())
         .and_then(|r| r.retained())
         .expect("Drive runtime");
-    assert_eq!(entity.miner_state().unwrap(), MinerState::ReturnToRefinery);
+    assert_eq!(
+        sim.substrate.miner_state(entity.stable_id()).unwrap(),
+        MinerState::ReturnToRefinery
+    );
     assert!(
         !entity.seldom.radio_contacts.contains(refinery_id),
         "beyond HarvesterTooFarDistance the return sends no HELLO"
@@ -1048,7 +1054,7 @@ fn production_stock_harv_far_return_preserves_existing_navcom_owner() {
         dock_entered_before,
     ) = {
         let entity = sim.substrate.entities.get(entity_id).expect("HARV");
-        let miner = entity.miner.as_ref().expect("miner");
+        let miner = sim.substrate.miner(entity.stable_id()).expect("miner");
         (
             entity.navigation.nav_com(),
             entity
@@ -1083,9 +1089,12 @@ fn production_stock_harv_far_return_preserves_existing_navcom_owner() {
     advance(&mut sim, &oracle, &grid);
 
     let entity = sim.substrate.entities.get(entity_id).expect("HARV");
-    let miner = entity.miner.as_ref().expect("miner");
+    let miner = sim.substrate.miner(entity.stable_id()).expect("miner");
     let timers_after = *entity.native_stage();
-    assert_eq!(entity.miner_state().unwrap(), MinerState::ReturnToRefinery);
+    assert_eq!(
+        sim.substrate.miner_state(entity.stable_id()).unwrap(),
+        MinerState::ReturnToRefinery
+    );
     assert_eq!(entity.navigation.nav_com(), nav_before);
     assert_eq!(
         entity
@@ -1219,7 +1228,10 @@ fn production_harv_navcom_defers_removed_target_revalidation() {
 
     advance(&mut sim, &oracle, &grid);
     let entity = sim.substrate.entities.get(entity_id).expect("HARV");
-    assert_eq!(entity.miner_state().unwrap(), MinerState::SearchOre);
+    assert_eq!(
+        sim.substrate.miner_state(entity.stable_id()).unwrap(),
+        MinerState::SearchOre
+    );
     assert_eq!(
         entity.navigation.nav_com(),
         Some(NavTargetRef::cell(original.0, original.1)),
@@ -1299,7 +1311,12 @@ fn production_cmin_arrival_clears_navcom_same_tick_and_releases_drive() {
     for _ in 0..32 {
         advance(&mut sim, &oracle, &grid);
         let entity = sim.substrate.entities.get(entity_id).expect("CMIN");
-        if entity.miner_state().expect("miner") == MinerState::Harvest {
+        if sim
+            .substrate
+            .miner_state(entity.stable_id())
+            .expect("miner")
+            == MinerState::Harvest
+        {
             reached_harvest = true;
             assert_eq!(entity.navigation.nav_com(), None);
             assert!(!entity.navigation.pending_destination_setter());
@@ -1380,7 +1397,13 @@ fn cmin_full_close_return_warps_onto_the_pad_and_deposits() {
             assert_eq!(e.navigation.nav_com(), None);
             assert_eq!(e.seldom.radio_contacts.slot(0), Some(refinery_id));
         }
-        if e.miner.as_ref().expect("miner comp").cargo.is_empty() {
+        if sim
+            .substrate
+            .miner(e.stable_id())
+            .expect("miner comp")
+            .cargo
+            .is_empty()
+        {
             deposited_at = Some(tick);
             break;
         }
@@ -1406,7 +1429,7 @@ fn cmin_full_close_return_warps_onto_the_pad_and_deposits() {
         advance(&mut sim, &oracle, &grid);
     }
     let e = sim.substrate.entities.get(entity_id).expect("miner");
-    let m = e.miner.as_ref().expect("miner comp");
+    let m = sim.substrate.miner(e.stable_id()).expect("miner comp");
     assert!(m.cargo.is_empty());
     assert!(!m.unload_active);
     assert!(
@@ -1415,11 +1438,11 @@ fn cmin_full_close_return_warps_onto_the_pad_and_deposits() {
     );
     assert!(
         matches!(
-            e.miner_state().expect("cursor"),
+            sim.substrate.miner_state(e.stable_id()).expect("cursor"),
             MinerState::SearchOre | MinerState::WaitNoOre
         ),
         "post-deposit cursor resumes harvest scheduling, got {:?}",
-        e.miner_state(),
+        sim.substrate.miner_state(e.stable_id()),
     );
 }
 
@@ -1427,7 +1450,7 @@ fn get_capacity(sim: &Simulation, entity_id: u64) -> u16 {
     sim.substrate
         .entities
         .get(entity_id)
-        .and_then(|entity| entity.miner.as_ref())
+        .and_then(|entity| sim.substrate.miner(entity.stable_id()))
         .expect("miner")
         .capacity_bales
 }
@@ -1469,7 +1492,13 @@ fn cmin_second_cycle_leaves_the_pad_and_reharvests() {
     for tick in 0..3000u32 {
         advance(&mut sim, &oracle, &grid);
         let e = sim.substrate.entities.get(entity_id).expect("miner");
-        if e.miner.as_ref().expect("miner comp").cargo.is_empty() {
+        if sim
+            .substrate
+            .miner(e.stable_id())
+            .expect("miner comp")
+            .cargo
+            .is_empty()
+        {
             deposited_at = Some(tick);
             break;
         }
@@ -1487,7 +1516,13 @@ fn cmin_second_cycle_leaves_the_pad_and_reharvests() {
         );
         last = now;
         let e = sim.substrate.entities.get(entity_id).expect("miner");
-        if !e.miner.as_ref().expect("miner comp").cargo.is_empty() {
+        if !sim
+            .substrate
+            .miner(e.stable_id())
+            .expect("miner comp")
+            .cargo
+            .is_empty()
+        {
             reharvested = true;
             break;
         }

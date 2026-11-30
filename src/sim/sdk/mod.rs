@@ -592,11 +592,6 @@ impl<'a> UpdateCtx<'a> {
         self.module = None;
     }
 
-    /// The miner store, for the module that owns it. A module reaches its own
-    /// store through an accessor, never the substrate as a whole (§2.5.3).
-    pub fn miner_store(&mut self) -> &mut crate::sim::miner::MinerStore {
-        &mut self.substrate.miner_store
-    }
 }
 
 /// The context a release hook receives (proposal §3.3).
@@ -643,9 +638,9 @@ impl<'a> ReleaseCtx<'a> {
         self.module = None;
     }
 
-    /// The miner store, for the module that owns it.
-    pub fn miner_store(&mut self) -> &mut crate::sim::miner::MinerStore {
-        &mut self.substrate.miner_store
+    /// Drop the released object's miner row (and bit) through the substrate.
+    pub fn remove_miner(&mut self) {
+        self.substrate.install_miner(self.stable_id, None);
     }
 }
 

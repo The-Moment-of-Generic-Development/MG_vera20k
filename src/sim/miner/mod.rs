@@ -16,7 +16,7 @@ pub(crate) mod ore_scan;
 pub(crate) mod refinery_dock;
 pub(crate) mod store;
 pub(crate) use refinery_dock::UnloadImage;
-pub use store::{MinerStatusView, MinerStore, STATUS_CAPABILITY};
+pub use store::{MinerStatusView, STATUS_CAPABILITY};
 
 #[cfg(all(test, tests_sim_h_o))]
 #[path = "outbound_drive_tests.rs"]
@@ -295,15 +295,15 @@ impl Miner {
     /// Ares10043740 changes the live Type without reconstructing Unit storage.
     /// Unit Harvest73E5E0 reads the new Type's Storage (+800); only VERA's
     /// derived role/capacity change, not its existing bales or unload state.
-    pub(crate) fn change_type_binding(slot: &mut Option<Box<Self>>, object: &ObjectType) {
+    pub(crate) fn change_type_binding(slot: &mut Option<Self>, object: &ObjectType) {
         let kind = miner_kind_for_object(object);
         if slot.is_none() {
             let Some(kind) = kind else { return };
-            *slot = Some(Box::new(Self::new(
+            *slot = Some(Self::new(
                 kind,
                 &MinerConfig::default(),
                 object.storage.max(0) as u16,
-            )));
+            ));
         }
         let miner = slot
             .as_mut()

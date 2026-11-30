@@ -872,9 +872,8 @@ fn teleport_warp_matches_the_original_process() {
 
 /// Full cargo for the return states; state 0 starts empty, as the fixture.
 fn fill(s: &mut Scene, status: u64) {
-    let entity = s.sim.substrate.entities.get_mut(s.miner).unwrap();
-    let miner = entity.miner.as_mut().unwrap();
     if status != 0 {
+        let miner = s.sim.substrate.miner_mut(s.miner).unwrap();
         miner.set_cargo_for_test(vec![
             CargoBale {
                 tiberium_type: crate::rules::tiberium_type::TiberiumTypeId(0),
@@ -884,11 +883,17 @@ fn fill(s: &mut Scene, status: u64) {
             usize::from(miner.capacity_bales())
         ]);
     }
-    entity.mission.set_handler_state(match status {
-        0 => MinerState::SearchOre.cursor(),
-        3 => MinerState::Dock.cursor(),
-        _ => MinerState::ReturnToRefinery.cursor(),
-    });
+    s.sim
+        .substrate
+        .entities
+        .get_mut(s.miner)
+        .unwrap()
+        .mission
+        .set_handler_state(match status {
+            0 => MinerState::SearchOre.cursor(),
+            3 => MinerState::Dock.cursor(),
+            _ => MinerState::ReturnToRefinery.cursor(),
+        });
 }
 
 #[test]
@@ -940,7 +945,7 @@ fn mission_harvest_teleporter_arms_match_the_original_dispatch() {
             "{context}: epilogue frame"
         );
         let delay = timer.delay();
-        let cursor = match entity.miner_state() {
+        let cursor = match s.sim.substrate.miner_state(entity.stable_id()) {
             Some(MinerState::SearchOre) => 0,
             Some(MinerState::Dock) => 3,
             Some(MinerState::WaitNoOre) => 4,

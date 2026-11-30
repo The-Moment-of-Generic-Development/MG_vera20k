@@ -107,11 +107,8 @@ impl Simulation {
     /// order.
     pub(crate) fn restore_after_snapshot_load(&mut self) -> Result<(), SnapshotRestoreError> {
         let retain_continuation = self.retains_snapshot_continuation();
-        // P1 dual-track: the miner module table is not serialized; the entity
-        // field is, so rebuild the rows from the deserialized authority here.
-        self.substrate
-            .miner_store
-            .sync_miner_store(&self.substrate.entities);
+        // E44: the miner row rides the module table into the snapshot; no
+        // per-entity mirror remains to rebuild here.
         // The module bits are not serialized (`GameEntity::modules` is
         // `serde(skip)`); each row the module table restored names its own
         // bit here, as the declaration stamp does after a load.

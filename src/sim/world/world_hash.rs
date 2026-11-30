@@ -1241,10 +1241,10 @@ impl Simulation {
         }
         let entities: Vec<(&GameEntity, u32)> = entities.iter().copied().zip(owed).collect();
         // The miner module rows, looked up once per entity from the module
-        // table (P1 slice 2: the hash reads the store, not the field).
+        // table (E44: the row is the only copy, so the hash reads it).
         let miner_rows: Vec<Option<&crate::sim::miner::Miner>> = entities
             .iter()
-            .map(|&(entity, _)| self.substrate.miner_store.get(entity.stable_id()))
+            .map(|&(entity, _)| self.substrate.miner(entity.stable_id()))
             .collect();
         let behind_anims: Vec<Option<u64>> = entities
             .iter()

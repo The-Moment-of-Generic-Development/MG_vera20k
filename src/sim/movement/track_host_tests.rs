@@ -1059,14 +1059,14 @@ fn per_cell_promotes_queued_mission_before_tail_without_dispatching_handler() {
     for unload_active in [false, true] {
         let (mut sim, _, _) = fixture(TrackFamily::Drive, 8);
         sim.session.set_binary_frame_for_test(57);
+        let mut miner = Miner::new(MinerKind::War, &MinerConfig::default(), 0);
+        miner.set_unload_active_for_test(unload_active);
+        sim.substrate.install_miner(1, Some(miner));
         let entity = sim.substrate.entities.get_mut(1).unwrap();
         assert!(entity.locomotor.as_mut().unwrap().store_track_head(
             crate::sim::movement::track_process::TrackFamily::Drive,
             None
         ));
-        let mut miner = Miner::new(MinerKind::War, &MinerConfig::default(), 0);
-        miner.set_unload_active_for_test(unload_active);
-        entity.miner = Some(Box::new(miner));
         entity.mission.apply_test_fixture(MissionTestFixture {
             current: MissionId::from_known(MissionType::Move),
             suspended: MissionId::NONE,
@@ -1787,12 +1787,12 @@ fn per_cell_factory_harvester_queue_uses_live_readiness_and_preserves_miner_stat
                 sim.substrate.occupancy =
                     crate::sim::occupancy::OccupancyGrid::rebuild(&sim.substrate.entities);
             }
+            sim.substrate.install_miner(
+                1,
+                Some(Miner::new(MinerKind::War, &MinerConfig::default(), 0)),
+            );
+            let miner = serde_json::to_value(sim.substrate.miner(1)).unwrap();
             let unit = sim.substrate.entities.get_mut(1).unwrap();
-            unit.miner = Some(Box::new(Miner::new(
-                MinerKind::War,
-                &MinerConfig::default(),
-                0,
-            )));
             unit.navigation
                 .set_nav_com_aux_for_test(Some(NavTargetRef::cell(13, 10)));
             unit.mission.apply_test_fixture(MissionTestFixture {
@@ -1805,7 +1805,6 @@ fn per_cell_factory_harvester_queue_uses_live_readiness_and_preserves_miner_stat
                 ai_counter: 11,
                 dispatch_timer: MissionDispatchTimer::from_raw(3, 90),
             });
-            let miner = serde_json::to_value(&unit.miner).unwrap();
             let lifecycle = unit.lifecycle;
             let position = unit.position;
             let rng = sim.rng_state();
@@ -1833,7 +1832,10 @@ fn per_cell_factory_harvester_queue_uses_live_readiness_and_preserves_miner_stat
                 assert_eq!(unit.mission.handler_state(), 0);
                 assert_eq!(unit.mission.mission_start_frame(), 57);
             }
-            assert_eq!(serde_json::to_value(&unit.miner).unwrap(), miner);
+            assert_eq!(
+                serde_json::to_value(sim.substrate.miner(unit.stable_id())).unwrap(),
+                miner
+            );
             assert_eq!(unit.lifecycle, lifecycle);
             assert_eq!(
                 serde_json::to_value(unit.position).unwrap(),
@@ -3882,10 +3884,10 @@ fn terminal_idle_checks_a_move_that_is_still_queued() {
     use crate::sim::mission::{MissionDispatchTimer, MissionId, state::MissionTestFixture};
 
     let (mut sim, invocation, budget) = fixture(TrackFamily::Drive, 15);
-    let actor = sim.substrate.entities.get_mut(1).unwrap();
     let mut miner = Miner::new(MinerKind::War, &MinerConfig::default(), 0);
     miner.set_unload_active_for_test(true);
-    actor.miner = Some(Box::new(miner));
+    sim.substrate.install_miner(1, Some(miner));
+    let actor = sim.substrate.entities.get_mut(1).unwrap();
     actor.mission.apply_test_fixture(MissionTestFixture {
         current: MissionId::NONE,
         queued: MissionId::from_known(MissionType::Move),

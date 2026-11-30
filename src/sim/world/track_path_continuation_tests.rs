@@ -1025,6 +1025,15 @@ fn after_active_rows_gate_the_same_call_continuation() {
             }
             (NavTargetRef::Object { id: target }, coord)
         });
+        if int(input, "unit_6d1", 0) != 0 {
+            let mut miner = crate::sim::miner::Miner::new(
+                crate::sim::miner::MinerKind::War,
+                &crate::sim::miner::MinerConfig::default(),
+                0,
+            );
+            miner.set_unload_active_for_test(true);
+            sim.substrate.install_miner(id, Some(miner));
+        }
         let e = sim.substrate.entities.get_mut(id).unwrap();
         e.lifecycle
             .set_object_alive_for_test(int(input, "active_alive", 1) != 0);
@@ -1091,15 +1100,6 @@ fn after_active_rows_gate_the_same_call_continuation() {
                 0,
                 None,
             ));
-        if int(input, "unit_6d1", 0) != 0 {
-            let mut miner = crate::sim::miner::Miner::new(
-                crate::sim::miner::MinerKind::War,
-                &crate::sim::miner::MinerConfig::default(),
-                0,
-            );
-            miner.set_unload_active_for_test(true);
-            e.miner = Some(Box::new(miner));
-        }
         e.navigation
             .set_nav_com_for_test(navcom.map(|(target, _)| target));
         let aborted = int(input, "active_return", 0) & 0xFF != 0;

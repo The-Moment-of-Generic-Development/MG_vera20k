@@ -559,32 +559,12 @@ fn tibtre_spawned_ore_grows_is_harvested_and_reaches_refinery_credits() {
     ));
     for _ in 0..1600 {
         frame(&mut s);
-        if !s
-            .sim
-            .substrate
-            .entities
-            .get(s.miner)
-            .unwrap()
-            .miner
-            .as_ref()
-            .unwrap()
-            .cargo()
-            .is_empty()
-        {
+        if !s.sim.substrate.miner(s.miner).unwrap().cargo().is_empty() {
             break;
         }
     }
     assert!(
-        !s.sim
-            .substrate
-            .entities
-            .get(s.miner)
-            .unwrap()
-            .miner
-            .as_ref()
-            .unwrap()
-            .cargo()
-            .is_empty(),
+        !s.sim.substrate.miner(s.miner).unwrap().cargo().is_empty(),
         "miner cuts the tree's ore through Mission_Harvest"
     );
     assert!(

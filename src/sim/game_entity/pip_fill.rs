@@ -33,24 +33,11 @@ impl GameEntity {
     /// Storage per Techno, which both the Harvest missions fill (Unit and
     /// Infantry `Mission_Harvest`) and the pips read.
     ///
-    /// P1 slice 2: production readers call the substrate face
-    /// (`ObjectSubstrate::storage_bales`), which reads the miner module
-    /// table; this entity-side reader stays for tests and save-side use
-    /// while the dual-track runs.
+    /// The SlaveLink's hold, the fallback for callers that supply no storage
+    /// authority. The miner hold is the module table row, so production
+    /// callers pass `ObjectSubstrate::storage_bales` (E44).
     pub fn storage_bales(&self) -> &[crate::sim::miner::CargoBale] {
-        self.miner
-            .as_ref()
-            .map_or_else(|| self.seldom.slave.cargo(), |miner| miner.cargo())
-    }
-
-    /// StorageClass::AddAmount (`0x006C9690`) on the Storage that
-    /// [`Self::storage_bales`] reads. The Full reinforcement fill
-    /// (CreateMembers `0x0065DE7B`) is its whole-hold caller.
-    pub(crate) fn add_storage_bales(&mut self, bale: crate::sim::miner::CargoBale, amount: u16) {
-        match self.miner.as_mut() {
-            Some(miner) => miner.add_bales(bale, amount),
-            None => self.seldom.slave.add_bales(bale, amount),
-        }
+        self.seldom.slave.cargo()
     }
 
     /// Base GetPipFillLevel708C30, virtual+2B8. This reads the existing

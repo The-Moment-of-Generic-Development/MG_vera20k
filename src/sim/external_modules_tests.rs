@@ -11,7 +11,7 @@ use crate::sim::entity_layout::{BUILTIN_MODULE_COUNT, BuiltinModule, ModuleIndex
 use crate::sim::entity_store::EntityStore;
 use crate::sim::external_modules::{CatalogError, ModuleCatalogBuilder, ModuleKind, table};
 use crate::sim::game_entity::GameEntity;
-use crate::sim::miner::{Miner, MinerConfig, MinerKind, MinerStore};
+use crate::sim::miner::{Miner, MinerConfig, MinerKind};
 use crate::sim::sdk::ModuleRegistrar;
 
 fn declared(_entity: &crate::sim::game_entity::GameEntity) -> bool {
@@ -165,12 +165,21 @@ fn external_indices_are_canonical_order_after_the_builtin_set() {
 fn a_miner_row_without_its_bit_is_refused() {
     let mut entities = EntityStore::new();
     entities.insert(GameEntity::test_default(7, "HARV", "Americans", 10, 10));
-    let mut miners = MinerStore::default();
-    miners.install(7, Miner::new(MinerKind::War, &MinerConfig::default(), 0));
+    let mut rows = crate::sim::module_rows::ModuleRows::default();
+    crate::sim::module_rows::install_miner_row(
+        &mut rows,
+        entities.get_mut(7).unwrap(),
+        Some(Miner::new(MinerKind::War, &MinerConfig::default(), 0)),
+    );
+    // The row is state, the bit is declaration: drop the bit the installer
+    // wrote and the gate must refuse the pair.
+    entities
+        .get_mut(7)
+        .unwrap()
+        .note_module(crate::sim::entity_layout::BuiltinModule::Miner, false);
     crate::sim::external_modules::debug_check_module_rows(
         &entities,
-        &miners,
-        &crate::sim::module_rows::ModuleRows::default(),
+        &rows,
         crate::sim::external_modules::table(),
     );
 }
@@ -180,12 +189,16 @@ fn a_miner_row_without_its_bit_is_refused() {
 #[should_panic(expected = "outlives its entity")]
 fn a_miner_row_for_a_gone_entity_is_refused() {
     let entities = EntityStore::new();
-    let mut miners = MinerStore::default();
-    miners.install(9, Miner::new(MinerKind::War, &MinerConfig::default(), 0));
+    let mut rows = crate::sim::module_rows::ModuleRows::default();
+    let mut gone = GameEntity::test_default(9, "HARV", "Americans", 10, 10);
+    crate::sim::module_rows::install_miner_row(
+        &mut rows,
+        &mut gone,
+        Some(Miner::new(MinerKind::War, &MinerConfig::default(), 0)),
+    );
     crate::sim::external_modules::debug_check_module_rows(
         &entities,
-        &miners,
-        &crate::sim::module_rows::ModuleRows::default(),
+        &rows,
         crate::sim::external_modules::table(),
     );
 }
@@ -467,7 +480,6 @@ fn a_behind_anim_row_and_its_bit_move_together() {
     );
     crate::sim::external_modules::debug_check_module_rows(
         &sim.substrate.entities,
-        &MinerStore::default(),
         &sim.substrate.module_rows,
         table(),
     );

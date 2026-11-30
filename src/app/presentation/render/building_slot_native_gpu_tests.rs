@@ -161,6 +161,7 @@ impl SlotGpu {
                 None,
                 Some(sim.interner()),
                 &|id| sim.substrate().disguise(id).copied(),
+                &|id| sim.substrate().miner(id).is_some(),
             )
             .expect("production physical atlas including the real building slot");
             FormatEquipment {

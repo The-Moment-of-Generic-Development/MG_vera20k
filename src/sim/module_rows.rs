@@ -7,8 +7,9 @@
 //! owners instead of touching `GameEntity::note_module` themselves.
 //!
 //! `behind_anim`, `ares_super`, `voxel_recoil`, `damage_fires`,
-//! `low_bridge_tube`, `rocking`, `invulnerability`, `bomb` and
-//! `capture_manager` are the builtin payloads moved here so far.
+//! `low_bridge_tube`, `rocking`, `invulnerability`, `bomb`,
+//! `capture_manager`, `slave_manager`, `cloak`, `spawn_manager`, `disguise`
+//! and `miner` are the builtin payloads moved here so far.
 //! The rest still live as `GameEntity` fields until their own move; a module
 //! keeps a field and a row at the same time only while that move is in progress.
 
@@ -21,6 +22,7 @@ use crate::sim::bomb::Bomb;
 use crate::sim::capture_manager::CaptureManagerState;
 use crate::sim::cloak_disguise::{CloakRuntime, DisguiseRuntime};
 use crate::sim::entity_layout::BuiltinModule;
+use crate::sim::miner::Miner;
 use crate::sim::module_pool::ModulePool;
 use crate::sim::movement::tube_movement::LowBridgeTubeMovementState;
 use crate::sim::rocking::RockingState;
@@ -119,6 +121,12 @@ pub(crate) struct ModuleRows {
     /// notes: docs/zh-CN/game-entity-native-notes.md §disguise
     #[serde(default)]
     pub(crate) disguise: ModulePool<DisguiseRuntime>,
+    /// A harvester's Harvest loop state (the harvest latches, cargo and the
+    /// retired dock fields): installed when the type declares `Harvester=`
+    /// and kept when an in-place conversion drops the role (kind `Inactive`).
+    /// Native notes: docs/zh-CN/game-entity-native-notes.md §miner
+    #[serde(default)]
+    pub(crate) miner: ModulePool<Miner>,
 }
 
 impl ModuleRows {
@@ -145,6 +153,11 @@ impl ModuleRows {
     /// The disguise row, for readers that hold the table alone.
     pub(crate) fn disguise(&self, id: u64) -> Option<&DisguiseRuntime> {
         self.disguise.get(id)
+    }
+    /// The miner row, for readers that hold the table alone (the module gate
+    /// and the state hash).
+    pub(crate) fn miner(&self, id: u64) -> Option<&Miner> {
+        self.miner.get(id)
     }
 }
 
@@ -860,6 +873,43 @@ impl ObjectSubstrate {
         }
     }
 
+    /// The miner row `id` carries (the harvest FSM latches, cargo and the
+    /// dock state).
+    pub fn miner(&self, id: u64) -> Option<&Miner> {
+        self.module_rows.miner.get(id)
+    }
+
+    /// The miner row `id` carries, mutably. Writes land in place: no derived
+    /// index reads the row, so the frame observer is not asked to re-read it.
+    pub(crate) fn miner_mut(&mut self, id: u64) -> Option<&mut Miner> {
+        self.module_rows.miner.get_mut(id)
+    }
+
+    /// Install or clear the miner row and its module bit (§2.5.5).
+    pub(crate) fn install_miner(&mut self, id: u64, miner: Option<Miner>) {
+        let ObjectSubstrate {
+            entities,
+            module_rows,
+            ..
+        } = self;
+        let Some(entity) = entities.get_mut(id) else {
+            return;
+        };
+        install_miner_row(module_rows, entity, miner);
+    }
+
+    /// Client tests install the row through the substrate: `None` clears it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn install_miner_for_test(&mut self, id: u64, miner: Option<Miner>) {
+        self.install_miner(id, miner);
+    }
+
+    fn note_miner_row(&mut self, id: u64, installed: bool) {
+        if let Some(entity) = self.entities.get_mut(id) {
+            entity.note_module(BuiltinModule::Miner, installed);
+        }
+    }
+
     fn note_rocking_row(&mut self, id: u64, installed: bool) {
         if let Some(entity) = self.entities.get_mut(id) {
             entity.note_module(BuiltinModule::Rocking, installed);
@@ -919,6 +969,7 @@ impl ObjectSubstrate {
         self.module_rows.cloak.remove(id);
         self.module_rows.spawn_manager.remove(id);
         self.module_rows.disguise.remove(id);
+        self.module_rows.miner.remove(id);
     }
 
     /// Re-name the bits of every row that moved to the module table.
@@ -941,6 +992,7 @@ impl ObjectSubstrate {
         let cloaks: Vec<u64> = self.module_rows.cloak.ids().collect();
         let spawn_managers: Vec<u64> = self.module_rows.spawn_manager.ids().collect();
         let disguises: Vec<u64> = self.module_rows.disguise.ids().collect();
+        let miners: Vec<u64> = self.module_rows.miner.ids().collect();
         for id in behind_anims {
             self.note_behind_anim_row(id, true);
         }
@@ -983,6 +1035,9 @@ impl ObjectSubstrate {
         }
         for id in disguises {
             self.note_disguise_row(id, true);
+        }
+        for id in miners {
+            self.note_miner_row(id, true);
         }
     }
 }
@@ -1353,6 +1408,47 @@ pub(crate) fn install_spawn_manager_row(
             rows.spawn_manager.remove(id);
         }
     }
+}
+
+/// The one place a miner row and its bit are installed together: construction
+/// installs the row for a `Harvester=` type, and an in-place conversion keeps
+/// it (kind `Inactive`) when the destination drops the role.
+pub(crate) fn install_miner_row(
+    rows: &mut ModuleRows,
+    entity: &mut crate::sim::game_entity::GameEntity,
+    miner: Option<Miner>,
+) {
+    let id = entity.stable_id();
+    entity.note_module(BuiltinModule::Miner, miner.is_some());
+    match miner {
+        Some(miner) => rows.miner.insert(id, miner),
+        None => {
+            rows.miner.remove(id);
+        }
+    }
+}
+
+/// Hash the miner row exactly where the entity's `Option<Box<Miner>>` field
+/// was hashed (`1u8`, then kind/cargo/refinery/unload latches; `0u8` when
+/// absent), so moving the row keeps the state digest byte for byte. The FSM
+/// cursor is not here: it is `MissionCom.handler_state`, folded by
+/// `hash_mission_com`.
+pub(crate) fn hash_miner(miner: Option<&Miner>, hasher: &mut impl std::hash::Hasher) {
+    let Some(miner) = miner else {
+        0u8.hash(hasher);
+        return;
+    };
+    1u8.hash(hasher);
+    (miner.kind() as u8).hash(hasher);
+    (miner.cargo().len() as u16).hash(hasher);
+    for bale in miner.cargo() {
+        bale.tiberium_type.0.hash(hasher);
+        (bale.resource_type as u8).hash(hasher);
+        bale.value.hash(hasher);
+    }
+    miner.reserved_refinery().hash(hasher);
+    miner.unload_active().hash(hasher);
+    miner.harvesting().hash(hasher);
 }
 
 /// The disguise row `id` carries, mutably, creating the default row on the
