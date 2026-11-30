@@ -639,12 +639,13 @@ ShieldStore      id → ShieldState
 ParentIndex      child_id → (parent_id, slot)   // 从属实体的父子关系，归实体图
 ```
 
-- **不采用「一个实体一簇、所有字段挤在一起」**：那等于把今天的胖实体按块切，遍历时仍把用不到的字段拉进缓存。按模块分池后，一次 update 只扫装了这个模块的实体，工作集正比于该模块的实体数，不是 2 万。
+- **不采用「把胖实体按字段切成一块、以簇代替模块池」**：那等于把今天的胖实体按块切，遍历时仍把用不到的字段拉进缓存。按模块分池后，一次 update 只扫装了这个模块的实体，工作集正比于该模块的实体数，不是 2 万。
+- **采用「实体行成簇」（2026-12-01 定案，E46 起，§2.5.7）**：池化单位是实体行，不是模块。一个实体行 = 核心态 + 该原型固定装上的模块态，在同一个 cell 里；同原型 cell 连续成 slab。条件模块仍留各自行池——它们不是每个实体都有，内联会给所有实体加宽。模块行走仍走本节的稠密侧表，但一次访问只碰该实体自己的簇；代价是「按簇步进」替代「紧凑池顺序读」，先实现、事后用 20k profile 复核。
 - 池的形态固定为「稠密数组 + 编号→槽位的代数表」：槽位复用带代数（generation），过期句柄能被抓住；**不用裸指针、不做链表**。模块位集用位图 + 稠密侧表（装了的编号连续排一份），比链表少一次指针追逐。
 - 从属实体的行按父**连续追加**分配：一身附着效果的子行落在相邻槽位，父遍历子时是顺序访问。
 - 存档按编号写；槽位顺序不是权威，读档后重建。
 - **落地（2026-11-29，E10：稠密模块池）**：`src/sim/module_pool.rs` 新增 `pub(crate) struct ModulePool<T>`——`slots: Vec<Slot<T>>`（`Slot { id, generation, value: Option<T> }`）是稠密数组，`slot_of: HashMap<u64, u32>` 是「编号→槽位」表，`free: Vec<u32>` 记空槽。`insert` 对已存在的 id 原地替换、不换代数；对空槽复用则 `generation = generation.wrapping_add(1)`，新槽从 `1` 起。`remove` 归还槽位，`clear` 复用整块内存。`PoolHandle { slot, generation }` 与 `handle(id)` / `get_by_handle(handle)` 让移除前的句柄解析成 `None`，不会读到别人的行。`ids()` 按槽位序吐存活编号；文档写明「槽位顺序不是权威，要 id 序的调用方自己排」。`MinerStore` 的 `BTreeMap<u64, Miner>` 换成 `ModulePool<Miner>`，对外 API（`install`/`remove`/`get`/`get_mut`/`ids`/`sync_miner_store`）不变；存档权威仍是实体字段（双轨未退役），读档由 `sync_miner_store` 重建行。回归 3 条（复用槽需新句柄、同 id 重装保持槽位与代数、`clear` 后槽位复用且旧句柄失效）：`sim::module_pool::` 3 通过、`sim::miner::` 28 通过、`sim::snapshot::` 116 通过、全量 core lib 9435 通过 / 1 基线（`GameEntity is 1216 bytes` 上限 1208）。
-- **仍缺（§2.5.1）**：①模块状态的搬家已收尾（E44 搬完最后一个 `miner`）：`GameEntity` 上不再有模块的 `Option<Box<_>>` 字段；②按模块的稠密侧表已落地（E45）：`src/sim/module_members.rs` 的 `ModuleMembers` 给 64 个 `ModuleIndex` 各一条升序 id 列表（桶内二分插入/删除），`masks: HashMap<u64, u64>` 反向记每个编号已索引的位，写入口 `note` / `restamp`（old^new 逐位）/ `forget` / `rebuild`；表挂 `ModuleRows::members` 并 `#[serde(skip)]`（不进存档、不进哈希，读档在 `renote_moved_module_bits` 末尾按位图 `rebuild` 一次）。写点全部收在 `ObjectSubstrate::note_module_index`（12 个 `note_*_row` 共用）、10 个自由 `install_*_row`、`GameEntity::sync_module_bits` 的第三参 `rows`（走 `restamp`）与 `forget_module_rows`。行走改 `ObjectSubstrate::ids_with_module`：读该模块自己的稠密表，再过滤 `EntityStore::is_walkable`（只吐 `Alive` 槽），成本是该模块的对象数；`EntityStore::ids_with_module` 的整表过滤删除，`UpdateCtx::own_entity_ids` 是同一入口。`debug_check_module_rows` 增加两条一致性断言（每个编号的 `members.mask` 等于 `entity.modules.bits()`；每个成员都有实体且带位）；③从属实体行「按父连续追加」要等 §2.5.2 的 `ParentIndex`；④模块池的行不单独存档：`module_rows` 的 `behind_anim` / `ares_super` / `voxel_recoil` / `damage_fires` / `low_bridge_tube` / `rocking` / `invulnerability` / `bomb` / `capture_manager` / `slave_manager` / `cloak` / `spawn_manager` / `disguise` / `miner` 直接随 substrate 序列化（`ModulePool` 手写 serde，只写 id 序的 `(id, 值)`，读档 `insert` 重建，位由 E30/E31 的重盖章补齐），双轨退役后仍要补版本迁移。
+- **仍缺（§2.5.1）**：①模块状态的搬家已收尾（E44 搬完最后一个 `miner`）：`GameEntity` 上不再有模块的 `Option<Box<_>>` 字段；②按模块的稠密侧表已落地（E45）：`src/sim/module_members.rs` 的 `ModuleMembers` 给 64 个 `ModuleIndex` 各一条升序 id 列表（桶内二分插入/删除），`masks: HashMap<u64, u64>` 反向记每个编号已索引的位，写入口 `note` / `restamp`（old^new 逐位）/ `forget` / `rebuild`；表挂 `ModuleRows::members` 并 `#[serde(skip)]`（不进存档、不进哈希，读档在 `renote_moved_module_bits` 末尾按位图 `rebuild` 一次）。写点全部收在 `ObjectSubstrate::note_module_index`（12 个 `note_*_row` 共用）、10 个自由 `install_*_row`、`GameEntity::sync_module_bits` 的第三参 `rows`（走 `restamp`）与 `forget_module_rows`。行走改 `ObjectSubstrate::ids_with_module`：读该模块自己的稠密表，再过滤 `EntityStore::is_walkable`（只吐 `Alive` 槽），成本是该模块的对象数；`EntityStore::ids_with_module` 的整表过滤删除，`UpdateCtx::own_entity_ids` 是同一入口。`debug_check_module_rows` 增加两条一致性断言（每个编号的 `members.mask` 等于 `entity.modules.bits()`；每个成员都有实体且带位）；③从属实体行「按父连续追加」不再是路线图项（2026-12-01：模块没有子模块，池化需求落在实体表本身，见 §2.5.7）；④模块池的行不单独存档：`module_rows` 的 `behind_anim` / `ares_super` / `voxel_recoil` / `damage_fires` / `low_bridge_tube` / `rocking` / `invulnerability` / `bomb` / `capture_manager` / `slave_manager` / `cloak` / `spawn_manager` / `disguise` / `miner` 直接随 substrate 序列化（`ModulePool` 手写 serde，只写 id 序的 `(id, 值)`，读档 `insert` 重建，位由 E30/E31 的重盖章补齐），双轨退役后仍要补版本迁移。
 
 #### 2.5.2 从属实体是关系，不是新种类
 
@@ -655,6 +656,7 @@ ParentIndex      child_id → (parent_id, slot)   // 从属实体的父子关系
 - 编号确定性：子编号要么由「父编号 + 槽位」推导，要么由确定的创建顺序分配；不能来自随机或哈希序。否则联机两边同场战斗编号错位，存档也读不回。
 - 子更新的数据来源：父在自己的 update 里把必要数据（位置、朝向、目标）写进子行，子模块的 update 只扫子池，不回头扫父池——避免一个系统里跨两级池同时可变借用。
 - **未落地与依据（2026-11-29）**：`ParentIndex` 仍没有真实消费者。今天唯一的「父子」是两类：附着效果（`AttachEffectInstance`）是父模块内的小数组，按 §2.5.2 的门槛属于**附庸**，不占编号；spawn / slave 子对象用原生 `SpawnOwner` / `Slave owner` 字段，父死时由 `pointer_expiry` 的引用扫描清链。先建一张没人读的空索引只会重复 `ModulePool::handle` 的死代码问题。等第一个同时满足四条门槛（可单独选中 / 可单独打死 / 要单独存读 / 会被别的系统按编号查到）的子对象出现，再引入 `ParentIndex { links: BTreeMap<u64, (u64, u32)>, children: BTreeMap<u64, Vec<u64>> }`（BTreeMap 保证存档确定性），并把引用扫描改成读索引；在此之前不改现有的 spawn/slave 语义。
+- **2026-12-01 决定**：`ParentIndex` 退出路线图。模块没有子模块，池化需求落在实体表本身（§2.5.7）；这条留作「将来出现四条门槛全满足的子对象」的记录，不排期。
 
 #### 2.5.3 释放协议：自实现、不允许失败
 
@@ -752,6 +754,77 @@ Update.Priority=100          ; 同一锚点内的排序，小的先
 2. **从属实体的上限与溢出**：一个父最多几个子、池满怎么办（拒绝还是扩容），未定。20 万子实体不是不可能。
 3. **释放的顺序等价证明**：phase 表要能和今天 `uninit_with_context` 的手写序逐条对上，需要 golden trace（构造/释放各一条）。没有它，改顺序就是改行为。
 
+#### 2.5.7 实体表簇化：池化单位是实体行（E46–E49，2026-12-01 定案）
+
+一句话：**池化对象是 `GameEntity` 表，不是模块。** 一个实体行 = 核心态 + 该原型固定装上的模块态；cell 分 `core`（定长）与类尾巴（分段）两段（见下「索引与段结构」），同原型的 cell 连续成 slab，slab 与 slab 连续。模块行走仍按 §2.5.1 ② 的稠密侧表，但一次访问只碰该实体自己的簇。
+
+**为什么是实体表**（修正 §2.5.1 原先只按模块分池的读法）：
+
+- 模块不一定有子模块：从属实体（`ParentIndex`）今天没有合格对象，而实体表的每一行都满足四条门槛（可单独选中 / 打死 / 存读 / 按编号查）。
+- 热路径是「一次模块 update 同时读实体的位置、阵营、生命与它自己的状态」。状态离实体越远，这次访问多一条缓存流。
+- 20k 单位 × 30 房是硬指标，分配次数与局部性直接吃在这上面。
+
+**现状（E45 之后）**：
+
+| 项 | 今天 |
+|--|--|
+| 实体 | `EntityStore.entities: Vec<Option<Box<GameEntity>>>`（`src/sim/entity_store.rs:93`）：每实体一次堆分配；主状态上限 1208 B、`Seldom` 另一次分配且上限 824 B（`src/sim/world/object_turn_lookup_tests.rs:96`，`pub seldom: Box<Seldom>` 在 `src/sim/game_entity.rs:267`） |
+| 槽位 | `ids: Vec<u64>` 升序 + `slot_of: LookupMap<u64, u32>`；删除留洞到 `compact`，期间遍历要跳过空槽 |
+| 模块 | 14 个条件模块在 `ModuleRows` 各自的 `ModulePool<T>`（`src/sim/module_rows.rs`），池之间、池与实体之间互不相邻 |
+| 行走 | `ObjectSubstrate::ids_with_module`（E45 的稠密表 + `is_walkable`），每次 `substrate.miner(id)` 先查 `slot_of` 再解 Box |
+
+**目标布局**：
+
+```text
+EntitySlabs
+  InfantrySlab  [cell][cell][cell] …   cell = 核心态 + 步兵固定模块（locomotor/infantry/ammo/…）
+  UnitSlab      [cell][cell] …         cell = 核心态 + 载具固定模块（locomotor/ammo/…）
+  BuildingSlab  [cell][cell][cell] …   cell = 核心态 + 建筑固定模块（building/building_art/animation/…）
+  AircraftSlab  …
+ModuleRows（条件模块仍留行池）
+  miner cloak disguise invulnerability bomb capture_manager slave_manager
+  spawn_manager damage_fires rocking low_bridge_tube behind_anim ares_super voxel_recoil
+```
+
+- **核心定长、尾巴分段**：`core` 的宽度由原型一次算定（地址只由槽位决定），固定模块按类分段存在**类尾巴**里；两者都不需要变长分配或整表搬移。
+- **条件模块先走旁路池**：它们不是每个实体都有，内联等于给所有实体加宽；先留行池，量化出安装率与 walk 收益后再决定是否升进类尾巴（见下「索引与段结构」的 scatter 成本）。
+- **槽位**：id 仍权威；cell 下标是槽位，`slot_of` 记 `(原型, 槽位)`；槽位复用带代数，过期句柄解析为 `None`；删除立即回收到空闲表，不再留洞到 `compact`。
+- **批次连续**：同一次构造（一队、一批生产线产物、一次 reinforcements）向原型池一次预留 N 个相邻槽位，父批次行走是顺序的。
+- **存档与哈希不变**：布局不是语义。`ModulePool` 的手写 serde、`hash_*`、`ModuleMembers` 重建都不受影响，读档按 id 重建槽位。
+
+**索引与段结构（2026-12-01 认可）**：cell 分两段——`core` 定长（位置、阵营、生命、句柄目标，地址只由槽位决定），固定模块在**类尾巴**里，每类一张变长段表；不在类里的模块不进表。不是二维稠密数组，也不是链表。
+
+```text
+slot_of:  id → (class, local_slot)             唯一一层映射
+class_desc[class] → core: { base, stride, blocks }
+                    segments: [ { module, base, stride, blocks }, … ]   ≤6 条，按模块号排序
+访问实体:        core.base + slot * core.stride
+访问它的模块:    扫段表 0–6 条 → seg.base + slot * seg.stride
+```
+
+- **段基址每类每模块记一次**，不是每实体记一次；变长段表只列真有段的模块，模块增减不重排旧段。
+- **段内定长块**（chunked vector）：`blocks[slot >> 8] + (slot & 255) * stride`；满了追加一块，不搬旧块，类内增长没有 realloc 拷贝。类内空闲槽用 per-class free list，删除即回收。
+- **不加链表、不加 per-entity 指针或映射**：多一层 `slot_of` 就够；链表每访问一个实体多一次指针追逐，正好是要消灭的那条 cache miss。
+- **merge 的成本是按模块一次 scatter**：把该模块已装的行按类分发写入各段，总字节 = n_installed × size（20k × ≤100 B ≈ 2 MB ≈ 0.2–0.5 ms），只在装载边界做一次；追加新类变体、类内增长都不拷贝旧段。量化后若开局直接按最终类表构建，这次 scatter 也省掉。
+- **扩展上限不是内存上限**：布局不进存档（按字段名 serde），加一个模块 = 多几个类变体 + 一条布局描述，core 宽度不变。
+
+**分阶段（每阶段一个提交、独立验收）**：
+
+| 阶段 | 内容 | 验收 | 估时 |
+|--|--|--|--|
+| E46 | 槽位池化硬化：`entities` 换成分块 slab（每块固定 N 个 cell），`Seldom` 暂时仍 Box；槽位代数字段 + `EntityHandle { slot, generation }`；删除即回收进 `free`；`new_batch(n)` 连续预留 | 全量 core lib 与 `app::` 不变；`state_hash` 前后一致；20k 的插入/删除/遍历不慢于今天 | 3–4 天 |
+| E47 | 原型分类 + 每原型 slab：`EntityLayoutClass` 由 `ObjectType` 的分类与固定模块集派生（construction 一次算定），每类一张变长段表（每段一个 base，段内定长块）；`GameEntity` 主状态成为 cell 的 core 段，六个仍内联的模块（locomotor / infantry / building / building_art / animation / ammo）随 cell 留在簇内；`Seldom` 是否内联在此决定 | 模块行走改为按原型 slab 步进；`sim::` 与 `app::` 全绿；20k 帧时间不高于 E46 | 4–6 天（主工程） |
+| E48（可选） | 条件模块升进类尾巴（或按批预留连续槽位）：把该模块已装的行按类一次 scatter 进目标类的段；追加新段与类内增长都不拷贝旧段。做不做由 E47 的 profile 决定 | 做：条件模块主序 walk 的 LLC miss 下降；不做：把数字记进本节 | 1–2 天 |
+| E49 | 行走收口：`ids_with_module` 返回 `EntityHandle`（或 `(原型, 槽位)`），模块 update 不再每次查 `slot_of`；`UpdateCtx::own_entity_ids` 同 | 行走少一次哈希查找；测试不变 | 1 天 |
+
+合计约 **9–13 个工作日**。
+
+**已记录在案的取舍（2026-12-01，用户定）**：模块主序从「一条紧凑池顺序读」变成「按簇步进」，每个对象多跳一次，换来单实体 update 少一条流。判断是先实现，事后用 20k profile 复核；若实测反向，E47 的 slab 形态可退回「每模块一条紧凑数组」（即今天的池），E46 的池化硬化不受影响。
+
+**度量**：每阶段结束跑一次 20k / 30 房 `sim-bench`，记帧时间与最终 `state_hash`（模拟改动必须 hash 相同）；不按步计时。E46 前后各一次，E47 后一次。
+
+**不做**：`ParentIndex` 与从属实体（§2.5.2 四条门槛今天没有对象，留档不排期）；不改模块编号、位图与更新链序；不为布局改存档格式。
+
 ## 3. 建议工作切片（实施顺序，可改）
 
 | 阶段 | 内容 | 完成标准 | 状态 |
@@ -760,7 +833,7 @@ Update.Priority=100          ; 同一锚点内的排序，小的先
 | P1 | 选 **一个** 模块做试点（建议 `Miner`：边界清晰、系统文件已在 `sim/miner`） | `Miner` 状态进 store；实体只留 bit（不再留字段）；Harvest 路径可走系统扫表（可双轨） | **进行中（切片 1 已落地）** |
 | P2 | Constructor：试点模块安装迁到宣称/lifecycle.construction（不再靠 phase 内硬装为唯一扩展） | 矿车创建走注册面；驱动仍零点名 | 骨架就绪（catalog hook） |
 | P3 | 推广到 Spawn/Capture/Cloak 等；缩短 install 瀑布；各模块升格 Manager | 瀑布行数显著下降；启用表可查询 | 待 P1 |
-| P4 | EntityStore 存储形态 ADR（池化 / 稠密 / 仍 Box 的过渡） | 有书面取舍与基准 | 未开始 |
+| P4 | EntityStore 存储形态：按原型 slab 的实体簇（§2.5.7） | E46 槽位池化（去 Box、代数句柄、批次分配）→ E47 原型 slab；20k 前后 `state_hash` 不变、帧时间不升 | **E46 起（§2.5.7 已定案）** |
 | P5 | 全量 Logic 与系统表序的双轨/切换策略（parity 门禁） | sim-bench / frame-hash / 相关 oracle 策略明确 | 未开始 |
 | P6 | 可扩展 SDK：INI `[external_module]` + Entry 宣称 + CallTable；去 `external_entries` 手列 | 加包不改引擎业务源码；list/重名可测 | 提案已定（§2.4） |
 | P7 | Manager 主语：update 批进帧；薄 destroy + 死亡 phase 表卸装；收口 L8 | Simulation 只编排；级联不堆单入口 | 与 §2.4.2 对齐，未开工 |
@@ -783,7 +856,8 @@ Update.Priority=100          ; 同一锚点内的排序，小的先
 ## 5. 成功标准（验收意向）
 
 - [ ] 新功能模块默认 **不** 往 `GameEntity` 加 `Option<Box<T>>` 字段。  
-- [ ] 至少 1 个原 `Option<Box>` 模块完成表驱动拥有 + 系统更新（或双轨可关旧路径）。  
+- [ ] 至少 1 个原 `Option<Box>` 模块完成表驱动拥有 + 系统更新（或双轨可关旧路径）。
+- [ ] 实体表按原型成簇：无每实体堆分配，槽位带代数、删除即回收，同批构造落在相邻槽位；布局改动前后 `state_hash` 不变。  
 - [ ] Constructor 有单一入口文档化；`install_techno_components` 不再是唯一扩展点。  
 - [ ] 文档与代码头注释不再谎称 ECS（或真做成表驱动后更新表述）。  
 - [ ] 有基准：同场景下实体分配次数、模块工作集、Harvest 热路径是否从「全对象 match」变为「矿车集合」。  
@@ -839,6 +913,7 @@ Update.Priority=100          ; 同一锚点内的排序，小的先
 
 | 日期 | 说明 |
 |------|------|
+| 2026-12-01 | **E46–E49 计划（§2.5.7 实体表簇化）**：池化单位定为实体行（不是模块）。目标布局：同原型的 cell 连续成 slab，cell 内是核心态 + 该原型固定模块；14 个条件模块仍留行池（它们不是每个实体都有）。E46 槽位池化硬化（分块 slab 去 `Box`、槽位代数字段 + `EntityHandle`、删除即回收、`new_batch(n)` 连续预留），E47 原型分类 `EntityLayoutClass` + 每原型 slab，E48（可选）条件模块的簇邻分配，E49 行走返回 `(原型, 槽位)` 句柄。布局细则（2026-12-01 认可）：core 定长 + 类尾巴分段、类描述符 + 变长段表（每段一个 base）、段内定长块、`id → (class, slot)` 一层映射；merge 是按模块一次 scatter（≤2 MB），追加新段/类内增长不拷贝旧段。记录在案：模块主序从「紧凑池顺序读」改为「按簇步进」，先实现、事后 20k profile 复核；`ParentIndex` 与从属实体退出路线图。 |
 | 2026-12-01 | **E45 落地（§2.5.1 稠密侧表）**：新增 `src/sim/module_members.rs` 的 `ModuleMembers`——64 个 `ModuleIndex` 各一条升序 id 列表 + `masks: HashMap<u64,u64>` 反向索引，写入口 `note` / `restamp` / `forget` / `rebuild`；表挂 `ModuleRows::members`（`#[serde(skip)]`，不进存档与哈希，读档在 `renote_moved_module_bits` 末尾 `rebuild`）。写点收束到 `ObjectSubstrate::note_module_index`（12 个 `note_*_row` 共用）、10 个自由 `install_*_row`、`sync_module_bits` 的新第三参 `rows`（`restamp`）与 `forget_module_rows`。行走改 `ObjectSubstrate::ids_with_module`（读该模块的稠密表，再过滤 `EntityStore::is_walkable`），`EntityStore::ids_with_module` 的整表过滤删除，`UpdateCtx::own_entity_ids` 同入口；`debug_check_module_rows` 增两条一致性断言（`members.mask` == `entity.modules.bits()`、每个成员有实体且带位）。回归 `module_rows_tests.rs` 第 15 条（逆序安装后仍按 id 升序、卸载与删除后仍稠密）；反向验证注掉 `install_miner_row` 的 `rows.members.note` 即失败；core lib 9468、app 2645。 |
 | 2026-11-30 | **E44 落地（§2.5.1 行搬家）**：`miner` 从 `GameEntity::miner: Option<Box<Miner>>` 搬进 `module_rows::ModuleRows::miner: ModulePool<Miner>`，`MinerStore` 类型、`ObjectSubstrate::miner_store` 字段与每帧 `sync_miner_store` 双轨退役（行随 substrate 存档，读档 renote 补位）；owner `miner` / `miner_mut` / `install_miner` / `install_miner_for_test`（app 经 `substrate_mut_for_test`）；`install_miner_row`（`src/sim/module_rows.rs:1416`）唯一写行+位，`hash_miner`（`:1436`）无行折叠 `0u8`、有行 `1u8` + kind/cargo/reserved/unload/harvesting；`BuiltinModule::Miner` 探针改位探测，`type_declared` 的 Miner 臂保留为类型门；SDK `miner.status` 与 `ReleaseCtx::remove_miner` 走行；sprite atlas 的 harvest-overlay 谓词加 `miner_of` 闭包（render 侧传入）；回归 `module_rows_tests.rs` 第 14 条（反向验证注掉 `note_module` 必失败）；core lib 9463、app 2645。 |
 | 2026-11-30 | **E43 落地（§2.5.1 行搬家）**：`disguise` 从 `GameEntity::Seldom` 搬进 `module_rows::ModuleRows::disguise: ModulePool<DisguiseRuntime>`（`+0x1D8` flag、`+0x1EC/+0x1F4` reveal 对、worn type/house、blink timer）；owner `disguise`/`disguise_mut(id, frame)`（无行时建 `DisguiseRuntime::new(frame)`）/`install_disguise`/`install_disguise_for_test`/`disguise_row_mut`（构造期 perma_disguise 与 Ares sides_disguise）；`install_disguise_row`（`src/sim/module_rows.rs:1377`）唯一写行+位，`hash_disguise`（:1395）None→`0u8`；`BuiltinModule::Disguise` 改安装探针（`type_declared`→`None`，行由首次 disguise 写创建）；基线 bridge `0xE0EC_0381_62D7_CC39`、slice6 `0xAC86_83B1_CED2_01A8`（旧 `0x0D31_C373_DA29_2EB6`/`0x3A0E_D950_8413_8E77`）；回归 `module_rows_tests.rs` 第 13 条（反向验证 :673）；core lib 9463、app 2645。 |
