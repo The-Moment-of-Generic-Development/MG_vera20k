@@ -126,11 +126,11 @@ impl Simulation {
         let tilt = object.tilts_when_crushes;
         if let Some(actor) = self.substrate.entities.get_mut(id) {
             actor.foot_speed.arm_crush_slowdown();
-            if tilt {
-                actor.rocking_mut().set_vel_forwards_native(
-                    crate::util::native_x87::NativeF32Bits::from_bits(0xbc23_d70a),
-                );
-            }
+        }
+        if tilt && let Some(rocking) = self.substrate.rocking_or_insert(id) {
+            rocking.set_vel_forwards_native(crate::util::native_x87::NativeF32Bits::from_bits(
+                0xbc23_d70a,
+            ));
         }
     }
 

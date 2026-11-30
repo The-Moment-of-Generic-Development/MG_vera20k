@@ -133,7 +133,7 @@ fn normal_fly_pose_uses_strict_pitch_speed_gate_and_secondary_turn_sign() {
         .expect("stock Spy Plane passes production body admission");
         assert_eq!(model, "SPYP");
         assert!(
-            entity.rocking.is_none(),
+            sim.substrate().rocking(id).is_none(),
             "normal Fly pose has no rocking state"
         );
         let direction = entity

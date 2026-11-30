@@ -1319,10 +1319,7 @@ fn native_overload_update_corpus() {
             // Its native damage/particle callbacks remain recorded stubs.
             let rate = sim
                 .substrate
-                .entities
-                .get(mind)
-                .unwrap()
-                .rocking
+                .rocking(mind)
                 .map_or(0, |state| state.native_bits()[2]);
             assert_eq!(
                 rate,
@@ -1443,7 +1440,12 @@ fn native_joined_overload_preserves_constructor_rng_ids_and_rate_words() {
         );
         assert_eq!(json!([point.x, point.y, point.z]), expected["location"]);
         assert_eq!(
-            json!(actor.rocking.map_or([0; 4], |state| state.native_bits())),
+            json!(
+                world
+                    .substrate
+                    .rocking(id)
+                    .map_or([0; 4], |state| state.native_bits())
+            ),
             expected["rocking_bits"]
         );
         assert_eq!(json!(manager.count()), expected["count"]);
@@ -2797,7 +2799,13 @@ fn multi_mind_control_release_victim_frees_at_node_capacity() {
     for &tank in &tanks[..3] {
         assert!(sim.capture_unit(tower, tank, &base, None, &mut FrameEffects::default()));
     }
-    assert!(sim.capture_unit(tower, tanks[3], &release, None, &mut FrameEffects::default()));
+    assert!(sim.capture_unit(
+        tower,
+        tanks[3],
+        &release,
+        None,
+        &mut FrameEffects::default()
+    ));
     assert_eq!(
         victims(&sim, tower),
         vec![tanks[1], tanks[2], tanks[3]],
@@ -2846,7 +2854,13 @@ fn mind_control_ignore_size_false_drives_the_overload_count() {
     let first = spawn(&mut sim, &nodes_only, "HTNK", "Americans", 11, 10);
     let second = spawn(&mut sim, &nodes_only, "HTNK", "Americans", 12, 10);
     assert!(sim.capture_unit(mind, first, &nodes_only, None, &mut FrameEffects::default()));
-    assert!(sim.capture_unit(mind, second, &nodes_only, None, &mut FrameEffects::default()));
+    assert!(sim.capture_unit(
+        mind,
+        second,
+        &nodes_only,
+        None,
+        &mut FrameEffects::default()
+    ));
     assert_eq!(sim.capture_effective_count(mind, &nodes_only), Some(2));
 }
 

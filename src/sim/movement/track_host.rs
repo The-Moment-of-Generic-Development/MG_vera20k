@@ -1038,11 +1038,11 @@ impl Simulation {
                 if slowdown {
                     entity.foot_speed.arm_crush_slowdown();
                 }
-                if tilt {
-                    entity.rocking_mut().set_vel_forwards_native(
-                        crate::util::native_x87::NativeF32Bits::from_bits(0xbd4c_cccd),
-                    );
-                }
+            }
+            if tilt && let Some(rocking) = self.substrate.rocking_or_insert(id) {
+                rocking.set_vel_forwards_native(crate::util::native_x87::NativeF32Bits::from_bits(
+                    0xbd4c_cccd,
+                ));
             }
         }
     }

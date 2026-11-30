@@ -368,24 +368,30 @@ impl Simulation {
                                 .interner
                                 .type_handle(entity.type_ref(), rules)
                                 .is_some_and(|handle| rules.object_has_loaded_voxel(handle));
-                            let entity = self.substrate.entities.get_mut(id).unwrap();
-                            //53CF56..53CF7F occurs BEFORE the loaded-VXL gate.
-                            if sample > 0 {
-                                entity
-                                    .foot_speed
-                                    .set_speed_fraction(crate::util::fixed_math::SIM_ZERO);
-                                entity.lift_by_ion_blast(
-                                    (spiral_point(i32::from(sample)).1 as i8).wrapping_mul(2),
-                                );
+                            {
+                                let entity = self.substrate.entities.get_mut(id).unwrap();
+                                //53CF56..53CF7F occurs BEFORE the loaded-VXL gate.
+                                if sample > 0 {
+                                    entity
+                                        .foot_speed
+                                        .set_speed_fraction(crate::util::fixed_math::SIM_ZERO);
+                                    entity.lift_by_ion_blast(
+                                        (spiral_point(i32::from(sample)).1 as i8).wrapping_mul(2),
+                                    );
+                                }
                             }
                             if sample >= 0 && loaded {
-                                ion_blast::apply(
-                                    &mut entity.rocking,
+                                let mut rocking = self.substrate.rocking(id).copied();
+                                if ion_blast::apply(
+                                    &mut rocking,
                                     blast.coord,
                                     position,
                                     facing,
                                     blast.frame,
-                                );
+                                ) && let Some(rocking) = rocking
+                                {
+                                    self.substrate.install_rocking(id, Some(rocking));
+                                }
                             }
                         }
                     }

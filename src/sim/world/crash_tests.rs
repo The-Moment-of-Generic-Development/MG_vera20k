@@ -963,9 +963,9 @@ fn crash_matches_native_rows() {
         assert_eq!(entity.crash.is_crashing(), returned, "{name}");
         let draws = row["draws"].as_array().unwrap().len();
         if draws == 0 {
-            assert!(entity.rocking.is_none(), "{name}");
+            assert!(sim.substrate.rocking(1).is_none(), "{name}");
         } else {
-            let rocking = entity.rocking.as_ref().unwrap();
+            let rocking = sim.substrate.rocking(1).unwrap();
             for (actual, expected) in [
                 (rocking.vel_sideways(), &row["sideways_bits"]),
                 (rocking.vel_forwards(), &row["forwards_bits"]),
@@ -1362,7 +1362,7 @@ fn ares_crash_spin_no_skips_the_spin_draws() {
         &rules,
         &mut crate::sim::world::FrameEffects::default(),
     ));
-    assert!(sim.substrate.entities.get(1).unwrap().rocking.is_none());
+    assert!(sim.substrate.rocking(1).is_none());
     assert_eq!(sim.scenario_rng.state(), before);
 }
 
@@ -1852,9 +1852,8 @@ fn a_shot_down_jumpjet_crashes_through_the_production_receiver() {
     );
     assert_eq!(entity.health.current(), 0);
     assert!(
-        entity
-            .rocking
-            .as_ref()
+        sim.substrate
+            .rocking(1)
             .is_some_and(|r| r.vel_sideways() != SimFixed::ZERO),
         "Crash drew the spin"
     );
@@ -2342,7 +2341,7 @@ fn retail_dustbowl_flak_shoots_a_harrier_down() {
                     "shot down at native full speed",
                 );
             }
-            let rocking = entity.rocking.as_ref().expect("a crash spins");
+            let rocking = sim.substrate.rocking(harrier).expect("a crash spins");
             spun |= rocking.angle_sideways() != SimFixed::ZERO;
             heights.push(height);
             let xy = crate::sim::movement::ground_pose::position_world_xy(&entity.position);

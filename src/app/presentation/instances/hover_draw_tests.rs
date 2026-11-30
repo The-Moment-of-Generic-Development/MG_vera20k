@@ -57,10 +57,20 @@ fn body_slope(
     entity: &GameEntity,
     angles: [f32; 2],
 ) -> UnitRenderSlopeState {
+    body_slope_of(terrain, &on(terrain, entity), angles)
+}
+
+/// The same, read off a record the caller built (which may carry rocking
+/// angles the entity's own pose does not).
+fn body_slope_of(
+    terrain: &ResolvedTerrainGrid,
+    record: &ObjectRecord,
+    angles: [f32; 2],
+) -> UnitRenderSlopeState {
     unit_render_slope_state(
         Some(terrain),
         Some(&NativeCellQuery::isolated(terrain)),
-        &on(terrain, entity),
+        record,
         0,
         EntityDrawBand::Ground,
         angles,
@@ -193,15 +203,11 @@ fn a_rocking_hover_tilts_its_level_facing_matrix_through_the_ground_pose() {
     ] {
         let mut rocking = crate::sim::rocking::RockingState::default();
         rocking.set_angles_native_for_test(angles);
-        hover.rocking = Some(rocking);
-        let slope = body_slope(&terrain, &hover, angles);
-        let pose = ground_pose_with_angles(&ObjectRecord::of_test(&hover), slope, 0, angles);
+        let record = ObjectRecord::of_test_in_with_rocking(&hover, Some(&terrain), Some(rocking));
+        let slope = body_slope_of(&terrain, &record, angles);
+        let pose = ground_pose_with_angles(&record, slope, 0, angles);
         assert_eq!(pose.is_some(), tilted, "{angles:?}");
-        assert_eq!(
-            turret_images_cached(&ObjectRecord::of_test(&hover), slope),
-            !tilted,
-            "{angles:?}"
-        );
+        assert_eq!(turret_images_cached(&record, slope), !tilted, "{angles:?}");
         assert_eq!(shadow_slope(&terrain, &hover), RAMP);
         if let Some(pose) = pose {
             assert_eq!(slope, UnitRenderSlopeState::Stable(0), "{angles:?}");

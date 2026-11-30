@@ -326,9 +326,10 @@ impl Encounter {
                         .parasite
                         .is_paralyzed(self.sim.session.binary_frame())
                 );
-                if target
-                    .rocking
-                    .as_ref()
+                if self
+                    .sim
+                    .substrate
+                    .rocking(self.ship)
                     .is_some_and(|r| r.angle_sideways().abs() > SimFixed::lit("0.005"))
                 {
                     assert_eq!(
@@ -360,7 +361,11 @@ impl Encounter {
         assert_eq!(target.parasite.eater(), None);
         assert_eq!(target.parasite.paralysis().duration(), 0);
         assert_eq!(
-            target.rocking.as_ref().unwrap().angle_sideways(),
+            self.sim
+                .substrate
+                .rocking(self.ship)
+                .unwrap()
+                .angle_sideways(),
             SimFixed::ZERO
         );
         // Destroy is synchronous, physical removal remains deferred.
@@ -751,7 +756,12 @@ fn stock_squid_iron_curtain_releases_host_then_kills_revealed_organic_owner() {
     assert_eq!(host.parasite.eater(), None);
     assert_eq!(host.parasite.paralysis().duration(), 0);
     assert_eq!(
-        host.rocking.as_ref().unwrap().angle_sideways(),
+        scene
+            .sim
+            .substrate
+            .rocking(scene.ship)
+            .unwrap()
+            .angle_sideways(),
         SimFixed::ZERO
     );
 
@@ -1104,7 +1114,12 @@ fn stock_squid_owner_receiver_death_destroys_owned_anim_without_unparalyzing_hos
     assert_eq!(host.parasite.eater(), None);
     assert_eq!(host.parasite.paralysis(), paralysis);
     assert_eq!(
-        host.rocking.as_ref().unwrap().angle_sideways(),
+        scene
+            .sim
+            .substrate
+            .rocking(scene.ship)
+            .unwrap()
+            .angle_sideways(),
         SimFixed::ZERO,
         "next native Techno rocking visit clears zero-velocity roll after owner death"
     );
@@ -1238,9 +1253,10 @@ fn compare_native_grapple_state(scene: &Encounter, expected: &serde_json::Value)
     );
     let expected_roll = f32::from_bits(expected["victim"]["angle_bits"].as_u64().unwrap() as u32);
     // No sparse component is the native constructor's zero angle.
-    let actual_roll = victim
-        .rocking
-        .as_ref()
+    let actual_roll = scene
+        .sim
+        .substrate
+        .rocking(scene.ship)
         .map_or(0.0, |rocking| rocking.angle_sideways().to_num::<f64>());
     assert!(
         (actual_roll - f64::from(expected_roll)).abs() <= 1.0 / 65536.0,

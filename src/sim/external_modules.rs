@@ -628,7 +628,7 @@ fn builtin_probe(module: BuiltinModule) -> AttachedFn {
         BuiltinModule::DamageFires => |e| e.modules.contains(BuiltinModule::DamageFires.index()),
         BuiltinModule::Animation => |e| e.animation.is_some(),
         BuiltinModule::Invulnerability => |e| e.invulnerability.is_some(),
-        BuiltinModule::Rocking => |e| e.rocking.is_some(),
+        BuiltinModule::Rocking => |e| e.modules.contains(BuiltinModule::Rocking.index()),
         BuiltinModule::Locomotor => |e| e.locomotor.is_some(),
         BuiltinModule::LowBridgeTube => {
             |e| e.modules.contains(BuiltinModule::LowBridgeTube.index())
@@ -805,8 +805,8 @@ fn type_declared(
 /// Every module whose payload moved to the module table (§2.5.1) is checked
 /// here too: a row must belong to a live entity that carries its bit. Today
 /// that is `behind_anim` (E30), `ares_super` (E31), `voxel_recoil` (E32),
-/// `damage_fires` (E34) and `low_bridge_tube` (E35); the check grows with each
-/// moved module.
+/// `damage_fires` (E34), `low_bridge_tube` (E35) and `rocking` (E36); the check
+/// grows with each moved module.
 #[cfg(debug_assertions)]
 pub(crate) fn debug_check_module_rows(
     entities: &crate::sim::entity_store::EntityStore,
@@ -892,6 +892,18 @@ pub(crate) fn debug_check_module_rows(
         assert!(
             entity.modules.contains(recoil),
             "entity {id} carries a recoil row but no recoil module bit (§2.5.5: bit 0, row 1 is forbidden)"
+        );
+    }
+    let rocking = BuiltinModule::Rocking.index();
+    for id in module_rows.rocking.ids() {
+        let entity = entities.get(id).unwrap_or_else(|| {
+            panic!(
+                "rocking row for entity {id} outlives its entity (§2.5.5: a row belongs to a live entity)"
+            )
+        });
+        assert!(
+            entity.modules.contains(rocking),
+            "entity {id} carries a rocking row but no rocking module bit (§2.5.5: bit 0, row 1 is forbidden)"
         );
     }
 }

@@ -610,6 +610,7 @@ impl ObjectRecord {
         let pose = RenderPose::read(
             entity,
             at.sim.substrate().voxel_recoil_pose(entity.stable_id()),
+            at.sim.substrate().rocking(entity.stable_id()).copied(),
             at.binary_frame,
         );
         let answers = Answers::of(entity);
@@ -702,7 +703,7 @@ impl ObjectRecord {
                 active: entity.sinking.is_active(),
             },
             passenger_role: PassengerRole::of(entity.passenger_role()),
-            rocking: entity.rocking.as_ref().map(|_| ()),
+            rocking: at.sim.substrate().rocking(entity.stable_id()).map(|_| ()),
             mission: Mission::of(&entity.mission),
             tether: Tether {
                 partner: entity.seldom.tether.partner().is_some(),
@@ -1508,6 +1509,32 @@ impl ObjectRecord {
         )
     }
 
+    /// [`Self::of_test`] with the body-rocking row a test would give the
+    /// entity, since the module table is not part of a bare `GameEntity`.
+    pub(crate) fn of_test_with_rocking(
+        entity: &GameEntity,
+        rocking: Option<crate::sim::rocking::RockingState>,
+    ) -> Self {
+        Self::of_test_in_with_rocking(entity, None, rocking)
+    }
+
+    /// [`Self::of_test_in`] with the body-rocking row a test would give the
+    /// entity. The row goes into the world before the record is built, so the
+    /// pose angles, the rocking flag and the hover draw slope all read it the
+    /// way a frame does.
+    pub(crate) fn of_test_in_with_rocking(
+        entity: &GameEntity,
+        terrain: Option<&crate::map::resolved_terrain::ResolvedTerrainGrid>,
+        rocking: Option<crate::sim::rocking::RockingState>,
+    ) -> Self {
+        Self::of_test_world(
+            entity,
+            terrain,
+            &crate::rules::ruleset::RuleSet::empty_for_test(),
+            rocking,
+        )
+    }
+
     /// The record of `sim`'s object `id` under `rules`.
     pub(crate) fn of_test_sim(
         sim: &Simulation,
@@ -1526,6 +1553,17 @@ impl ObjectRecord {
         terrain: Option<&crate::map::resolved_terrain::ResolvedTerrainGrid>,
         rules: &crate::rules::ruleset::RuleSet,
     ) -> Self {
+        Self::of_test_world(entity, terrain, rules, None)
+    }
+
+    /// The record a frame builds for `entity` alone in an empty world under
+    /// `rules`, with `rocking` installed as the body's module row.
+    fn of_test_world(
+        entity: &GameEntity,
+        terrain: Option<&crate::map::resolved_terrain::ResolvedTerrainGrid>,
+        rules: &crate::rules::ruleset::RuleSet,
+        rocking: Option<crate::sim::rocking::RockingState>,
+    ) -> Self {
         let mut sim = Simulation::new();
         *sim.interner_mut_for_test() = crate::sim::intern::test_interner();
         // A fixture may have interned the entity's names elsewhere: give the
@@ -1538,6 +1576,8 @@ impl ObjectRecord {
         }
         *sim.resolved_terrain_mut_for_test() = terrain.cloned();
         sim.entities_mut_for_test().insert(entity.clone());
+        sim.substrate_mut_for_test()
+            .install_rocking_for_test(entity.stable_id(), rocking);
         PresentationFrame::of_test(&sim, rules)
             .object(entity.stable_id())
             .cloned()

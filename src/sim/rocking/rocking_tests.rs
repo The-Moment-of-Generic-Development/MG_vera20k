@@ -225,16 +225,12 @@ fn production_update_materializes_zero_state_for_a_newly_sinking_ship_only() {
         .expect("ordinary stock ship admission");
     let object = rules.object("DEST").unwrap();
     let frame = sim.session.binary_frame();
-    let entity = sim.substrate.entities.get_mut(ship).unwrap();
-    assert!(entity.rocking.is_none());
-    assert!(!super::update(
-        entity,
-        object,
-        rules.general.fallback_coefficient,
-        frame
-    ));
     assert!(
-        entity.rocking.is_none(),
+        !sim.substrate
+            .update_rocking(ship, object, rules.general.fallback_coefficient, frame)
+    );
+    assert!(
+        sim.substrate.rocking(ship).is_none(),
         "ordinary zero state remains sparse"
     );
 
@@ -244,19 +240,30 @@ fn production_update_materializes_zero_state_for_a_newly_sinking_ship_only() {
         &rules,
         &mut crate::sim::world::FrameEffects::default(),
     );
-    let entity = sim.substrate.entities.get_mut(ship).unwrap();
-    assert!(entity.sinking.is_active());
-    assert!(entity.rocking.is_none());
-    assert_eq!(entity.body_facing_current(frame), 0);
-    assert!(!super::update(
-        entity,
-        object,
-        rules.general.fallback_coefficient,
-        frame
-    ));
-    let actual = entity
-        .rocking
-        .as_ref()
+    assert!(
+        sim.substrate
+            .entities
+            .get(ship)
+            .unwrap()
+            .sinking
+            .is_active()
+    );
+    assert_eq!(
+        sim.substrate
+            .entities
+            .get(ship)
+            .unwrap()
+            .body_facing_current(frame),
+        0
+    );
+    assert!(sim.substrate.rocking(ship).is_none());
+    assert!(
+        !sim.substrate
+            .update_rocking(ship, object, rules.general.fallback_coefficient, frame)
+    );
+    let actual = sim
+        .substrate
+        .rocking(ship)
         .expect("sinking is a native angle producer")
         .native_bits();
     let corpus: Value = serde_json::from_str(crate::test_fixture::text(

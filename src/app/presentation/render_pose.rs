@@ -62,7 +62,12 @@ fn fly_bank_direction(
 }
 
 impl RenderPose {
-    pub(crate) fn read(entity: &GameEntity, recoil: ([f32; 2], bool), frame: u32) -> Self {
+    pub(crate) fn read(
+        entity: &GameEntity,
+        recoil: ([f32; 2], bool),
+        rocking: Option<crate::sim::rocking::RockingState>,
+        frame: u32,
+    ) -> Self {
         let (x, y) = crate::render::locomotor_visual::screen_position(entity);
         let body = body_draw_facing(entity, frame);
         Self {
@@ -70,10 +75,7 @@ impl RenderPose {
             body,
             barrel: entity.barrel_elevation().current(frame),
             fly_bank_direction: fly_bank_direction(entity, frame),
-            angles: entity
-                .rocking
-                .as_ref()
-                .map_or([0.; 2], |r| r.angles_native()),
+            angles: rocking.map_or([0.; 2], |r| r.angles_native()),
             rocket_pitch: entity
                 .locomotor
                 .as_ref()

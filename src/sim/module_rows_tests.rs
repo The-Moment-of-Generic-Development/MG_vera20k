@@ -298,3 +298,52 @@ fn a_low_bridge_tube_row_carries_its_bit_and_leaves_with_its_entity() {
     sim.substrate.forget_module_rows(11);
     assert!(sim.substrate.low_bridge_tube(11).is_none());
 }
+
+/// §2.5.5 + E36: the first native angle producer materialises the rocking row
+/// and the same write names its bit; the row leaves with its entity.
+#[test]
+fn a_rocking_row_carries_its_bit_and_leaves_with_its_entity() {
+    let mut sim = crate::sim::world::Simulation::new();
+    sim.substrate
+        .entities
+        .insert(GameEntity::test_default(12, "MTNK", "Americans", 16, 10));
+    let index = BuiltinModule::Rocking.index();
+    // Nothing has rocked it yet: neither the row nor its bit.
+    assert!(sim.substrate.rocking(12).is_none());
+    assert!(
+        !sim.substrate
+            .entities
+            .get(12)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    let state = sim
+        .substrate
+        .rocking_or_insert(12)
+        .expect("the fixture tank is live");
+    state.set_angle_sideways(crate::util::fixed_math::SimFixed::from_num(0.25));
+    assert!(
+        sim.substrate
+            .rocking(12)
+            .is_some_and(|state| state.native_bits()[0] != 0)
+    );
+    assert!(
+        sim.substrate
+            .entities
+            .get(12)
+            .unwrap()
+            .modules
+            .contains(index)
+    );
+    crate::sim::external_modules::debug_check_module_rows(
+        &sim.substrate.entities,
+        &crate::sim::miner::MinerStore::default(),
+        &sim.substrate.module_rows,
+        crate::sim::external_modules::table(),
+    );
+    // A row cannot outlive its entity.
+    sim.substrate.entities.remove(12);
+    sim.substrate.forget_module_rows(12);
+    assert!(sim.substrate.rocking(12).is_none());
+}

@@ -162,32 +162,28 @@ pub(crate) fn advance_crash_spin(state: &mut RockingState, balloon_hover: bool) 
     }
 }
 
-/// Whether [`update`] can change `entity`: it sinks, or it holds a rocking
-/// state that crashes or is not at rest. A state at rest
-/// ([`RockingState::at_rest`]) comes out of an ordinary visit as it went in,
-/// with no damage request.
-pub(crate) fn updates(entity: &GameEntity) -> bool {
+/// Whether [`update`] can change `entity`: it sinks, or its rocking row
+/// crashes or is not at rest. A state at rest ([`RockingState::at_rest`])
+/// comes out of an ordinary visit as it went in, with no damage request.
+/// `rocking` is the entity's row from the module table.
+pub(crate) fn updates(entity: &GameEntity, rocking: Option<&RockingState>) -> bool {
     entity.sinking.is_active()
-        || entity
-            .rocking
-            .as_ref()
-            .is_some_and(|state| entity.crash.is_crashing() || !state.at_rest())
+        || rocking.is_some_and(|state| entity.crash.is_crashing() || !state.at_rest())
 }
 
 /// The host runs this once at Techno6FA236, before the Foot parasite tail.
 /// A true result requests the existing actual C4 receiver after this borrow.
+/// `rocking` is the entity's row: the host materializes it first, because
+/// native inline fields start at zero even before the first impulse and
+/// 70B5AE's sinking branch writes forwards from that zero state. Without a
+/// row there is nothing to advance.
 pub(crate) fn update(
     entity: &mut GameEntity,
+    rocking: Option<&mut RockingState>,
     object_type: &ObjectType,
     fallback: SimFixed,
     frame: u32,
 ) -> bool {
-    // Native inline fields start at zero even before the first impulse.
-    //70B5AE's sinking branch writes forwards from that zero state; sparse
-    // Rust storage must materialize it on this first native producer.
-    if entity.sinking.is_active() {
-        entity.rocking_mut();
-    }
     let inputs = RockingUpdateInputs {
         direct_rocker_linked: false,
         is_foot: matches!(
@@ -201,8 +197,5 @@ pub(crate) fn update(
         body_facing: entity.body_facing_current(frame),
         fallback: NativeF32Bits::from_bits(fallback.to_num::<f32>().to_bits()),
     };
-    entity
-        .rocking
-        .as_mut()
-        .is_some_and(|state| advance_state(state, inputs))
+    rocking.is_some_and(|state| advance_state(state, inputs))
 }

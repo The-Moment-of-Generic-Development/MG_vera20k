@@ -1796,9 +1796,8 @@ fn a_dead_carriers_airborne_hornet_crashes() {
     assert_eq!(hornet.health.current(), 0);
     assert_eq!(hornet.seldom.spawn_owner_id.owner(), None);
     assert!(
-        hornet
-            .rocking
-            .as_ref()
+        sim.substrate
+            .rocking(hornet.stable_id())
             .is_some_and(|rocking| rocking.vel_sideways() != SimFixed::ZERO),
         "Crash drew the spin"
     );
@@ -1893,9 +1892,7 @@ fn a_dead_carriers_hornets_crash_from_the_last_slot() {
         .iter()
         .map(|&(_, hornet)| {
             sim.substrate
-                .entities
-                .get(hornet)
-                .and_then(|e| e.rocking.as_ref())
+                .rocking(hornet)
                 .expect("a crashing Hornet spins")
                 .vel_sideways()
         })

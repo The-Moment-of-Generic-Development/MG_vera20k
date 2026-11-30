@@ -533,11 +533,11 @@ impl crate::sim::world::ObjectSubstrate {
         }
     }
     fn write_grapple_roll(&mut self, victim: u64, angle: SimFixed) {
-        if let Some(entity) = self.entities.get_mut(victim) {
-            // Native Techno6F2EB0..6F2EC2 initializes these inline fields to zero.
-            // Rust stores them sparsely until a producer first writes them;
-            // an ordinary admitted ship has no crash-created component yet.
-            entity.rocking_mut().set_angle_sideways(angle);
+        // Native Techno6F2EB0..6F2EC2 initializes these inline fields to zero.
+        // Rust stores them sparsely until a producer first writes them;
+        // an ordinary admitted ship has no crash-created row yet.
+        if let Some(rocking) = self.rocking_or_insert(victim) {
+            rocking.set_angle_sideways(angle);
         }
     }
 }

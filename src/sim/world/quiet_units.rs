@@ -71,6 +71,7 @@ impl Simulation {
                         self.substrate.behind_anim(id).is_some(),
                         self.substrate.voxel_recoil_moves(id),
                         self.substrate.active_tube(id).is_some(),
+                        self.substrate.rocking(id),
                     )
                 })
         });
@@ -112,6 +113,7 @@ impl Simulation {
                 self.substrate.behind_anim(id).is_some(),
                 self.substrate.voxel_recoil_moves(id),
                 self.substrate.active_tube(id).is_some(),
+                self.substrate.rocking(id),
             ),
             "quiet unit {id} ({}) no longer rests on frame {frame}",
             self.interner.resolve(entity.type_ref())
@@ -136,6 +138,7 @@ pub(crate) fn rests(
     behind_anim: bool,
     recoil_moves: bool,
     in_tube: bool,
+    rocking: Option<&crate::sim::rocking::RockingState>,
 ) -> bool {
     entity.category() == EntityCategory::Unit
         // The fire visit (`UnitClass::AI @ 0x007365E1`, `0x007365E8`): no
@@ -175,7 +178,7 @@ pub(crate) fn rests(
             .is_none_or(|curtain| !curtain.updates(frame as i32))
         // The promotion sample, rocking, recoil and the door clock.
         && !entity.veterancy.rank_changed()
-        && !crate::sim::rocking::updates(entity)
+        && !crate::sim::rocking::updates(entity, rocking)
         && !recoil_moves
         && entity.door_rests()
         // The Behind indicator off a hiding cell (a module table row).

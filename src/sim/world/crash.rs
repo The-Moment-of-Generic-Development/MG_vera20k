@@ -247,8 +247,8 @@ impl Simulation {
                 vel_sideways = -vel_sideways;
             }
             let vel_forwards = spin_rate(forwards, SPIN_TENTH, None);
-            if let Some(entity) = self.substrate.entities.get_mut(id) {
-                RockingState::spin_for_crash(&mut entity.rocking, vel_sideways, vel_forwards);
+            if let Some(rocking) = self.substrate.rocking_or_insert(id) {
+                RockingState::spin_for_crash(rocking, vel_sideways, vel_forwards);
             }
         }
         self.detach_all_pointer_expired(id, rules, frame_effects);

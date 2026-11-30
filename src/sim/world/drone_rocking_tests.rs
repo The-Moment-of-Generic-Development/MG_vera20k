@@ -201,11 +201,7 @@ impl DroneScene {
         let rocking = self
             .sim
             .substrate
-            .entities
-            .get(self.tank)
-            .unwrap()
-            .rocking
-            .as_ref()
+            .rocking(self.tank)
             .expect("actual bite installs its authoritative rocking state");
         [rocking.vel_sideways(), rocking.vel_forwards()]
     }
@@ -214,11 +210,7 @@ impl DroneScene {
         let rocking = self
             .sim
             .substrate
-            .entities
-            .get(self.tank)
-            .unwrap()
-            .rocking
-            .as_ref()
+            .rocking(self.tank)
             .expect("actual bite retains its authoritative rocking state");
         [rocking.angle_sideways(), rocking.angle_forwards()]
     }
@@ -354,7 +346,10 @@ fn stock_infested_tank_moves_and_fires_while_its_body_is_rocking() {
         let state = (
             source.map(|entity| (entity.health.current(), entity.lifecycle.in_limbo())),
             tank.map(|entity| entity.health.current()),
-            tank.and_then(|entity| entity.rocking.as_ref())
+            scene
+                .sim
+                .substrate
+                .rocking(scene.tank)
                 .is_some_and(|rocking| {
                     [rocking.angle_sideways(), rocking.angle_forwards()]
                         .iter()
@@ -373,7 +368,10 @@ fn stock_infested_tank_moves_and_fires_while_its_body_is_rocking() {
                         &entity.position
                     )
                 ),
-                tank.and_then(|entity| entity.rocking.as_ref())
+                scene
+                    .sim
+                    .substrate
+                    .rocking(scene.tank)
                     .map(|rocking| rocking.native_bits()),
                 shots
                     .iter()
@@ -715,9 +713,10 @@ fn compare_drone_component(scene: &DroneScene, native: &serde_json::Value) {
         json!(u8::from(victim.sinking.is_active())),
         native["victim"]["sinking"]
     );
-    let actual = victim
-        .rocking
-        .as_ref()
+    let actual = scene
+        .sim
+        .substrate
+        .rocking(scene.tank)
         .map_or([0; 4], |state| state.native_bits());
     assert_eq!(
         json!(actual),
@@ -924,9 +923,8 @@ fn stock_drone_monotonic_bites_match_native_state_rng_spark_births_and_flh() {
             .collect();
         let anim_count = scene.sim.anims().count();
         let (_, draws) = crate::sim::rng::trace_draws(|| {
-            let target = scene.sim.substrate.entities.get_mut(scene.tank).unwrap();
-            assert!(!crate::sim::rocking::update(
-                target,
+            assert!(!scene.sim.substrate.update_rocking(
+                scene.tank,
                 scene.rules.object("MTNK").unwrap(),
                 scene.rules.general.fallback_coefficient,
                 frame

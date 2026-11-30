@@ -579,7 +579,7 @@ fn rocking_tipover_uses_real_c4_receiver_before_the_alive_guard() {
         "vel_forwards": word("forward_velocity_bits"),
     }))
     .unwrap();
-    sim.substrate.entities.get_mut(victim).unwrap().rocking = Some(prior);
+    sim.substrate.install_rocking(victim, Some(prior));
     sim.object_ai_visit_one(victim, Some(&rules), &mut ObjectAiCtx::default());
     assert!(
         sim.substrate.entities.get(victim).is_none_or(|entity| {
@@ -612,14 +612,14 @@ fn rocking_crash_birth_respects_the_victims_live_logic_slot() {
         sim.for_each_live_object(|sim, id| {
             if id == caller {
                 assert!(sim.foot_crash(victim, None, &rules, &mut FrameEffects::default()));
-                let rocking = sim.substrate.entities.get(victim).unwrap().rocking.unwrap();
+                let rocking = *sim.substrate.rocking(victim).unwrap();
                 rates = Some((rocking.vel_sideways(), rocking.vel_forwards()));
             }
             sim.object_ai_visit_one(id, Some(&rules), &mut ObjectAiCtx::default());
         });
         let rates = rates.unwrap();
         assert!(rates.0 != SimFixed::ZERO || rates.1 != SimFixed::ZERO);
-        let rocking = sim.substrate.entities.get(victim).unwrap().rocking.unwrap();
+        let rocking = *sim.substrate.rocking(victim).unwrap();
         let expected = if earlier {
             rates
         } else {
@@ -633,7 +633,7 @@ fn rocking_crash_birth_respects_the_victims_live_logic_slot() {
         sim.session
             .set_binary_frame_for_test(sim.session.binary_frame() + 1);
         sim.object_ai_stage_with(Some(&rules), &mut ObjectAiCtx::default());
-        let rocking = sim.substrate.entities.get(victim).unwrap().rocking.unwrap();
+        let rocking = *sim.substrate.rocking(victim).unwrap();
         assert_eq!(
             (rocking.angle_sideways(), rocking.angle_forwards()),
             (expected.0 + rates.0, expected.1 + rates.1),
@@ -650,7 +650,7 @@ fn rocking_skips_unloaded_temporal_tube_and_limbo_entries() {
         let (mut sim, mut rules, _, victim) = rocking_phase_fixture();
         let mut rocking = RockingState::default();
         rocking.set_angle_sideways(SimFixed::lit("0.1"));
-        sim.substrate.entities.get_mut(victim).unwrap().rocking = Some(rocking);
+        sim.substrate.install_rocking(victim, Some(rocking));
         match gate {
             "unloaded" => {
                 // Replacing ART invalidates the previously supplied model.
@@ -709,13 +709,7 @@ fn rocking_skips_unloaded_temporal_tube_and_limbo_entries() {
             );
         }
         assert_eq!(
-            sim.substrate
-                .entities
-                .get(victim)
-                .unwrap()
-                .rocking
-                .unwrap()
-                .angle_sideways(),
+            sim.substrate.rocking(victim).unwrap().angle_sideways(),
             SimFixed::lit("0.1"),
             "{gate}: Rocking slot was not reached"
         );

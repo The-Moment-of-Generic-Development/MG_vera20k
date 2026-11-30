@@ -616,10 +616,8 @@ fn retail_unit_per_cell_removes_authored_fence_before_returning() {
                         "7509E0 playback boundary precedes Cell480CB0"
                     );
                     assert_eq!(
-                        sim.entities()
-                            .get(1376)
-                            .unwrap()
-                            .rocking
+                        sim.substrate()
+                            .rocking(1376)
                             .map_or(0, |r| r.native_bits()[3]),
                         0,
                         "recoil follows sound/damage"
@@ -1296,7 +1294,7 @@ fn retail_mtnk_move_crushes_fences_through_per_cell_with_body_rocking() {
         {
             crossed_before_callback = true;
         }
-        if let Some(rocking) = actor.rocking {
+        if let Some(rocking) = sim.substrate().rocking(1376).copied() {
             tilted |= rocking.native_bits()[3] & 0x8000_0000 != 0;
         }
         for (index, &(x, y)) in cells.iter().enumerate() {

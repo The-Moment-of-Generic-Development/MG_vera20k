@@ -3458,7 +3458,7 @@ mod tests {
             BodyDraw::Composite
         );
         entity.crash.set_crashing_for_test(true);
-        entity.rocking = Some({
+        let rocking = Some({
             let mut value = crate::sim::rocking::RockingState::default();
             value.set_angle_sideways(crate::util::fixed_math::SimFixed::from_num(0.5));
             value.set_angle_forwards_for_test(crate::util::fixed_math::SimFixed::from_num(-0.25));
@@ -3467,7 +3467,7 @@ mod tests {
         for turret_parts in [false, true] {
             assert_eq!(
                 body_draw(
-                    &ObjectRecord::of_test(&entity),
+                    &ObjectRecord::of_test_with_rocking(&entity, rocking),
                     EntityDrawBand::Top,
                     false,
                     turret_parts
@@ -3478,7 +3478,7 @@ mod tests {
         // Only the airborne (Top) Fly body is posed.
         assert_eq!(
             body_draw(
-                &ObjectRecord::of_test(&entity),
+                &ObjectRecord::of_test_with_rocking(&entity, rocking),
                 EntityDrawBand::Ground,
                 false,
                 false
@@ -3489,7 +3489,7 @@ mod tests {
         entity.locomotor = Some(LocomotorState::for_test_kind(LocomotorKind::Jumpjet));
         assert!(matches!(
             body_draw(
-                &ObjectRecord::of_test(&entity),
+                &ObjectRecord::of_test_with_rocking(&entity, rocking),
                 EntityDrawBand::Top,
                 false,
                 true
@@ -3498,7 +3498,7 @@ mod tests {
         ));
         assert_eq!(
             body_draw(
-                &ObjectRecord::of_test(&entity),
+                &ObjectRecord::of_test_with_rocking(&entity, rocking),
                 EntityDrawBand::Ground,
                 true,
                 true
@@ -3506,7 +3506,7 @@ mod tests {
             BodyDraw::Pose(PoseTilt::Jumpjet([0.5, -0.25]))
         );
         // Under 0.005 on both axes the Jumpjet draws its plain facing matrix.
-        entity.rocking = Some({
+        let rocking = Some({
             let mut value = crate::sim::rocking::RockingState::default();
             value.set_angle_sideways(crate::util::fixed_math::SimFixed::from_num(0.004));
             value.set_angle_forwards_for_test(crate::util::fixed_math::SimFixed::from_num(-0.004));
@@ -3514,7 +3514,7 @@ mod tests {
         });
         assert!(matches!(
             body_draw(
-                &ObjectRecord::of_test(&entity),
+                &ObjectRecord::of_test_with_rocking(&entity, rocking),
                 EntityDrawBand::Top,
                 true,
                 true
@@ -3554,50 +3554,41 @@ mod tests {
                     phase_den: 3,
                 }
             );
-            entity.rocking = Some(crate::sim::rocking::RockingState::default());
+            let mut rocking = crate::sim::rocking::RockingState::default();
             for roll in [-0.5, 0.5] {
-                entity
-                    .rocking
-                    .as_mut()
-                    .unwrap()
-                    .set_angle_sideways(crate::util::fixed_math::SimFixed::from_num(roll));
-                let pose = ground_pose(
-                    &ObjectRecord::of_test(&entity),
-                    UnitRenderSlopeState::Stable(0),
-                    0,
-                )
-                .unwrap();
+                rocking.set_angle_sideways(crate::util::fixed_math::SimFixed::from_num(roll));
+                let record = ObjectRecord::of_test_with_rocking(&entity, Some(rocking));
+                let pose = ground_pose(&record, UnitRenderSlopeState::Stable(0), 0).unwrap();
                 assert_eq!(pose.angles, [roll, 0.]);
                 assert!(pose.slope_blend.is_none());
                 assert!(!turret_images_cached(
-                    &ObjectRecord::of_test(&entity),
+                    &record,
                     UnitRenderSlopeState::Stable(0)
                 ));
                 // Both dynamic ground bodies retain the existing untilted shadow
                 // owner (Drive4B0410 / Ship69FB20 → base55A7D0).
-                assert!(unit_shadow_admitted(
-                    &ObjectRecord::of_test(&entity),
-                    false,
-                    EntityDrawBand::Ground
-                ));
+                assert!(unit_shadow_admitted(&record, false, EntityDrawBand::Ground));
                 for kind in [
                     LocomotorKind::Fly,
                     LocomotorKind::Jumpjet,
                     LocomotorKind::Rocket,
                 ] {
                     entity.locomotor = Some(LocomotorState::for_test_kind(kind));
-                    assert!(ground_pose(&ObjectRecord::of_test(&entity), transition, 0).is_none());
+                    assert!(
+                        ground_pose(
+                            &ObjectRecord::of_test_with_rocking(&entity, Some(rocking)),
+                            transition,
+                            0
+                        )
+                        .is_none()
+                    );
                 }
                 entity.locomotor = Some(LocomotorState::for_test_kind(ground_kind));
             }
-            entity
-                .rocking
-                .as_mut()
-                .unwrap()
-                .set_angle_sideways(crate::util::fixed_math::SimFixed::ZERO);
+            rocking.set_angle_sideways(crate::util::fixed_math::SimFixed::ZERO);
             assert!(
                 ground_pose(
-                    &ObjectRecord::of_test(&entity),
+                    &ObjectRecord::of_test_with_rocking(&entity, Some(rocking)),
                     UnitRenderSlopeState::Stable(0),
                     0
                 )
@@ -3700,11 +3691,17 @@ mod tests {
         entity.locomotor = Some(LocomotorState::for_test_kind(LocomotorKind::Drive));
         let mut rocking = crate::sim::rocking::RockingState::default();
         rocking.set_angles_native_for_test([0.005, -0.005]);
-        entity.rocking = Some(rocking);
         let stable = UnitRenderSlopeState::Stable(0);
-        assert!(ground_pose(&ObjectRecord::of_test(&entity), stable, 0).is_none());
+        assert!(
+            ground_pose(
+                &ObjectRecord::of_test_with_rocking(&entity, Some(rocking)),
+                stable,
+                0
+            )
+            .is_none()
+        );
         assert!(turret_images_cached(
-            &ObjectRecord::of_test(&entity),
+            &ObjectRecord::of_test_with_rocking(&entity, Some(rocking)),
             stable
         ));
     }

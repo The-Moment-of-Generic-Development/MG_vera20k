@@ -528,9 +528,9 @@ fn fly_locomotor_basis(
         .and_then(|loco| loco.current_fly_speed())
         .is_some_and(|speed| f64::from_bits(speed.bits()) > obj.fly_pitch_speed());
     if entity.crash.is_crashing() {
-        let mut angles = entity
-            .rocking
-            .as_ref()
+        let mut angles = world
+            .substrate
+            .rocking(entity.stable_id())
             .map_or([0.; 2], |r| r.angles_native());
         if pitching {
             use crate::util::native_x87::{NativeF32Bits, X87Chop53 as X};
@@ -657,9 +657,9 @@ fn fire_coordinate_base<'r>(
                 return None;
             }
             let half_sizes = rules.object_voxel_half_sizes(&obj.id)?;
-            let angles = entity
-                .rocking
-                .as_ref()
+            let angles = world
+                .substrate
+                .rocking(entity.stable_id())
                 .map_or([0.; 2], |state| state.angles_native());
             let (slope, blend) = if kind == LocomotorKind::Hover {
                 let cells = world

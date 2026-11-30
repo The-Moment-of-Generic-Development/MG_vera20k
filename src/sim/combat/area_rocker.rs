@@ -161,10 +161,12 @@ pub(super) fn apply(
                 if let Some(request) = request {
                     #[cfg(any(test, feature = "test-support"))]
                     let before = words(world, id);
-                    apply_rocker_impulse(
-                        &mut world.substrate.entities.get_mut(id).unwrap().rocking,
-                        request,
-                    );
+                    let mut rocking = world.substrate.rocking(id).copied();
+                    if apply_rocker_impulse(&mut rocking, request)
+                        && let Some(rocking) = rocking
+                    {
+                        world.substrate.install_rocking(id, Some(rocking));
+                    }
                     #[cfg(any(test, feature = "test-support"))]
                     CALLS.with_borrow_mut(|capture| {
                         let Some(calls) = capture.as_mut() else {
@@ -211,11 +213,7 @@ thread_local! {
 fn words(world: &Simulation, id: u64) -> [u32; 4] {
     world
         .substrate
-        .entities
-        .get(id)
-        .unwrap()
-        .rocking
-        .as_ref()
+        .rocking(id)
         .map_or([0; 4], |state| state.native_bits())
 }
 
@@ -478,24 +476,8 @@ mod tests {
                     .any(|bits| bits & 0x7fff_ffff != 0)
             );
         }
-        assert!(
-            world
-                .substrate
-                .entities
-                .get(outside)
-                .unwrap()
-                .rocking
-                .is_none()
-        );
-        assert!(
-            world
-                .substrate
-                .entities
-                .get(infantry)
-                .unwrap()
-                .rocking
-                .is_none()
-        );
+        assert!(world.substrate.rocking(outside).is_none());
+        assert!(world.substrate.rocking(infantry).is_none());
     }
 
     #[test]
@@ -529,15 +511,7 @@ mod tests {
             calls.iter().map(|call| call.id).collect::<Vec<_>>(),
             vec![upper]
         );
-        assert!(
-            world
-                .substrate
-                .entities
-                .get(lower)
-                .unwrap()
-                .rocking
-                .is_none()
-        );
+        assert!(world.substrate.rocking(lower).is_none());
 
         let older = world
             .spawn_object("E1", "Americans", 9, 20, 0, &rules)
@@ -599,15 +573,7 @@ mod tests {
         small.damage = 30;
         apply(&mut world, &rules, rules.warhead("BlimpHE").unwrap(), small);
         assert!(CALLS.with_borrow_mut(Option::take).unwrap().is_empty());
-        assert!(
-            world
-                .substrate
-                .entities
-                .get(target)
-                .unwrap()
-                .rocking
-                .is_none()
-        );
+        assert!(world.substrate.rocking(target).is_none());
 
         let source = world
             .spawn_object("MTNK", "Americans", 30, 30, 0, &rules)
@@ -681,14 +647,6 @@ mod tests {
             vec![target]
         );
         //The distant exact impact still reaches the one shared weak-force gate.
-        assert!(
-            world
-                .substrate
-                .entities
-                .get(target)
-                .unwrap()
-                .rocking
-                .is_none()
-        );
+        assert!(world.substrate.rocking(target).is_none());
     }
 }

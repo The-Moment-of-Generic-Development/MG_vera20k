@@ -263,9 +263,6 @@ pub struct GameEntity {
     /// Infantry fear/prone runtime. `None` for non-infantry entities.
     #[serde(default)]
     pub(crate) infantry: Option<crate::sim::infantry::InfantryRuntime>,
-    /// Optional body-rocking state only; native notes: docs/zh-CN/game-entity-native-notes.md §rocking
-    #[serde(default)]
-    pub rocking: Option<crate::sim::rocking::RockingState>,
     /// Exact native-width Mission state, owned by `sim::mission`: all writes pass through a; native notes: docs/zh-CN/game-entity-native-notes.md §mission
     pub mission: MissionCom,
     /// The passive target scan's timer, last frame and acquisition mark; native notes: docs/zh-CN/game-entity-native-notes.md §passive_scan
@@ -1885,7 +1882,6 @@ impl GameEntity {
             } else {
                 None
             },
-            rocking: None,
             mission: MissionCom::at_frame(construction_frame),
             passive_scan: crate::sim::world::PassiveScan::new(construction_frame),
             mission_leaf: MissionLeafState::constructed(category, construction_frame as i32),

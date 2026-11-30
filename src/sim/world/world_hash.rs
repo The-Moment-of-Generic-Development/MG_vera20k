@@ -1266,6 +1266,11 @@ impl Simulation {
                 .iter()
                 .map(|&(entity, _)| self.substrate.low_bridge_tube(entity.stable_id()).copied())
                 .collect();
+        // The body-rocking rows (Techno+328..+334); absent means no row.
+        let rockings: Vec<Option<crate::sim::rocking::RockingState>> = entities
+            .iter()
+            .map(|&(entity, _)| self.substrate.rocking(entity.stable_id()).copied())
+            .collect();
         let rows: Vec<(
             &GameEntity,
             u32,
@@ -1274,6 +1279,7 @@ impl Simulation {
             Option<crate::sim::module_rows::AresSuperRow>,
             Option<crate::sim::anim_class::DamageFires>,
             Option<crate::sim::movement::tube_movement::LowBridgeTubeMovementState>,
+            Option<crate::sim::rocking::RockingState>,
         )> = entities
             .into_iter()
             .zip(miner_rows)
@@ -1281,8 +1287,12 @@ impl Simulation {
             .zip(ares_supers)
             .zip(damage_fires)
             .zip(tubes)
+            .zip(rockings)
             .map(
-                |((((((entity, owed), miner), behind_anim), ares_super), damage_fires), tube)| {
+                |(
+                    ((((((entity, owed), miner), behind_anim), ares_super), damage_fires), tube),
+                    rocking,
+                )| {
                     (
                         entity,
                         owed,
@@ -1291,6 +1301,7 @@ impl Simulation {
                         ares_super,
                         damage_fires,
                         tube,
+                        rocking,
                     )
                 },
             )
@@ -1298,7 +1309,8 @@ impl Simulation {
         digests(
             &rows,
             rows.len() >= 4096,
-            |&(entity, owed, miner_row, behind_anim, ares_super, damage_fires, tube), hasher| {
+            |&(entity, owed, miner_row, behind_anim, ares_super, damage_fires, tube, rocking),
+             hasher| {
                 hash_entity_owed(
                     entity,
                     frame,
@@ -1308,6 +1320,7 @@ impl Simulation {
                     ares_super,
                     damage_fires,
                     tube,
+                    rocking,
                     hasher,
                 );
                 if network {

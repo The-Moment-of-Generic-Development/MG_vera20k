@@ -618,18 +618,12 @@ pub(super) fn techno_common_steps(
                 .then(|| rules.object_by_handle(object))
         });
     if let Some(object) = rocking_type {
-        let needs_self_damage = sim
-            .substrate
-            .entities
-            .get_mut_if(id, crate::sim::rocking::updates)
-            .is_some_and(|entity| {
-                crate::sim::rocking::update(
-                    entity,
-                    object,
-                    rules.general.fallback_coefficient,
-                    sim.session.binary_frame(),
-                )
-            });
+        let needs_self_damage = sim.substrate.update_rocking(
+            id,
+            object,
+            rules.general.fallback_coefficient,
+            sim.session.binary_frame(),
+        );
         if needs_self_damage {
             // RockingUpdate70BC23..70BCA3 calls the actual receiver with
             // type Strength, Rules C4Warhead, ignore-defenses and arg6=false.

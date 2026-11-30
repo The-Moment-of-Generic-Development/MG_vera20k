@@ -659,10 +659,12 @@ impl Simulation {
                 })
             });
             if let Some(request) = request {
-                crate::sim::rocking::apply_rocker_impulse(
-                    &mut self.substrate.entities.get_mut(victim).unwrap().rocking,
-                    request,
-                );
+                let mut rocking = self.substrate.rocking(victim).copied();
+                if crate::sim::rocking::apply_rocker_impulse(&mut rocking, request)
+                    && let Some(rocking) = rocking
+                {
+                    self.substrate.install_rocking(victim, Some(rocking));
+                }
             }
             (damage, false)
         };
@@ -1420,10 +1422,10 @@ impl crate::sim::world::ObjectSubstrate {
     /// Victim-side reset shared by every release: ParalysisTimer {Frame, 0},
     /// Foot+694 = 0, Parasite.Victim = 0 (`0x0062A862..0x0062A88F`).
     fn detach_parasite_victim(&mut self, owner: u64, victim: u64, frame: u32) {
+        if let Some(rocking) = self.rocking_mut(victim) {
+            rocking.set_angle_sideways(crate::util::fixed_math::SimFixed::ZERO);
+        }
         if let Some(entity) = self.entities.get_mut(victim) {
-            if let Some(rocking) = entity.rocking.as_mut() {
-                rocking.set_angle_sideways(crate::util::fixed_math::SimFixed::ZERO);
-            }
             entity.parasite.end_paralysis(frame);
             if entity.parasite.eater == Some(owner) {
                 entity.parasite.eater = None;

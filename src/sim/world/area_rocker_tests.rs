@@ -245,7 +245,7 @@ fn stock_kirov_bomb_impact_rocks_its_live_neighbor_then_rolls_it() {
             );
             // Meaningful first red: no receiver result, damage, model gate,
             // flight state, relationship, angle or rate was supplied.
-            let rates = adjacent.rocking.as_ref().map_or([0; 2], |state| {
+            let rates = sim.substrate.rocking(neighbor).map_or([0; 2], |state| {
                 let words = state.native_bits();
                 [words[2], words[3]]
             });
@@ -276,7 +276,7 @@ fn stock_kirov_bomb_impact_rocks_its_live_neighbor_then_rolls_it() {
             ordinary_frame(&mut sim, &rules);
             let adjacent = sim.substrate.entities.get(neighbor).unwrap();
             assert!(adjacent.lifecycle.object_alive() && adjacent.health.current() > 0);
-            let rock = adjacent.rocking.as_ref().unwrap();
+            let rock = sim.substrate.rocking(neighbor).unwrap();
             assert!(
                 [rock.angle_sideways(), rock.angle_forwards()]
                     .iter()
@@ -296,9 +296,8 @@ fn stock_kirov_bomb_impact_rocks_its_live_neighbor_then_rolls_it() {
             }
             let adjacent = sim.substrate.entities.get(neighbor).unwrap();
             assert!(
-                adjacent
-                    .rocking
-                    .as_ref()
+                sim.substrate
+                    .rocking(neighbor)
                     .unwrap()
                     .native_bits()
                     .iter()
@@ -413,11 +412,7 @@ impl AreaScene {
     fn words(&self, id: u64) -> [u32; 4] {
         self.sim
             .substrate
-            .entities
-            .get(id)
-            .unwrap()
-            .rocking
-            .as_ref()
+            .rocking(id)
             .map_or([0; 4], |state| state.native_bits())
     }
 
@@ -529,16 +524,7 @@ fn zero_and_scenario_no_damage_stop_before_receivers_and_area_rocking() {
                 scene.health(id),
                 scene.rules.object("MTNK").unwrap().strength
             );
-            assert!(
-                scene
-                    .sim
-                    .substrate
-                    .entities
-                    .get(id)
-                    .unwrap()
-                    .rocking
-                    .is_none()
-            );
+            assert!(scene.sim.substrate.rocking(id).is_none());
         }
         assert_eq!(
             rng,
@@ -834,14 +820,7 @@ fn negative_impact_uses_the_original_signed_cell_for_the_live_49_cell_span() {
         "the original signed scan includes cell2"
     );
     assert!(
-        scene
-            .sim
-            .substrate
-            .entities
-            .get(excluded)
-            .unwrap()
-            .rocking
-            .is_none(),
+        scene.sim.substrate.rocking(excluded).is_none(),
         "clamping the impact to cell0 incorrectly includes cell3"
     );
     for id in [included, excluded] {

@@ -745,6 +745,7 @@ impl LatencyCapture {
         let pose = crate::app::presentation::render_pose::RenderPose::read(
             entity,
             sim.substrate().voxel_recoil_pose(actor),
+            sim.substrate().rocking(actor).copied(),
             frame,
         );
         log::info!(

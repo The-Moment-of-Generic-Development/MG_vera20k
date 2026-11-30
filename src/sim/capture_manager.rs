@@ -1817,10 +1817,8 @@ impl Simulation {
                 magnitude | if lean_left { 0x8000_0000 } else { 0 },
             );
             self.substrate
-                .entities
-                .get_mut(controller_id)
+                .rocking_or_insert(controller_id)
                 .expect("live overload controller remains represented")
-                .rocking_mut()
                 .set_vel_sideways_native(velocity);
         }
     }

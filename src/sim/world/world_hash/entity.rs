@@ -97,8 +97,9 @@ fn hash_mission_leaf(leaf: &crate::sim::mission::MissionLeafState, hasher: &mut 
 /// `miner_row` is the entity's miner module row from the substrate's module
 /// table (P1 slice 2: the store is the hash's read authority); `None` when
 /// the entity carries no miner bit. `behind_anim` is the same for the
-/// behind-anim row (E30), `ares_super` for the attached-super row (E31), and
-/// `damage_fires` for the damage-fire row (E34).
+/// behind-anim row (E30), `ares_super` for the attached-super row (E31),
+/// `damage_fires` for the damage-fire row (E34), `tube` for the foot tube row
+/// (E35) and `rocking` for the body-rocking row (E36).
 pub(super) fn hash_entity_owed(
     entity: &GameEntity,
     frame: u32,
@@ -108,6 +109,7 @@ pub(super) fn hash_entity_owed(
     ares_super: Option<crate::sim::module_rows::AresSuperRow>,
     damage_fires: Option<crate::sim::anim_class::DamageFires>,
     tube: Option<crate::sim::movement::tube_movement::LowBridgeTubeMovementState>,
+    rocking: Option<crate::sim::rocking::RockingState>,
     hasher: &mut StateHasher,
 ) {
     entity.stable_id().hash(hasher);
@@ -1057,12 +1059,7 @@ pub(super) fn hash_entity_owed(
     // rate can select a different damping branch on the next visit, so the
     // presentation's fixed getters cannot stand in for retained state.
     // Drive/Ship slope state is hashed with its locomotor payload below.
-    if let Some(ref r) = entity.rocking {
-        1u8.hash(hasher);
-        r.native_bits().hash(hasher);
-    } else {
-        0u8.hash(hasher);
-    }
+    crate::sim::module_rows::hash_rocking(rocking, hasher);
 
     hash_mission_com(&entity.mission, owed_visits, hasher);
     hash_mission_leaf(&entity.mission_leaf, hasher);

@@ -381,7 +381,7 @@ impl Simulation {
             && entity.spawn_manager.is_none()
             && entity.slave_manager.is_none()
             && entity.cloak.is_none()
-            && entity.rocking.is_none()
+            && self.substrate.rocking(id).is_none()
             && entity.passenger_role().occupants().is_empty()
             && !entity.berserk.is_active()
             && !entity.deactivated.is_offline()
@@ -454,7 +454,8 @@ impl Simulation {
         let health = entity.health.current();
         let behind_anim = self.substrate.behind_anim(id).is_some();
         let in_tube = self.substrate.active_tube(id).is_some();
-        let idle = infantry_rests(entity, object, behind_anim, in_tube)
+        let rocking = self.substrate.rocking(id);
+        let idle = infantry_rests(entity, object, behind_anim, in_tube, rocking)
             && matches!(
                 entity.mission.current().known(),
                 Some(MissionType::Guard | MissionType::AreaGuard)
@@ -524,6 +525,7 @@ fn infantry_rests(
     object: &ObjectType,
     behind_anim: bool,
     in_tube: bool,
+    rocking: Option<&crate::sim::rocking::RockingState>,
 ) -> bool {
     object.idle_rate == 0
         && entity.attack_target.target().is_none()
@@ -540,7 +542,7 @@ fn infantry_rests(
         && !in_tube
         && entity.drain.is_idle()
         && !entity.veterancy.rank_changed()
-        && !crate::sim::rocking::updates(entity)
+        && !crate::sim::rocking::updates(entity, rocking)
         && !behind_anim
         && !entity.is_falling_down()
         && !entity.falling_edge_pending()

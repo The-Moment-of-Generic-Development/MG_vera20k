@@ -112,6 +112,10 @@ impl Simulation {
         self.substrate
             .miner_store
             .sync_miner_store(&self.substrate.entities);
+        // The module bits are not serialized (`GameEntity::modules` is
+        // `serde(skip)`); each row the module table restored names its own
+        // bit here, as the declaration stamp does after a load.
+        self.substrate.renote_moved_module_bits();
         for (_, entity) in self.substrate.entities.iter_sorted() {
             if !entity.seldom.type_facts.foundation().valid() {
                 return Err(SnapshotRestoreError::InvalidFoundation {

@@ -3170,7 +3170,7 @@ fn paid_drive_crossing_sets_wall_tilt_after_mark_put_before_per_cell() {
         rocking.set_vel_sideways_for_test(SimFixed::lit("0.125"));
         rocking.set_vel_forwards_native(NativeF32Bits::from_bits(0x3e80_0000));
         let before = rocking.native_bits();
-        entity.rocking = Some(rocking);
+        sim.substrate.install_rocking(1, Some(rocking));
         let mut marked = false;
         let mut per_cell = 0;
         let moved = sim.run_track_points_observed(
@@ -3182,14 +3182,7 @@ fn paid_drive_crossing_sets_wall_tilt_after_mark_put_before_per_cell() {
                 if event == TrackWorldEvent::MarkPut {
                     marked = true;
                     assert_eq!(
-                        sim.substrate
-                            .entities
-                            .get(id)
-                            .unwrap()
-                            .rocking
-                            .as_ref()
-                            .unwrap()
-                            .native_bits(),
+                        sim.substrate.rocking(id).unwrap().native_bits(),
                         before,
                         "pre-entry tilt runs only after Mark(DOWN) returns"
                     );
@@ -3207,15 +3200,7 @@ fn paid_drive_crossing_sets_wall_tilt_after_mark_put_before_per_cell() {
         assert_eq!(moved, 1);
         assert!(marked);
         assert_eq!(per_cell, 0, "physical crossing is not terminal PerCell");
-        let actual = sim
-            .substrate
-            .entities
-            .get(1)
-            .unwrap()
-            .rocking
-            .as_ref()
-            .unwrap()
-            .native_bits();
+        let actual = sim.substrate.rocking(1).unwrap().native_bits();
         assert_eq!(&actual[..3], &before[..3]);
         assert_eq!(actual[3], if expected { 0xbd4c_cccd } else { before[3] });
     }
@@ -3267,6 +3252,10 @@ fn drive_crush_fixture(
         }
     }
     sim.overlay_grid = Some(overlays);
+    let mut rocking = crate::sim::rocking::RockingState::default();
+    rocking.set_angles_native_for_test([0.0, f32::from_bits(0x3e99_999a)]);
+    rocking.set_vel_forwards_native(NativeF32Bits::from_bits(0x3d23_d70a));
+    sim.substrate.install_rocking(1, Some(rocking));
     let actor = sim.substrate.entities.get_mut(1).unwrap();
     actor.health = crate::sim::combat::Health::new(300);
     actor
@@ -3276,10 +3265,6 @@ fn drive_crush_fixture(
     actor
         .foot_speed
         .set_crush_slowdown_for_test(input["initial_flag"].as_bool().unwrap());
-    let mut rocking = crate::sim::rocking::RockingState::default();
-    rocking.set_angles_native_for_test([0.0, f32::from_bits(0x3e99_999a)]);
-    rocking.set_vel_forwards_native(NativeF32Bits::from_bits(0x3d23_d70a));
-    actor.rocking = Some(rocking);
     let loco = actor.locomotor.as_mut().unwrap();
     loco.store_drive_straight(input["straight"].as_bool().unwrap());
     loco.store_track_target_fraction(TrackFamily::Drive, SIM_ONE);
@@ -3288,7 +3273,11 @@ fn drive_crush_fixture(
     (sim, invocation, rules, registry)
 }
 
-fn assert_crush_history_state(actor: &GameEntity, expected: &serde_json::Value) {
+fn assert_crush_history_state(
+    actor: &GameEntity,
+    rocking: Option<crate::sim::rocking::RockingState>,
+    expected: &serde_json::Value,
+) {
     let word =
         |field: &serde_json::Value| u32::from_str_radix(field.as_str().unwrap(), 16).unwrap();
     let fraction = |key: &str| {
@@ -3299,7 +3288,7 @@ fn assert_crush_history_state(actor: &GameEntity, expected: &serde_json::Value) 
         expected["crush_flag"] == 1
     );
     assert_eq!(
-        actor.rocking.unwrap().native_bits(),
+        rocking.unwrap().native_bits(),
         [
             word(&expected["rocking_bits"][0]),
             word(&expected["rocking_bits"][1]),
@@ -3404,7 +3393,11 @@ fn crusher_all_paid_crossing_caps_the_next_track_speed_prefix() {
         );
         assert_eq!(moved, 1, "{input}");
         assert!(marked);
-        assert_crush_history_state(sim.substrate.entities.get(1).unwrap(), &row["pre_entry"]);
+        assert_crush_history_state(
+            sim.substrate.entities.get(1).unwrap(),
+            sim.substrate.rocking(1).copied(),
+            &row["pre_entry"],
+        );
         let advance_speed = |sim: &mut Simulation| {
             super::super::track_speed::advance(
                 sim.substrate.entities.get_mut(1).unwrap(),
@@ -3416,14 +3409,20 @@ fn crusher_all_paid_crossing_caps_the_next_track_speed_prefix() {
             );
         };
         advance_speed(&mut sim);
-        assert_crush_history_state(sim.substrate.entities.get(1).unwrap(), &row["speed"]);
-        assert!(!crate::sim::rocking::rocking_system::update(
-            sim.substrate.entities.get_mut(1).unwrap(),
-            rules.object("MTNK").unwrap(),
-            SIM_ONE,
-            0,
-        ));
-        assert_crush_history_state(sim.substrate.entities.get(1).unwrap(), &row["rocking"]);
+        assert_crush_history_state(
+            sim.substrate.entities.get(1).unwrap(),
+            sim.substrate.rocking(1).copied(),
+            &row["speed"],
+        );
+        assert!(
+            !sim.substrate
+                .update_rocking(1, rules.object("MTNK").unwrap(), SIM_ONE, 0,)
+        );
+        assert_crush_history_state(
+            sim.substrate.entities.get(1).unwrap(),
+            sim.substrate.rocking(1).copied(),
+            &row["rocking"],
+        );
         let at = {
             let actor = sim.substrate.entities.get(1).unwrap();
             (actor.position.rx(), actor.position.ry())
@@ -3436,7 +3435,11 @@ fn crusher_all_paid_crossing_caps_the_next_track_speed_prefix() {
             &mut crate::sim::world::FrameEffects::default(),
         )
         .unwrap();
-        assert_crush_history_state(sim.substrate.entities.get(1).unwrap(), &row["per_cell"]);
+        assert_crush_history_state(
+            sim.substrate.entities.get(1).unwrap(),
+            sim.substrate.rocking(1).copied(),
+            &row["per_cell"],
+        );
         assert_eq!(
             sim.overlay_grid
                 .as_ref()
@@ -3450,6 +3453,7 @@ fn crusher_all_paid_crossing_caps_the_next_track_speed_prefix() {
         advance_speed(&mut sim);
         assert_crush_history_state(
             sim.substrate.entities.get(1).unwrap(),
+            sim.substrate.rocking(1).copied(),
             &row["retained_speed"],
         );
         super::super::track_speed::publish_fresh_track_target(
@@ -3464,6 +3468,7 @@ fn crusher_all_paid_crossing_caps_the_next_track_speed_prefix() {
         advance_speed(&mut sim);
         assert_crush_history_state(
             sim.substrate.entities.get(1).unwrap(),
+            sim.substrate.rocking(1).copied(),
             &row["refreshed_speed"],
         );
         checked += 1;

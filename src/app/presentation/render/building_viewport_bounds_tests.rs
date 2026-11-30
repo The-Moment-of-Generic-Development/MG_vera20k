@@ -42,6 +42,7 @@ fn retail_rushhr_roof_below_viewport_keeps_its_visible_body() {
     let pose = crate::app::presentation::render_pose::RenderPose::read(
         building,
         sim.substrate().voxel_recoil_pose(building.stable_id()),
+        sim.substrate().rocking(building.stable_id()).copied(),
         sim.session().binary_frame(),
     );
     let anchor =

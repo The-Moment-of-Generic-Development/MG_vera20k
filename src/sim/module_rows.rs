@@ -6,19 +6,22 @@
 //! gate in `debug_check_module_rows` looks for — so callers go through these
 //! owners instead of touching `GameEntity::note_module` themselves.
 //!
-//! `behind_anim`, `ares_super`, `voxel_recoil`, `damage_fires` and
-//! `low_bridge_tube` are the builtin payloads moved here so far.
+//! `behind_anim`, `ares_super`, `voxel_recoil`, `damage_fires`,
+//! `low_bridge_tube` and `rocking` are the builtin payloads moved here so far.
 //! The rest still live as `GameEntity` fields until their own move; a module
 //! keeps a field and a row at the same time only while that move is in progress.
 
 use std::hash::Hash;
 
+use crate::rules::object_type::ObjectType;
 use crate::rules::recoil::{RecoilConfig, RecoilControl};
 use crate::sim::anim_class::{AnimId, DamageFires};
 use crate::sim::entity_layout::BuiltinModule;
 use crate::sim::module_pool::ModulePool;
 use crate::sim::movement::tube_movement::LowBridgeTubeMovementState;
+use crate::sim::rocking::RockingState;
 use crate::sim::world::ObjectSubstrate;
+use crate::util::fixed_math::SimFixed;
 
 /// The per-match builtin module row tables, one pool per module.
 ///
@@ -53,6 +56,11 @@ pub(crate) struct ModuleRows {
     /// target while it is inside a tube, installed at entry and retired at exit.
     #[serde(default)]
     pub(crate) low_bridge_tube: ModulePool<LowBridgeTubeMovementState>,
+    /// Techno's four retained body-rocking words (`+0x328..+0x334`), materialized
+    /// at their native zero by the first producer and kept until the entity
+    /// leaves the store. Native notes: docs/zh-CN/game-entity-native-notes.md §rocking
+    #[serde(default)]
+    pub(crate) rocking: ModulePool<RockingState>,
 }
 
 impl ObjectSubstrate {
@@ -287,6 +295,98 @@ impl ObjectSubstrate {
         self.install_low_bridge_tube(id, state);
     }
 
+    /// The body-rocking row `id` carries, if any. Presentation reads it for
+    /// the roll and pitch it draws, so the door is public like the recoil pose.
+    pub fn rocking(&self, id: u64) -> Option<&RockingState> {
+        self.module_rows.rocking.get(id)
+    }
+
+    /// Install (or clear) the rocking row and record its bit (§2.5.5).
+    pub(crate) fn install_rocking(&mut self, id: u64, state: Option<RockingState>) {
+        if self.entities.get(id).is_none() {
+            return;
+        }
+        match state {
+            Some(state) => {
+                self.note_rocking_row(id, true);
+                self.module_rows.rocking.insert(id, state);
+            }
+            None => {
+                self.module_rows.rocking.remove(id);
+                self.note_rocking_row(id, false);
+            }
+        }
+    }
+
+    /// The body-rocking row for `id`, materialized at its native zero first: the
+    /// first producer's write is the installation, as the entity's `Option`
+    /// field was.
+    pub(crate) fn rocking_or_insert(&mut self, id: u64) -> Option<&mut RockingState> {
+        if self.entities.get(id).is_none() {
+            return None;
+        }
+        if self.module_rows.rocking.get(id).is_none() {
+            self.note_rocking_row(id, true);
+            self.module_rows.rocking.insert(id, RockingState::default());
+        }
+        self.module_rows.rocking.get_mut(id)
+    }
+
+    /// The body-rocking row for `id` if a producer already installed it.
+    pub(crate) fn rocking_mut(&mut self, id: u64) -> Option<&mut RockingState> {
+        self.module_rows.rocking.get_mut(id)
+    }
+
+    /// Client tests set a body's rocking state through the substrate: the state
+    /// stays a simulation row, and the app crate sees only this door.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn install_rocking_for_test(&mut self, id: u64, state: Option<RockingState>) {
+        self.install_rocking(id, state);
+    }
+
+    fn note_rocking_row(&mut self, id: u64, installed: bool) {
+        if let Some(entity) = self.entities.get_mut(id) {
+            entity.note_module(BuiltinModule::Rocking, installed);
+        }
+    }
+
+    /// One `RockingUpdate70B570` visit on `id`'s row; `true` requests the C4
+    /// damage the host applies after releasing its entity borrow.
+    ///
+    /// The visit runs only while the entity sinks or its row crashes or is not
+    /// at rest, so a resting body pays nothing. Sinking is the first native
+    /// producer of the words, so its row is materialized before the visit even
+    /// when no impulse created it.
+    pub(crate) fn update_rocking(
+        &mut self,
+        id: u64,
+        object_type: &ObjectType,
+        fallback: SimFixed,
+        frame: u32,
+    ) -> bool {
+        let rocking = self.module_rows.rocking.get(id);
+        let eligible = self
+            .entities
+            .get(id)
+            .is_some_and(|entity| crate::sim::rocking::updates(entity, rocking));
+        if !eligible {
+            return false;
+        }
+        if self
+            .entities
+            .get(id)
+            .is_some_and(|entity| entity.sinking.is_active())
+            && self.module_rows.rocking.get(id).is_none()
+        {
+            let _ = self.rocking_or_insert(id);
+        }
+        let rocking = self.module_rows.rocking.get_mut(id);
+        let Some(entity) = self.entities.get_mut(id) else {
+            return false;
+        };
+        crate::sim::rocking::update(entity, rocking, object_type, fallback, frame)
+    }
+
     /// Drop every row `id` owned. Called once the entity leaves the store: a
     /// row that outlives it names an entity the gate no longer finds.
     pub(crate) fn forget_module_rows(&mut self, id: u64) {
@@ -295,6 +395,7 @@ impl ObjectSubstrate {
         self.module_rows.voxel_recoil.remove(id);
         self.module_rows.damage_fires.remove(id);
         self.module_rows.low_bridge_tube.remove(id);
+        self.module_rows.rocking.remove(id);
     }
 
     /// Re-name the bits of every row that moved to the module table.
@@ -309,6 +410,7 @@ impl ObjectSubstrate {
         let voxel_recoils: Vec<u64> = self.module_rows.voxel_recoil.ids().collect();
         let damage_fires: Vec<u64> = self.module_rows.damage_fires.ids().collect();
         let tubes: Vec<u64> = self.module_rows.low_bridge_tube.ids().collect();
+        let rockings: Vec<u64> = self.module_rows.rocking.ids().collect();
         for id in behind_anims {
             self.note_behind_anim_row(id, true);
         }
@@ -327,6 +429,9 @@ impl ObjectSubstrate {
             if let Some(entity) = self.entities.get_mut(id) {
                 entity.note_module(BuiltinModule::LowBridgeTube, true);
             }
+        }
+        for id in rockings {
+            self.note_rocking_row(id, true);
         }
     }
 }
@@ -538,4 +643,17 @@ pub(crate) fn hash_low_bridge_tube(
     hasher: &mut impl std::hash::Hasher,
 ) {
     state.hash(hasher);
+}
+
+/// Hash the body-rocking row exactly where the entity's `Option` field was
+/// hashed (a presence tag, then the four retained binary32 words), so moving
+/// the row keeps the state digest byte for byte.
+pub(crate) fn hash_rocking(state: Option<RockingState>, hasher: &mut impl std::hash::Hasher) {
+    match state {
+        Some(state) => {
+            1u8.hash(hasher);
+            state.native_bits().hash(hasher);
+        }
+        None => 0u8.hash(hasher),
+    }
 }
