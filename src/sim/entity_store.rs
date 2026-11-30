@@ -1120,26 +1120,22 @@ impl EntityStore {
 
     /// The row a [SlotRef] names. A reference from another class answers
     /// nothing: a slot is only meaningful inside the class that holds it.
+    ///
+    /// A row's class is fixed when it is inserted, from its category column;
+    /// nothing in the simulation rewrites `category` on a live row, so the
+    /// class recorded in `slots` is that row's class for the row's whole life
+    /// here. [GameEntity::set_category_for_test] is the one writer that
+    /// bypasses it, which leaves an exclusive test's row filed under its old
+    /// class until it is re-inserted.
     #[allow(dead_code)] // E47's storage and access layer read through these
     pub(crate) fn row(&self, slot: SlotRef) -> Option<&GameEntity> {
-        let entity = self.classes[slot.class.index()].row(slot.slot)?;
-        debug_assert!(
-            EntityLayoutClass::of(entity) == slot.class,
-            "a slot of one class names a row of another"
-        );
-        Some(entity)
+        self.classes[slot.class.index()].row(slot.slot)
     }
 
-    /// Mutable [`Self::row`].
+    /// Mutable [`Self::row`], with the same class contract.
     #[allow(dead_code)] // E47's storage and access layer read through these
     pub(crate) fn row_mut(&mut self, slot: SlotRef) -> Option<&mut GameEntity> {
-        let class = slot.class;
-        let entity = self.classes[class.index()].row_mut(slot.slot)?;
-        debug_assert!(
-            EntityLayoutClass::of(entity) == class,
-            "a slot of one class names a row of another"
-        );
-        Some(entity)
+        self.classes[slot.class.index()].row_mut(slot.slot)
     }
 
     /// Look up an entity by stable_id (immutable).

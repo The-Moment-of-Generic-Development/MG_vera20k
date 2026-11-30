@@ -142,10 +142,6 @@ impl EntityLayoutClass {
 ///
 /// The engine builds one match per process, so a second call keeps the first
 /// tables; a debug build checks that the second catalog derives the same ones.
-#[allow(
-    dead_code,
-    reason = "the match constructor installs these; its caller lands with the storage stage"
-)]
 pub(crate) fn install_tables(
     catalog: &ModuleCatalog,
     types: &[&ObjectType],
@@ -159,6 +155,12 @@ pub(crate) fn install_tables(
         return tables;
     }
     TABLES.get_or_init(|| derive_tables(catalog, types, &declares))
+}
+
+/// Whether this process already installed the class layouts. The match
+/// constructor installs once; a later start keeps the first tables.
+pub(crate) fn tables_installed() -> bool {
+    TABLES.get().is_some()
 }
 
 /// Derive all four class tables from one match's catalog and object types.

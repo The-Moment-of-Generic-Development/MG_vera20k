@@ -9,7 +9,10 @@ use crate::sim::game_entity::GameEntity;
 
 /// Stamps the spotlight capability and the building cell profile of the
 /// live type onto the object.
-pub(in crate::sim::world::world_spawn) fn stamp_building_cell_profile(ge: &mut GameEntity, obj: Option<&ObjectType>) {
+pub(in crate::sim::world::world_spawn) fn stamp_building_cell_profile(
+    ge: &mut GameEntity,
+    obj: Option<&ObjectType>,
+) {
     let Some(obj) = obj else {
         return;
     };
@@ -245,7 +248,11 @@ impl TypeFacts {
 
     /// Copy the type's facts: the foundation for every object, the rest for
     /// a building.
-    pub(in crate::sim::world::world_spawn) fn stamp(&mut self, category: EntityCategory, obj: &ObjectType) {
+    pub(in crate::sim::world::world_spawn) fn stamp(
+        &mut self,
+        category: EntityCategory,
+        obj: &ObjectType,
+    ) {
         self.spawned_non_missile_aircraft =
             category == EntityCategory::Aircraft && obj.spawned && !obj.missile_spawn;
         self.foundation = obj.foundation.clone();

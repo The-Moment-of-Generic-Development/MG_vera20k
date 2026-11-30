@@ -812,6 +812,9 @@ impl Simulation {
             &substrate.module_rows,
             assembly.catalog(),
         );
+        // §2.5.7: the member table's slots must name the store's rows, placed
+        // or waiting for a slot — the check the row gate cannot make.
+        substrate.debug_check_members();
 
         // MainTick55DEA4 follows Frame++ and ProcessPendingDelete725C70.
         // Network waits and terminal transitions never enter this tail.

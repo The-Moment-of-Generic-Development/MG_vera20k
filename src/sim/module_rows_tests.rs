@@ -731,7 +731,7 @@ fn a_miner_row_carries_its_bit_and_leaves_with_its_entity() {
 /// not in grant order — stays dense when a row goes, and loses a leaving
 /// entity with its rows.
 #[test]
-fn the_module_walk_reads_a_dense_list_in_id_order() {
+fn the_module_walk_reads_the_member_table_in_storage_order() {
     let mut sim = crate::sim::world::Simulation::new();
     for id in [21, 22, 23] {
         sim.substrate

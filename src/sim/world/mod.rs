@@ -1127,6 +1127,15 @@ impl Simulation {
             crate::sim::module_assembly::ModuleAssembly::from_rules(rules)
                 .map_err(|errors| ModuleAssemblyRefusal(errors.to_string()))?,
         );
+        // §2.5.7: the class layouts are derived from this match's catalog and
+        // its object types. One per process; a later start keeps the first.
+        if !crate::sim::entity_layout_class::tables_installed() {
+            crate::sim::entity_layout_class::install_tables(
+                assembly.catalog(),
+                &rules.all_objects().collect::<Vec<_>>(),
+                crate::sim::external_modules::type_declared,
+            );
+        }
         match self.module_assembly.get_mut() {
             Some(slot) => *slot = assembly,
             None => {

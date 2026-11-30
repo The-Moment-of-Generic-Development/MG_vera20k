@@ -224,6 +224,10 @@ does, and the tests that pass with them compile the same crate:
   platform linker, for example to compare link time or to work around a linker
   bug. Elsewhere the runner leaves the linker alone.
 
+The runner also gives every test thread a 16 MiB stack (`RUST_MIN_STACK`):
+an entity row lives inline in the store (Plan §2.5.7), so a test frame holding a
+few rows sits near the 2 MiB default. A value set in the environment wins.
+
 Changing the linker or `RUSTFLAGS` reuses no object from the other setup: the
 first build after the change compiles the tree from nothing, and the cache keeps
 both fingerprints, so switching back does not repeat it. The client's test

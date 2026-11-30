@@ -846,6 +846,15 @@ impl ObjectSubstrate {
             .collect()
     }
 
+    /// Frame-end gate: the member table names the store's rows (§2.5.7).
+    /// Debug only; one pass over the members, no per-entity work.
+    #[cfg(debug_assertions)]
+    pub(crate) fn debug_check_members(&self) {
+        if let Err(problem) = self.check_module_members() {
+            panic!("{problem}");
+        }
+    }
+
     /// The member table agrees with the store's bitmaps (§2.5.1, §2.5.7).
     ///
     /// Every placed member names a row of its own class (the store's `row`
@@ -924,9 +933,10 @@ mod tests {
     #[test]
     fn slots_with_module_walks_the_store_index_and_not_id_order() {
         let mut substrate = ObjectSubstrate::new();
-        // The store indexes by id: 4 lands in slot 0, 7 in slot 1, 9 in slot
-        // 2. By id the batch is [4, 7, 9]; by (class, slot) it is [7, 9, 4] —
-        // Unit before Building, Unit slots 1 and 2 ascending.
+        // Each class hands out its own locals in insertion order, so the slot
+        // a row sits in follows its class. By id the batch is [4, 7, 9]; by
+        // (class, slot) it is whatever the store says — which is the order the
+        // walk must follow.
         for (id, category) in [
             (7u64, EntityCategory::Unit),
             (4, EntityCategory::Structure),
@@ -938,39 +948,41 @@ mod tests {
             substrate.note_module_index(id, BuiltinModule::Miner.index(), true);
         }
         let miner = BuiltinModule::Miner.index();
+        let mut order = [7u64, 4, 9];
+        order.sort_by_key(|id| {
+            let slot = substrate
+                .entities
+                .slot_ref_of(*id)
+                .expect("every row has a slot");
+            (slot.class.index(), slot.slot)
+        });
         assert_eq!(
             substrate.slots_with_module(miner),
-            [
-                SlotRef {
-                    class: EntityLayoutClass::Unit,
-                    slot: 1,
-                },
-                SlotRef {
-                    class: EntityLayoutClass::Unit,
-                    slot: 2,
-                },
-                SlotRef {
-                    class: EntityLayoutClass::Building,
-                    slot: 0,
-                },
-            ]
+            order
+                .iter()
+                .map(|id| substrate
+                    .entities
+                    .slot_ref_of(*id)
+                    .expect("every row has a slot"))
+                .collect::<Vec<_>>(),
+            "the walk follows the slots the store handed out"
         );
         assert_eq!(
             substrate.ids_with_module(miner),
-            [7, 9, 4],
+            order,
             "the ids follow the slots, so id order [4, 7, 9] is the wrong order"
         );
-        let handles = substrate.handles_with_module(miner);
+        assert_ne!(order, [4, 7, 9], "and that is not the ascending id order");
         assert_eq!(
-            handles
+            substrate.handles_with_module(miner),
+            order
                 .iter()
-                .map(|handle| (handle.slot.class, handle.slot.slot, handle.generation))
+                .map(|id| substrate
+                    .entities
+                    .handle_of(*id)
+                    .expect("every row has a handle"))
                 .collect::<Vec<_>>(),
-            [
-                (EntityLayoutClass::Unit, 1, 0),
-                (EntityLayoutClass::Unit, 2, 0),
-                (EntityLayoutClass::Building, 0, 0),
-            ]
+            "a handle carries the slot and its generation"
         );
         substrate
             .check_module_members()

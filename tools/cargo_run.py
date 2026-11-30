@@ -689,6 +689,11 @@ def _run(root: Path, args: list[str], label: str | None, timeout: float, policy,
             hashes = {}
             before = source_identity(root, hashes)
             env = dict(os.environ, CARGO_TARGET_DIR=str(target))
+            # A test thread's stack defaults to 2 MiB. Entity rows live inline
+            # in the store now (§2.5.7), so a test frame that holds a handful of
+            # them is close to that; 16 MiB keeps the deep snapshot tests off
+            # the edge. An explicit value in the environment still wins.
+            env.setdefault('RUST_MIN_STACK', str(16 * 1024 * 1024))
             if lld := windows_lld_linker():
                 flags = env.get('RUSTFLAGS', '').strip()
                 env['RUSTFLAGS'] = (flags + ' ' if flags else '') + f'-Clinker={lld}'

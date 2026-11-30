@@ -234,6 +234,8 @@ impl Simulation {
             techno_ctor_random_word,
         );
         self.substrate.entities.insert(entity);
+        // §2.5.7: the row exists now, so the module table learns its slot.
+        self.substrate.adopt_module_slots(stable_id);
         stable_id
     }
 
@@ -2015,6 +2017,8 @@ impl Simulation {
         ge.seldom.kill_record.reset_constructed();
 
         substrate.entities.insert(ge);
+        // §2.5.7: the row exists now, so the module table learns its slot.
+        substrate.adopt_module_slots(stable_id);
         // Phobos TechnoExt::InitializeState, hook 0x006F42F7: every Foot
         // requests the owner's existing tech-tree tail for Aux/NegTechnos.
         #[cfg(feature = "phobos")]

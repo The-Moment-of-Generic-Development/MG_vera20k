@@ -717,7 +717,7 @@ pub(crate) fn declared_bits(
 /// Each arm reads a fact about the type, so the answer is the same on every
 /// machine and survives a save: a declared module may have no state row yet
 /// (bit 1, row 0 is legal), and only a row without its bit is a defect.
-fn type_declared(
+pub(crate) fn type_declared(
     module: BuiltinModule,
     category: EntityCategory,
     object: &ObjectType,

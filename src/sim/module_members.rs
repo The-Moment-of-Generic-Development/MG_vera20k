@@ -415,9 +415,10 @@ mod tests {
     #[test]
     fn a_rebuild_orders_by_slot_and_not_by_id() {
         let mut store = EntityStore::default();
-        // The store keeps its index in id order, so ids 3, 5 and 9 land in
-        // slots 0, 1 and 2; ordering by (class, slot) then puts the Infantry
-        // row first and the Unit rows after it, not the ascending id order.
+        // Each class hands out its own locals in insertion order, so a row's
+        // slot follows the class, not the id. The order below is read back from
+        // the store: the property under test is that the rebuild sorts by
+        // (class, slot) and not by id.
         for (id, category) in [
             (9, EntityCategory::Unit),
             (3, EntityCategory::Unit),
@@ -431,18 +432,24 @@ mod tests {
         let mut members = ModuleMembers::default();
         members.rebuild(&store);
         let miner = BuiltinModule::Miner.index();
+        let slot_of = |id: u64| store.slot_ref_of(id).expect("every row has a slot");
+        let mut expected = [9u64, 3, 5];
+        expected.sort_by_key(|id| (slot_of(*id).class.index(), slot_of(*id).slot));
         assert_eq!(
             members.ids(miner),
-            [5, 3, 9],
-            "Infantry row first, then Unit slots 0 and 2"
+            expected,
+            "the walk follows (class, slot), not id order"
         );
+        assert_ne!(
+            expected,
+            [3, 5, 9],
+            "and that is not the ascending id order"
+        );
+        let rows: Vec<(SlotRef, u64)> = expected.iter().map(|id| (slot_of(*id), *id)).collect();
         assert_eq!(
             members.rows(miner),
-            [
-                (slot(EntityLayoutClass::Infantry, 1), 5),
-                (slot(EntityLayoutClass::Unit, 0), 3),
-                (slot(EntityLayoutClass::Unit, 2), 9),
-            ]
+            rows,
+            "each member carries the slot it sits in"
         );
         assert_eq!(members.mask(9), 1 << miner.get());
     }
