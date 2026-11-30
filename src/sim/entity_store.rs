@@ -1,10 +1,23 @@
 //! Dense entity storage with deterministic sorted iteration.
 //!
-//! `EntityStore` holds every game entity, boxed, in ascending stable_id order
-//! in one vector, with an id -> slot index for O(1) lookup. Stable ids are
-//! monotonic and never reused, so a new entity normally appends; a removed one
-//! leaves an empty slot until the next compaction, which keeps the order.
-//! Iteration is always in ascending stable_id order, which lockstep relies on.
+//! `EntityStore` holds the game entities in two levels (§2.5.7). The rows
+//! live in per-class chunked slabs: one `[ClassSlab; 4]` indexed by
+//! [`EntityLayoutClass`], each a list of fixed-size chunks of
+//! [`ClassSlab::CHUNK_CELLS`] cells, so a local slot's address never moves
+//! once its chunk is allocated and a walk of one class touches only that
+//! class's memory. Beside them the store keeps the order: `ids`, ascending,
+//! with a parallel `slots` naming each id's cell (`None`: a removed id whose
+//! order position compaction has not dropped yet), and an id -> position
+//! index for O(1) lookup. Every iterator walks the order vector, so iteration
+//! is in ascending stable_id order, which lockstep relies on.
+//!
+//! A removed row's cell goes on its class's free list and the next insert of
+//! that class reuses it, at once for the last freed local; the slot's
+//! generation steps then, so an [`EntityHandle`] taken before the removal
+//! names a generation its slot no longer has. An id below the newest inserts
+//! into the order vector (a fixture's, or a removed id stored again); a live
+//! id replaces its row in place.
+
 //!
 //! ## Borrow patterns
 //! - Callers outside simulation borrow stored entities through `get` or the
@@ -75,6 +88,117 @@ pub(crate) enum ReleaseStart {
     Absent,
 }
 
+/// One layout class's storage: chunks of entity cells, each local slot's
+/// generation, and the locals a removal freed (§2.5.7).
+///
+/// A class's locals are numbered `0..len`, and local `n` lives in
+/// `chunks[n >> 8][n & 255]`. A chunk is allocated once, never moved and
+/// never reallocated, so a local slot's address never changes once it is
+/// allocated: a [`SlotRef`] stays valid while its slot is alive, and a store
+/// that grows elsewhere does not move a row a walk is borrowing. Growth costs
+/// one allocation per chunk; a removal costs nothing and hands the local to
+/// the next allocation of the same class, which is the only time its
+/// generation changes (the frozen [`EntityHandle`] contract).
+#[derive(Debug, Clone)]
+struct ClassSlab {
+    /// `chunks[local >> 8][local & 255]`, one allocation per chunk.
+    chunks: Vec<Box<[Option<GameEntity>]>>,
+    /// Each local's generation: 0 when the local was first allocated, one
+    /// more each time its slot is reused.
+    generations: Vec<u32>,
+    /// Locals a removal emptied, reused last-in-first-out, so the slot just
+    /// taken out is the one the next insert of this class fills.
+    free: Vec<u32>,
+}
+
+impl ClassSlab {
+    /// Cells in one chunk: 256 makes `local >> 8` and `local & 255` the
+    /// whole address, and one allocation a chunk.
+    const CHUNK_CELLS: usize = 256;
+
+    const fn new() -> Self {
+        Self {
+            chunks: Vec::new(),
+            generations: Vec::new(),
+            free: Vec::new(),
+        }
+    }
+
+    /// The row local `local` holds, while its slot is alive.
+    #[inline]
+    fn row(&self, local: u32) -> Option<&GameEntity> {
+        self.chunks.get((local as usize) >> 8)?[(local & 255) as usize].as_ref()
+    }
+
+    /// Mutable [`Self::row`].
+    #[inline]
+    fn row_mut(&mut self, local: u32) -> Option<&mut GameEntity> {
+        self.chunks.get_mut((local as usize) >> 8)?[(local & 255) as usize].as_mut()
+    }
+
+    /// `local`'s generation: how many times its slot has been reused.
+    #[inline]
+    fn generation(&self, local: u32) -> u32 {
+        self.generations.get(local as usize).copied().unwrap_or(0)
+    }
+
+    /// One local for a row to be stored in: the last freed one, whose
+    /// generation steps, or a fresh one past the slab's end.
+    fn alloc_local(&mut self) -> u32 {
+        if let Some(local) = self.free.pop() {
+            let generation = &mut self.generations[local as usize];
+            *generation = generation.wrapping_add(1);
+            return local;
+        }
+        let local = self.generations.len() as u32;
+        self.generations.push(0);
+        if local as usize % Self::CHUNK_CELLS == 0 {
+            self.chunks
+                .push(vec![None; Self::CHUNK_CELLS].into_boxed_slice());
+        }
+        local
+    }
+
+    /// Store `entity` in `local`'s cell, an allocated and empty local.
+    fn set(&mut self, local: u32, entity: GameEntity) {
+        self.chunks[(local as usize) >> 8][(local & 255) as usize] = Some(entity);
+    }
+
+    /// Take `local`'s row out and free the local for reuse.
+    fn take(&mut self, local: u32) -> Option<GameEntity> {
+        let cell = self.chunks.get_mut((local as usize) >> 8)?;
+        let entity = cell[(local & 255) as usize].take()?;
+        self.free.push(local);
+        Some(entity)
+    }
+
+    /// Reserve `cells` consecutive locals for [`EntityStore::new_batch`],
+    /// answering the first. Append-only: a reservation never takes the free
+    /// list. A run that fits what is left of the last chunk starts there; one
+    /// that does not starts a new chunk, and the tail it skipped stays unused
+    /// (at most 255 locals per batch).
+    fn reserve(&mut self, cells: usize) -> u32 {
+        let len = self.generations.len();
+        if cells == 0 {
+            return len as u32;
+        }
+        let used = len % Self::CHUNK_CELLS;
+        let first = if used != 0 && Self::CHUNK_CELLS - used < cells {
+            len + (Self::CHUNK_CELLS - used)
+        } else {
+            len
+        };
+        for local in len..first + cells {
+            self.generations.push(0);
+            if local % Self::CHUNK_CELLS == 0 {
+                self.chunks
+                    .push(vec![None; Self::CHUNK_CELLS].into_boxed_slice());
+            }
+        }
+        first as u32
+    }
+}
+
 /// Container for all game entities, keyed by stable_id.
 ///
 /// All iteration methods return entities in ascending stable_id order, which
@@ -88,12 +212,19 @@ pub struct EntityStore {
     /// The stored ids in ascending order, one per slot. A removed entity's
     /// slot keeps its id, with no entity, until [`Self::compact`].
     ids: Vec<u64>,
-    /// The entity of each slot, stored inline (§2.5.7 E46): a walk touches one
-    /// allocation per vector block instead of one per entity, and no entity
-    /// owns a heap block of its own. A mid-list insert moves the entities it
-    /// shifts; only a fixture adds an id below the newest. serde writes the
-    /// entity itself.
-    entities: Vec<Option<GameEntity>>,
+    /// The cell of each order position, parallel to `ids`: position `i` names
+    /// the row `ids[i]` lives in, or `None` for an id whose row was removed and
+    /// whose position compaction has not dropped yet. Kept beside `ids` so
+    /// every position-indexed column and iterator below stays a direct read;
+    /// the row itself is one more read (§2.5.7: the order is the ids, the rows
+    /// are clustered by class).
+    slots: Vec<Option<SlotRef>>,
+    /// The rows, one chunked slab per layout class (§2.5.7), indexed by
+    /// [`EntityLayoutClass::index`]. A class's rows sit in its own chunks, so
+    /// a walk of one class touches only that class's memory, and a row's
+    /// address never moves once its chunk is allocated. Only a `slots` entry
+    /// that is `Some` names a row here; serde writes the entity itself.
+    classes: [ClassSlab; 4],
     /// stable_id -> slot, for every slot that holds an entity. Only looked
     /// up, never iterated, so its order cannot reach a result.
     slot_of: LookupMap<u64, u32>,
@@ -108,20 +239,20 @@ pub struct EntityStore {
     /// builds only), for checks of what a turn looks up.
     #[cfg(any(test, feature = "test-support"))]
     lookups: [std::sync::atomic::AtomicU64; 2],
-    /// VERA-only: each slot's owner, beside the boxed entities for walks that
+    /// VERA-only: each slot's owner, beside the rows for walks that
     /// ask only whose an object is ([`Self::owner_of`]). The entity's own
     /// owner is the source of truth: [`Self::insert`] copies it and
     /// [`Self::change_owner`], its one live writer, writes both. A removed
     /// slot keeps a stale owner until [`Self::compact`] drops the slot.
     /// Rebuilt on load, never saved or hashed.
     owners: Vec<InternedId>,
-    /// VERA-only: each slot's category, beside the boxed entities for walks
+    /// VERA-only: each slot's category, beside the rows for walks
     /// that ask only what class an object is ([`Self::category_of`]). A
     /// stored entity's category never changes (a replacement comes through
     /// [`Self::insert`], which copies it). Kept and rebuilt as `owners` is.
     categories: Vec<EntityCategory>,
     /// VERA-only: each slot's sleep mark and quiet flag ([`SleepCell`]),
-    /// beside the boxed entities so the live object pass passes a sleeping
+    /// beside the rows so the live object pass passes a sleeping
     /// object without loading it, and a quiet one's turn skips steps without
     /// reading their state. Every route to a `&mut GameEntity` settles and
     /// clears both first ([`Self::wake_slot`]), so a sleeping or quiet entity
@@ -130,7 +261,7 @@ pub struct EntityStore {
     /// quiet. Never saved or hashed: the save form and the state hash read a
     /// sleeping object as settled.
     sleep: Vec<SleepCell>,
-    /// §2.5.3: each slot's release state, beside the boxed entities so the
+    /// §2.5.3: each slot's release state, beside the rows so the
     /// release funnel can tell an `Alive` slot from one already releasing.
     /// Kept through compaction as `sleep` is; a load starts every slot
     /// `Alive`. Never saved or hashed.
@@ -288,7 +419,8 @@ impl Clone for EntityStore {
     fn clone(&self) -> Self {
         Self {
             ids: self.ids.clone(),
-            entities: self.entities.clone(),
+            slots: self.slots.clone(),
+            classes: self.classes.clone(),
             slot_of: self.slot_of.clone(),
             focus: self.focus,
             #[cfg(any(test, feature = "test-support"))]
@@ -404,10 +536,10 @@ impl EntityStore {
 
     /// The visits each stored entity is owed, in [`Self::values`] order.
     pub(crate) fn owed_in_value_order(&self) -> Vec<u32> {
-        self.entities
+        self.slots
             .iter()
             .zip(&self.sleep)
-            .filter(|(entity, _)| entity.is_some())
+            .filter(|(slot, _)| slot.is_some())
             .map(|(_, cell)| cell.owed)
             .collect()
     }
@@ -438,7 +570,11 @@ impl EntityStore {
     /// `stable_id`'s entity and whether it is quiet, in one lookup.
     pub(crate) fn get_and_quiet(&self, stable_id: u64) -> Option<(&GameEntity, bool)> {
         let slot = self.slot(stable_id)? as usize;
-        Some((self.entities[slot].as_ref()?, self.sleep[slot].quiet))
+        let row = self.slots[slot]?;
+        Some((
+            self.classes[row.class.index()].row(row.slot)?,
+            self.sleep[slot].quiet,
+        ))
     }
 
     /// Mark `stable_id` quiet until its next mutable hand-out.
@@ -469,7 +605,9 @@ impl EntityStore {
             return;
         }
         // Waking is not a hand-out: no note in the touch logs.
-        if let Some(entity) = self.entities[slot].as_mut() {
+        if let Some(slot_ref) = self.slots.get(slot).copied().flatten()
+            && let Some(entity) = self.classes[slot_ref.class.index()].row_mut(slot_ref.slot)
+        {
             entity.settle_sleep(cell.owed);
         }
     }
@@ -494,7 +632,8 @@ impl EntityStore {
     pub fn new() -> Self {
         Self {
             ids: Vec::new(),
-            entities: Vec::new(),
+            slots: Vec::new(),
+            classes: std::array::from_fn(|_| ClassSlab::new()),
             slot_of: HashMap::default(),
             // An empty store holds no id.
             focus: (0, None),
@@ -541,15 +680,11 @@ impl EntityStore {
     /// monotonic). Returns its stable_id.
     pub fn insert(&mut self, entity: GameEntity) -> u64 {
         let id = entity.stable_id();
-        self.touched.note(id, self.len());
-        self.looks.note(id, self.len());
         let category = entity.category();
-        let infantry = category == EntityCategory::Infantry;
-        let owner = entity.owner();
-        let foot = category.is_foot();
-        // A replaced entity leaves its owner's list and the airborne set;
-        // this one joins its owner's list, and the airborne set if the
-        // tracker holds it.
+        let class = EntityLayoutClass::of_category(category);
+        // A replaced entity leaves its owner's list and the airborne set; the
+        // new row joins its owner's list (and the airborne set, if the tracker
+        // holds it) in `place`.
         if let Some((key, entry)) = self.get(id).map(|replaced| {
             (
                 (replaced.owner(), replaced.category()),
@@ -561,51 +696,136 @@ impl EntityStore {
                 self.airborne.remove(&entry);
             }
         }
+        // §2.5.7: a live row of the same class is overwritten in its cell, so a
+        // replacement costs nothing and keeps the slot's generation (the frozen
+        // contract steps it only when the slot is reused); one whose class
+        // changed moves to the new class's slab and gives its old local back.
+        let slot = match self
+            .slot_of
+            .get(&id)
+            .copied()
+            .map(|pos| self.slots[pos as usize])
+        {
+            Some(Some(old)) if old.class == class => old,
+            old => {
+                if let Some(old) = old.flatten() {
+                    drop(self.classes[old.class.index()].take(old.slot));
+                }
+                SlotRef {
+                    class,
+                    slot: self.classes[class.index()].alloc_local(),
+                }
+            }
+        };
+        self.place(slot, entity)
+    }
+
+    /// Reserve `cells` consecutive local slots of `class` for a batch
+    /// construction (§2.5.7), answering them in order.
+    ///
+    /// The reservation is append-only: it never takes the class's free list,
+    /// so a batch's rows land in consecutive locals of one chunk whenever the
+    /// last chunk has room (that fast path allocates nothing), and in a new
+    /// chunk otherwise. A reserved cell stays empty until
+    /// [`Self::place_reserved`] fills it, and a reservation never filled leaves
+    /// its cells unused for the store's lifetime: reserve exactly what the
+    /// batch places.
+    #[allow(dead_code)] // E47's batch construction reaches this from another stream.
+    pub(crate) fn new_batch(&mut self, class: EntityLayoutClass, cells: usize) -> Vec<SlotRef> {
+        let first = self.classes[class.index()].reserve(cells);
+        (0..cells as u32)
+            .map(|offset| SlotRef {
+                class,
+                slot: first + offset,
+            })
+            .collect()
+    }
+
+    /// Store `entity` in a cell [`Self::new_batch`] reserved for it, with the
+    /// indexes [`Self::insert`] maintains. `entity`'s id must be new: a
+    /// reservation names an empty cell, and a live id already has one.
+    #[allow(dead_code)] // E47's batch construction reaches this from another stream.
+    pub(crate) fn place_reserved(&mut self, slot: SlotRef, entity: GameEntity) -> u64 {
+        debug_assert!(
+            self.slot_of.get(&entity.stable_id()).is_none(),
+            "entity {} placed in a reserved cell is already stored",
+            entity.stable_id()
+        );
+        debug_assert!(
+            self.classes[slot.class.index()].row(slot.slot).is_none(),
+            "the cell reserved for entity {} already holds a row",
+            entity.stable_id()
+        );
+        self.place(slot, entity)
+    }
+
+    /// Store `entity` in the cell `slot` names, maintaining what a placement
+    /// changes: the touch notes, the order entry for its id, its owner's list,
+    /// the airborne set, the anim-holder index, and then the class registries.
+    ///
+    /// [`Self::insert`] allocates the cell first; [`Self::place_reserved`] fills
+    /// one that a batch reserved.
+    fn place(&mut self, slot: SlotRef, entity: GameEntity) -> u64 {
+        let id = entity.stable_id();
+        let category = entity.category();
+        let infantry = category == EntityCategory::Infantry;
+        let owner = entity.owner();
+        let foot = category.is_foot();
+        self.touched.note(id, self.len());
+        self.looks.note(id, self.len());
         self.list_owned(id, (owner, category));
         if let Some(entry) = airborne_entry(&entity) {
             self.airborne.insert(entry);
         }
         self.anim_holders
             .extend(entity.held_anims().map(|anim| (anim, id)));
-        let entity = Some(entity);
-        if let Some(&slot) = self.slot_of.get(&id) {
-            debug_assert!(
-                !matches!(self.states[slot as usize], SlotState::Releasing),
-                "entity {id} inserted while its release was in flight"
-            );
-            self.entities[slot as usize] = entity;
-            self.owners[slot as usize] = owner;
-            self.categories[slot as usize] = category;
-            self.sleep[slot as usize] = SleepCell::default();
-            self.states[slot as usize] = SlotState::Alive;
-        } else if self.ids.last().is_none_or(|&last| last < id) {
-            self.slot_of.insert(id, self.ids.len() as u32);
-            self.ids.push(id);
-            self.entities.push(entity);
-            self.owners.push(owner);
-            self.categories.push(category);
-            self.sleep.push(SleepCell::default());
-            self.states.push(SlotState::Alive);
-        } else {
+        match self.slot_of.get(&id).copied() {
+            // A live id: its order position, and the generation of its cell,
+            // stay.
+            Some(pos) => {
+                let pos = pos as usize;
+                debug_assert!(
+                    !matches!(self.states[pos], SlotState::Releasing),
+                    "entity {id} inserted while its release was in flight"
+                );
+                self.slots[pos] = Some(slot);
+                self.owners[pos] = owner;
+                self.categories[pos] = category;
+                self.sleep[pos] = SleepCell::default();
+                self.states[pos] = SlotState::Alive;
+            }
+            // A new id above the newest appends.
+            None if self.ids.last().is_none_or(|&last| last < id) => {
+                self.slot_of.insert(id, self.ids.len() as u32);
+                self.ids.push(id);
+                self.slots.push(Some(slot));
+                self.owners.push(owner);
+                self.categories.push(category);
+                self.sleep.push(SleepCell::default());
+                self.states.push(SlotState::Alive);
+            }
             // An id below the newest: a fixture's, or a removed id stored again.
-            let slot = self.ids.partition_point(|&stored| stored < id);
-            if self.ids[slot] == id {
-                self.entities[slot] = entity;
-                self.owners[slot] = owner;
-                self.categories[slot] = category;
-                self.sleep[slot] = SleepCell::default();
-                self.states[slot] = SlotState::Alive;
-                self.slot_of.insert(id, slot as u32);
-            } else {
-                self.ids.insert(slot, id);
-                self.entities.insert(slot, entity);
-                self.owners.insert(slot, owner);
-                self.categories.insert(slot, category);
-                self.sleep.insert(slot, SleepCell::default());
-                self.states.insert(slot, SlotState::Alive);
-                self.reindex_from(slot);
+            None => {
+                let pos = self.ids.partition_point(|&stored| stored < id);
+                if self.ids[pos] == id {
+                    self.slots[pos] = Some(slot);
+                    self.owners[pos] = owner;
+                    self.categories[pos] = category;
+                    self.sleep[pos] = SleepCell::default();
+                    self.states[pos] = SlotState::Alive;
+                    self.slot_of.insert(id, pos as u32);
+                } else {
+                    self.ids.insert(pos, id);
+                    self.slots.insert(pos, Some(slot));
+                    self.owners.insert(pos, owner);
+                    self.categories.insert(pos, category);
+                    self.sleep.insert(pos, SleepCell::default());
+                    self.states.insert(pos, SlotState::Alive);
+                    self.reindex_from(pos);
+                }
             }
         }
+        self.classes[slot.class.index()].set(slot.slot, entity);
         self.refocus();
         if let Err(index) = self.techno_registry.binary_search(&id) {
             self.techno_registry.insert(index, id);
@@ -661,7 +881,12 @@ impl EntityStore {
         self.states[slot] = SlotState::Released;
         self.slot_of.remove(&stable_id);
         self.refocus();
-        let removed = self.entities[slot].take();
+        // §2.5.7: the row leaves its class's slab and its local goes on that
+        // class's free list, so the next insert of the class reuses the cell at
+        // once — stepping its generation — and no other row moves.
+        let removed = self.slots[slot]
+            .take()
+            .and_then(|cell| self.classes[cell.class.index()].take(cell.slot));
         if let Some(entity) = &removed {
             self.unlist_owned(stable_id, (entity.owner(), entity.category()));
             if let Some(entry) = airborne_entry(entity) {
@@ -749,9 +974,9 @@ impl EntityStore {
     fn compact(&mut self) {
         let mut kept = 0;
         for slot in 0..self.ids.len() {
-            if self.entities[slot].is_some() {
+            if self.slots[slot].is_some() {
                 self.ids.swap(kept, slot);
-                self.entities.swap(kept, slot);
+                self.slots.swap(kept, slot);
                 self.owners.swap(kept, slot);
                 self.categories.swap(kept, slot);
                 self.sleep.swap(kept, slot);
@@ -760,7 +985,7 @@ impl EntityStore {
             }
         }
         self.ids.truncate(kept);
-        self.entities.truncate(kept);
+        self.slots.truncate(kept);
         self.owners.truncate(kept);
         self.categories.truncate(kept);
         self.sleep.truncate(kept);
@@ -771,7 +996,7 @@ impl EntityStore {
     /// Re-point the index at every stored slot from `first` on.
     fn reindex_from(&mut self, first: usize) {
         for slot in first..self.ids.len() {
-            if self.entities[slot].is_some() {
+            if self.slots[slot].is_some() {
                 self.slot_of.insert(self.ids[slot], slot as u32);
             }
         }
@@ -823,7 +1048,8 @@ impl EntityStore {
         self.check_attached();
         Stored {
             ids: self.ids.iter(),
-            entities: self.entities.iter(),
+            slots: self.slots.iter(),
+            classes: &self.classes,
             remaining: self.len(),
         }
     }
@@ -836,7 +1062,11 @@ impl EntityStore {
         self.wake_all();
         let stored = self.len();
         self.touched.note(stable_id, stored);
-        for entity in self.entities.iter_mut().filter_map(Option::as_mut) {
+        let (slots, classes) = (&mut self.slots, &mut self.classes);
+        for slot_ref in slots.iter().filter_map(|slot| *slot) {
+            let Some(entity) = classes[slot_ref.class.index()].row_mut(slot_ref.slot) else {
+                continue;
+            };
             if entity.has_live_contact_with(stable_id)
                 || entity.seldom.tether.partner() == Some(stable_id)
             {
@@ -853,25 +1083,38 @@ impl EntityStore {
         }
     }
 
+    /// The row stored at order position `pos`, if any: the one read the
+    /// frozen accessors and the live-read checks make.
+    #[inline]
+    fn row_at(&self, pos: usize) -> Option<&GameEntity> {
+        let slot = self.slots.get(pos).copied().flatten()?;
+        self.classes[slot.class.index()].row(slot.slot)
+    }
+
+    /// Mutable [`Self::row_at`].
+    #[inline]
+    fn row_mut_at(&mut self, pos: usize) -> Option<&mut GameEntity> {
+        let slot = self.slots.get(pos).copied().flatten()?;
+        self.classes[slot.class.index()].row_mut(slot.slot)
+    }
+
     /// Where `stable_id`'s row lives (§2.5.7). The class comes from the
     /// category column, so no entity is touched to answer it.
     #[allow(dead_code)] // E47's storage and access layer read through these
     pub(crate) fn slot_ref_of(&self, stable_id: u64) -> Option<SlotRef> {
-        let slot = self.slot(stable_id)?;
-        Some(SlotRef {
-            class: EntityLayoutClass::of_category(self.categories[slot as usize]),
-            slot,
-        })
+        self.slots[self.slot(stable_id)? as usize]
     }
 
-    /// A handle for `stable_id` that a reused slot invalidates (§2.5.7). Today
-    /// slots are never reused, so the generation is always zero; the storage
-    /// adds the counter when it starts recycling.
+    /// A handle for `stable_id` that a reused slot invalidates (§2.5.7): the
+    /// generation is its slot's now, and it steps when the slot is reused, so a
+    /// handle taken before [`Self::remove`] names a generation no row of that
+    /// class has any more.
     #[allow(dead_code)] // E47's storage and access layer read through these
     pub(crate) fn handle_of(&self, stable_id: u64) -> Option<EntityHandle> {
+        let slot = self.slot_ref_of(stable_id)?;
         Some(EntityHandle {
-            slot: self.slot_ref_of(stable_id)?,
-            generation: 0,
+            slot,
+            generation: self.classes[slot.class.index()].generation(slot.slot),
         })
     }
 
@@ -879,22 +1122,30 @@ impl EntityStore {
     /// nothing: a slot is only meaningful inside the class that holds it.
     #[allow(dead_code)] // E47's storage and access layer read through these
     pub(crate) fn row(&self, slot: SlotRef) -> Option<&GameEntity> {
-        let entity = self.entities.get(slot.slot as usize)?.as_ref()?;
-        (EntityLayoutClass::of(entity) == slot.class).then_some(entity)
+        let entity = self.classes[slot.class.index()].row(slot.slot)?;
+        debug_assert!(
+            EntityLayoutClass::of(entity) == slot.class,
+            "a slot of one class names a row of another"
+        );
+        Some(entity)
     }
 
     /// Mutable [`Self::row`].
     #[allow(dead_code)] // E47's storage and access layer read through these
     pub(crate) fn row_mut(&mut self, slot: SlotRef) -> Option<&mut GameEntity> {
         let class = slot.class;
-        let entity = self.entities.get_mut(slot.slot as usize)?.as_mut()?;
-        (EntityLayoutClass::of(entity) == class).then_some(entity)
+        let entity = self.classes[class.index()].row_mut(slot.slot)?;
+        debug_assert!(
+            EntityLayoutClass::of(entity) == class,
+            "a slot of one class names a row of another"
+        );
+        Some(entity)
     }
 
     /// Look up an entity by stable_id (immutable).
     pub fn get(&self, stable_id: u64) -> Option<&GameEntity> {
-        let slot = self.slot(stable_id)?;
-        self.entities[slot as usize].as_ref()
+        let slot = self.slots[self.slot(stable_id)? as usize]?;
+        self.classes[slot.class.index()].row(slot.slot)
     }
 
     /// `stable_id`'s owner, read from the owner column without touching the
@@ -904,7 +1155,7 @@ impl EntityStore {
         let owner = self.owners[slot];
         debug_assert!(
             !crate::sim::touch_log::live_read_check_enabled()
-                || self.entities[slot].as_ref().map(GameEntity::owner) == Some(owner),
+                || self.row_at(slot).map(GameEntity::owner) == Some(owner),
             "the owner column disagrees with entity {stable_id}"
         );
         Some(owner)
@@ -918,7 +1169,7 @@ impl EntityStore {
         let category = self.categories[slot];
         debug_assert!(
             !crate::sim::touch_log::live_read_check_enabled()
-                || self.entities[slot].as_ref().map(GameEntity::category) == Some(category),
+                || self.row_at(slot).map(GameEntity::category) == Some(category),
             "the category column disagrees with entity {stable_id}"
         );
         Some(category)
@@ -929,12 +1180,14 @@ impl EntityStore {
     /// index by them; every slot is below [`Self::slot_count`].
     pub(crate) fn get_in_slot(&self, stable_id: u64) -> Option<(usize, &GameEntity)> {
         let slot = self.slot(stable_id)? as usize;
-        Some((slot, self.entities[slot].as_ref()?))
+        Some((slot, self.row_at(slot)?))
     }
 
-    /// One more than the highest slot.
+    /// One more than the highest slot. (The order position is the opaque index
+    /// `get_in_slot` answers; a row's own cell is reached only through the
+    /// frozen [`Self::row`].)
     pub(crate) fn slot_count(&self) -> usize {
-        self.entities.len()
+        self.ids.len()
     }
 
     /// Mutate ordinary entity payload. Indexed identity is read through accessors;
@@ -942,10 +1195,10 @@ impl EntityStore {
     /// Replacing a stored entity wholesale is unsupported: remove/insert through
     /// the owning lifecycle instead so its indexes and registrations are updated.
     pub(super) fn get_mut(&mut self, stable_id: u64) -> Option<&mut GameEntity> {
-        let slot = self.slot(stable_id)?;
+        let slot = self.slot(stable_id)? as usize;
         self.touched.note(stable_id, self.slot_of.len());
-        self.wake_slot(slot as usize);
-        self.entities[slot as usize].as_mut()
+        self.wake_slot(slot);
+        self.row_mut_at(slot)
     }
 
     /// Edit one actor when a fixture holds the store directly.
@@ -965,12 +1218,12 @@ impl EntityStore {
         let slot = self.slot(stable_id)? as usize;
         // Read through a shared reference: only an admitted entity is
         // handed out and noted in the touch logs.
-        if !admit(self.entities[slot].as_ref()?) {
+        if !admit(self.row_at(slot)?) {
             return None;
         }
         self.touched.note(stable_id, self.slot_of.len());
         self.wake_slot(slot);
-        self.entities[slot].as_mut()
+        self.row_mut_at(slot)
     }
 
     /// Visit the stored entities whose category `keep` selects, in ascending
@@ -985,9 +1238,9 @@ impl EntityStore {
         mut visit: impl FnMut(EntryMut<'_>),
     ) {
         self.check_attached();
-        for slot in 0..self.entities.len() {
-            if self.entities[slot].is_some() && keep(self.categories[slot]) {
-                visit(EntryMut { store: self, slot });
+        for pos in 0..self.slots.len() {
+            if self.slots[pos].is_some() && keep(self.categories[pos]) {
+                visit(EntryMut { store: self, pos });
             }
         }
     }
@@ -1000,7 +1253,7 @@ impl EntityStore {
         // Not a hand-out: stepping the counter neither wakes the object nor
         // notes it in the logs.
         if let Some(slot) = self.slot(stable_id)
-            && let Some(entity) = self.entities[slot as usize].as_mut()
+            && let Some(entity) = self.row_mut_at(slot as usize)
         {
             entity.mission.count_ai_visit();
         }
@@ -1047,9 +1300,9 @@ impl EntityStore {
     /// `stable_id`'s entity without a note: only for the writes the touch
     /// log's contract excepts.
     fn unlogged_mut(&mut self, stable_id: u64) -> Option<&mut GameEntity> {
-        let slot = *self.slot_of.get(&stable_id)?;
-        self.wake_slot(slot as usize);
-        self.entities[slot as usize].as_mut()
+        let slot = *self.slot_of.get(&stable_id)? as usize;
+        self.wake_slot(slot);
+        self.row_mut_at(slot)
     }
 
     /// Check if an entity exists.
@@ -1107,8 +1360,8 @@ impl EntityStore {
         self.ids
             .iter()
             .zip(&self.categories)
-            .zip(&self.entities)
-            .filter(|&((_, &category), entity)| entity.is_some() && keep(category))
+            .zip(&self.slots)
+            .filter(|&((_, &category), slot)| slot.is_some() && keep(category))
             .map(|((&id, _), _)| id)
             .collect()
     }
@@ -1117,10 +1370,9 @@ impl EntityStore {
     /// order. `keep` runs on worker threads ([`crate::sim::parallel`]), so it
     /// only reads.
     pub(crate) fn par_select(&self, keep: impl Fn(u64, &GameEntity) -> bool + Sync) -> Vec<u64> {
-        crate::sim::parallel::select_indices(self.ids.len(), |slot| {
-            self.entities[slot]
-                .as_ref()
-                .is_some_and(|entity| keep(self.ids[slot], entity))
+        crate::sim::parallel::select_indices(self.slots.len(), |pos| {
+            self.row_at(pos)
+                .is_some_and(|entity| keep(self.ids[pos], entity))
         })
         .into_iter()
         .map(|slot| self.ids[slot])
@@ -1134,11 +1386,8 @@ impl EntityStore {
         &'a self,
         work: impl Fn(u64, &'a GameEntity) -> R + Sync,
     ) -> Vec<R> {
-        let stored: Vec<(u64, &GameEntity)> = self
-            .ids
-            .iter()
-            .zip(&self.entities)
-            .filter_map(|(&id, entity)| Some((id, entity.as_ref()?)))
+        let stored: Vec<(u64, &GameEntity)> = (0..self.slots.len())
+            .filter_map(|pos| Some((self.ids[pos], self.row_at(pos)?)))
             .collect();
         crate::sim::parallel::map(&stored, |&(id, entity)| work(id, entity))
     }
@@ -1150,10 +1399,8 @@ impl EntityStore {
         &'a self,
         pick: impl Fn(u64, &'a GameEntity) -> Option<R> + Sync,
     ) -> Vec<R> {
-        crate::sim::parallel::filter_map_indices(self.ids.len(), |slot| {
-            self.entities[slot]
-                .as_ref()
-                .and_then(|entity| pick(self.ids[slot], entity))
+        crate::sim::parallel::filter_map_indices(self.slots.len(), |pos| {
+            pick(self.ids[pos], self.row_at(pos)?)
         })
     }
 
@@ -1233,11 +1480,13 @@ impl EntityStore {
         category: EntityCategory,
     ) -> impl Iterator<Item = &GameEntity> {
         self.check_attached();
-        self.categories
-            .iter()
-            .zip(&self.entities)
-            .filter(move |&(&stored, _)| stored == category)
-            .filter_map(|(_, entity)| entity.as_ref())
+        (0..self.slots.len()).filter_map(move |pos| {
+            if self.categories[pos] == category {
+                self.row_at(pos)
+            } else {
+                None
+            }
+        })
     }
 
     /// The entities `keep` selects by id and owner, in stable_id order,
@@ -1248,18 +1497,15 @@ impl EntityStore {
         &self,
         mut keep: impl FnMut(u64, InternedId) -> bool,
     ) -> impl Iterator<Item = &GameEntity> {
-        self.ids
-            .iter()
-            .zip(&self.owners)
-            .zip(&self.entities)
-            .filter_map(move |((&id, &owner), entity)| {
-                let entity = entity.as_ref()?;
-                debug_assert!(
-                    !crate::sim::touch_log::live_read_check_enabled() || entity.owner() == owner,
-                    "the owner column disagrees with entity {id}"
-                );
-                keep(id, owner).then_some(entity)
-            })
+        (0..self.slots.len()).filter_map(move |pos| {
+            let entity = self.row_at(pos)?;
+            let (id, owner) = (self.ids[pos], self.owners[pos]);
+            debug_assert!(
+                !crate::sim::touch_log::live_read_check_enabled() || entity.owner() == owner,
+                "the owner column disagrees with entity {id}"
+            );
+            keep(id, owner).then_some(entity)
+        })
     }
 
     /// Iterate all entities mutably in stable_id order.
@@ -1267,7 +1513,14 @@ impl EntityStore {
         self.touched.note_all();
         self.looks.note_all();
         self.wake_all();
-        self.entities.iter_mut().filter_map(Option::as_mut)
+        // A chunked layout cannot hand out one mutable borrow chain in
+        // stable_id order without an allocation, so this walks one class at
+        // a time and, within a class, in slot order. Every stored entity is
+        // still visited exactly once, and no caller depends on the order.
+        self.classes
+            .iter_mut()
+            .flat_map(|slab| slab.chunks.iter_mut().flat_map(|chunk| chunk.iter_mut()))
+            .filter_map(Option::as_mut)
     }
 
     pub(super) fn hold_parachute_animation(&mut self, holder: u64, anim: u64) -> Option<()> {
@@ -1313,13 +1566,19 @@ impl EntityStore {
         holder: u64,
         write: impl FnOnce(&mut GameEntity, AnimHolderAuthority) -> R,
     ) -> Option<R> {
-        let slot = self.slot(holder)?;
+        let slot = self.slot(holder)? as usize;
         self.touched.note(holder, self.slot_of.len());
-        self.wake_slot(slot as usize);
-        let entity = self.entities[slot as usize].as_mut()?;
+        self.wake_slot(slot);
+        let Self {
+            slots,
+            classes,
+            anim_holders,
+            ..
+        } = self;
+        let slot = slots[slot]?;
+        let entity = classes[slot.class.index()].row_mut(slot.slot)?;
         let written = write(entity, AnimHolderAuthority(()));
-        self.anim_holders
-            .extend(entity.held_anims().map(|anim| (anim, holder)));
+        anim_holders.extend(entity.held_anims().map(|anim| (anim, holder)));
         Some(written)
     }
 
@@ -1368,13 +1627,18 @@ impl EntityStore {
         if let Some(slot) = self.slot(stable_id) {
             self.wake_slot(slot as usize);
         }
-        if let Some(slot) = self.slot(stable_id)
-            && let Some(e) = self.entities[slot as usize].as_mut()
+        let Some(pos) = self.slot(stable_id).map(|slot| slot as usize) else {
+            return;
+        };
+        let Some(cell) = self.slots[pos] else {
+            return;
+        };
+        if let Some(e) = self.classes[cell.class.index()].row_mut(cell.slot)
             && e.owner() != new_owner
         {
             let (old_owner, category) = (e.owner(), e.category());
             e.set_owner_from_store(new_owner, OwnerChangeAuthority(()));
-            self.owners[slot as usize] = new_owner;
+            self.owners[pos] = new_owner;
             self.unlist_owned(stable_id, (old_owner, category));
             self.list_owned(stable_id, (new_owner, category));
             self.looks.note(stable_id, self.slot_of.len());
@@ -1434,7 +1698,10 @@ impl EntityStore {
         };
         self.touched.note(stable_id, self.slot_of.len());
         self.wake_slot(slot as usize);
-        let Some(entity) = self.entities[slot as usize].as_mut() else {
+        let Some(cell) = self.slots[slot as usize] else {
+            return;
+        };
+        let Some(entity) = self.classes[cell.class.index()].row_mut(cell.slot) else {
             return;
         };
         if let Some(entry) = airborne_entry(entity) {
@@ -1553,7 +1820,8 @@ impl EntityStore {
 /// empty slots. Its length is exact, so a collect allocates once.
 struct Stored<'a> {
     ids: std::slice::Iter<'a, u64>,
-    entities: std::slice::Iter<'a, Option<GameEntity>>,
+    slots: std::slice::Iter<'a, Option<SlotRef>>,
+    classes: &'a [ClassSlab; 4],
     /// Stored entities not yet yielded from either end.
     remaining: usize,
 }
@@ -1564,7 +1832,11 @@ impl<'a> Iterator for Stored<'a> {
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             let id = *self.ids.next()?;
-            if let Some(entity) = self.entities.next()?.as_ref() {
+            // A removed entity keeps its id until compaction, with no slot.
+            let Some(slot) = *self.slots.next()? else {
+                continue;
+            };
+            if let Some(entity) = self.classes[slot.class.index()].row(slot.slot) {
                 self.remaining -= 1;
                 return Some((id, entity));
             }
@@ -1580,7 +1852,10 @@ impl DoubleEndedIterator for Stored<'_> {
     fn next_back(&mut self) -> Option<Self::Item> {
         loop {
             let id = *self.ids.next_back()?;
-            if let Some(entity) = self.entities.next_back()?.as_ref() {
+            let Some(slot) = *self.slots.next_back()? else {
+                continue;
+            };
+            if let Some(entity) = self.classes[slot.class.index()].row(slot.slot) {
                 self.remaining -= 1;
                 return Some((id, entity));
             }
@@ -1595,18 +1870,18 @@ impl ExactSizeIterator for Stored<'_> {}
 /// stays filled for as long as the entry lives.
 pub(super) struct EntryMut<'a> {
     store: &'a mut EntityStore,
-    slot: usize,
+    pos: usize,
 }
 
 impl<'a> EntryMut<'a> {
     pub(super) fn id(&self) -> u64 {
-        self.store.ids[self.slot]
+        self.store.ids[self.pos]
     }
 
     /// Read the entity without handing it out.
     pub(super) fn get(&self) -> &GameEntity {
-        self.store.entities[self.slot]
-            .as_ref()
+        self.store
+            .row_at(self.pos)
             .expect("the walk visits filled slots only")
     }
 
@@ -1615,9 +1890,9 @@ impl<'a> EntryMut<'a> {
     pub(super) fn into_mut(self) -> &'a mut GameEntity {
         let id = self.id();
         self.store.touched.note(id, self.store.slot_of.len());
-        self.store.wake_slot(self.slot);
-        self.store.entities[self.slot]
-            .as_mut()
+        self.store.wake_slot(self.pos);
+        self.store
+            .row_mut_at(self.pos)
             .expect("the walk visits filled slots only")
     }
 }
@@ -1655,7 +1930,7 @@ impl DescendingIds {
         });
         let slot = (0..end)
             .rev()
-            .find(|&slot| store.entities[slot].is_some() && (self.keep)(store.categories[slot]))?;
+            .find(|&slot| store.slots[slot].is_some() && (self.keep)(store.categories[slot]))?;
         let id = store.ids[slot];
         self.below = Some(id);
         Some(id)
@@ -1690,15 +1965,19 @@ impl<'de> serde::Deserialize<'de> for EntityStore {
         let entities = BTreeMap::<u64, GameEntity>::deserialize(deserializer)?;
         let mut store = Self::new();
         store.ids.reserve(entities.len());
-        store.entities.reserve(entities.len());
+        store.slots.reserve(entities.len());
         for (id, entity) in entities {
+            let category = entity.category();
+            let class = EntityLayoutClass::of_category(category);
+            let local = store.classes[class.index()].alloc_local();
             store.slot_of.insert(id, store.ids.len() as u32);
             store.ids.push(id);
+            store.slots.push(Some(SlotRef { class, slot: local }));
             store.owners.push(entity.owner());
-            store.categories.push(entity.category());
+            store.categories.push(category);
             store.sleep.push(SleepCell::default());
             store.states.push(SlotState::Alive);
-            store.entities.push(Some(entity));
+            store.classes[class.index()].set(local, entity);
         }
         store.refocus();
         store.rebuild_class_registries();
