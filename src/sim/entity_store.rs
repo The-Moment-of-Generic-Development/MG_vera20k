@@ -2685,4 +2685,115 @@ mod tests {
         assert_eq!(contacts.find_slot(2), Some(0));
         assert_eq!(contacts.find_slot(4), Some(2));
     }
+
+    /// A removed slot goes back to its class's free list; the next insert of
+    /// that class takes it at once, and the generation steps so a handle taken
+    /// before the removal names no row any more.
+    #[test]
+    fn a_removed_slot_is_reused_by_its_class_at_once_with_a_new_generation() {
+        let mut store = EntityStore::new();
+        store.insert(make_entity(1));
+        let first = store.handle_of(1).expect("a stored id has a handle");
+        let placed = store.slot_ref_of(1).expect("a stored id has a slot");
+        assert_eq!(first.generation, 0, "a fresh slot starts at generation 0");
+
+        store.remove(1);
+        assert!(store.handle_of(1).is_none() && store.slot_ref_of(1).is_none());
+
+        // Another class does not take the free slot.
+        let mut structure = make_entity(2);
+        structure.set_category_for_test(EntityCategory::Structure);
+        store.insert(structure);
+        assert_ne!(store.slot_ref_of(2).unwrap().class, placed.class);
+        assert_eq!(
+            store.classes[placed.class.index()].free.len(),
+            1,
+            "the unit slot is still free"
+        );
+
+        store.insert(make_entity(3));
+        assert_eq!(
+            store.slot_ref_of(3),
+            Some(placed),
+            "the unit slot is reused"
+        );
+        let reused = store.handle_of(3).expect("a stored id has a handle");
+        assert_eq!(reused.slot, placed);
+        assert_eq!(
+            reused.generation,
+            first.generation + 1,
+            "reuse steps the generation"
+        );
+        assert_eq!(store.row(placed).map(GameEntity::stable_id), Some(3));
+        // The old handle is detectably stale only through its generation.
+        assert_ne!(store.handle_of(3).unwrap().generation, first.generation);
+    }
+
+    /// `new_batch` reserves consecutive locals in one class, walking across a
+    /// chunk boundary, and `place_reserved` fills exactly those cells.
+    #[test]
+    fn new_batch_reserves_consecutive_locals_across_a_chunk_boundary() {
+        let mut store = EntityStore::new();
+        let reserved = store.new_batch(EntityLayoutClass::Unit, 300);
+        assert_eq!(reserved.len(), 300);
+        let first = reserved[0];
+        assert_eq!(first.class, EntityLayoutClass::Unit);
+        for (step, slot) in reserved.iter().enumerate() {
+            assert_eq!(
+                slot.slot,
+                first.slot + step as u32,
+                "locals stay consecutive"
+            );
+            assert!(store.row(*slot).is_none(), "a reservation holds no row yet");
+        }
+        assert!(
+            reserved[256].slot / 256 > first.slot / 256,
+            "the run crosses into the next chunk"
+        );
+
+        for (step, slot) in reserved.iter().enumerate() {
+            store.place_reserved(*slot, make_entity(100 + step as u64));
+        }
+        let ids: Vec<u64> = store.iter_sorted().map(|(id, _)| id).collect();
+        let expected: Vec<u64> = (0..300_u64).map(|step| 100 + step).collect();
+        assert_eq!(ids, expected, "reserved rows enter in id order");
+        assert_eq!(store.slot_ref_of(399), Some(*reserved.last().unwrap()));
+    }
+
+    /// Replacing a row with one of another layout class moves it to that
+    /// class's slab; its order position and the store's id order stay put, and
+    /// the freed cell is the next insert's slot.
+    #[test]
+    fn a_replacing_class_change_moves_the_row_to_the_other_slab() {
+        let mut store = EntityStore::new();
+        store.insert(make_entity(1));
+        store.insert(make_entity(2));
+        let unit_slot = store.slot_ref_of(2).unwrap();
+        let position = store.get_in_slot(2).unwrap().0;
+        assert!(position < store.slot_count(), "the slot index is opaque");
+        assert_eq!(store.category_of(2), Some(EntityCategory::Unit));
+
+        let mut replacement = make_entity(2);
+        replacement.set_category_for_test(EntityCategory::Structure);
+        store.insert(replacement);
+
+        let structure_slot = store.slot_ref_of(2).unwrap();
+        assert_eq!(structure_slot.class, EntityLayoutClass::Building);
+        assert_ne!(structure_slot, unit_slot);
+        assert!(store.row(unit_slot).is_none(), "the unit cell is free");
+        assert_eq!(
+            store.row(structure_slot).map(GameEntity::stable_id),
+            Some(2)
+        );
+        assert_eq!(store.category_of(2), Some(EntityCategory::Structure));
+        assert_eq!(
+            store.get_in_slot(2).unwrap().0,
+            position,
+            "the order position is unchanged"
+        );
+
+        // The freed unit cell is the next unit insert's slot.
+        store.insert(make_entity(3));
+        assert_eq!(store.slot_ref_of(3), Some(unit_slot));
+    }
 }
