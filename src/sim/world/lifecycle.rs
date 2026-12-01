@@ -39,6 +39,7 @@ mod logic_objects;
 mod placement;
 mod pointer_expiry;
 mod reveal;
+mod removal_phases;
 mod uninit;
 
 /// A building's `HasSpotlight=` fact and its owned `BuildingLightClass`.
