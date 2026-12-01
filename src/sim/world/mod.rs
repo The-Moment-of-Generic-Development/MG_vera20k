@@ -768,6 +768,11 @@ pub struct Simulation {
     #[cfg(any(test, feature = "test-support"))]
     #[serde(skip)]
     lifecycle_test_events: Vec<LifecycleTestEvent>,
+    /// Opt-in death-table order tap (`record_removal_phases_for_test`): the
+    /// (object, phase name) pairs the driver ran, only while a test holds it.
+    #[cfg(any(test, feature = "test-support"))]
+    #[serde(skip)]
+    pub(crate) removal_phase_trace: Option<Vec<(u64, &'static str)>>,
     #[cfg(test)]
     #[serde(skip)]
     pub(crate) receiver_fixture: Option<crate::sim::combat::receiver_fixture::FixturePolicy>,

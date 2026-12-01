@@ -732,30 +732,110 @@ impl Simulation {
     }
 }
 
-/// The death sequence, in the destructor's exact statement order.
-pub(super) const REMOVAL_PHASES: &[RemovalPhase] = &[
-    Simulation::removal_module_release,
-    Simulation::removal_build_limit_recheck,
-    Simulation::removal_aircraft_passengers,
-    Simulation::removal_leave_team,
-    Simulation::removal_slave_node,
-    Simulation::removal_object_family_expiry,
-    Simulation::removal_structure_destructor,
-    Simulation::removal_tracking_unregister,
-    Simulation::removal_foot_limbo,
-    Simulation::removal_structure_factory,
-    Simulation::removal_unit_cargo_drain,
-    Simulation::removal_unit_limbo,
-    Simulation::removal_foot_expiry_and_alive,
-    Simulation::removal_defuse_and_house_tails,
-    Simulation::removal_foot_sound_release,
-    Simulation::removal_parasite_grapple,
-    Simulation::removal_building_working_sound,
-    Simulation::removal_ares_attach_effects,
-    Simulation::removal_planner_and_slaves,
-    Simulation::removal_voice_destroyed,
-    Simulation::removal_behind_and_deploy_anims,
-    Simulation::removal_object_field_tails,
-    Simulation::removal_unregister,
-    Simulation::removal_store_removal,
+/// One death step: the method and the name the trace reports it under.
+pub(super) struct RemovalStep {
+    pub(super) name: &'static str,
+    pub(super) run: RemovalPhase,
+}
+
+/// The death sequence, in the destructor's exact statement order. The
+/// order-golden test reads the names from here; a phase added without its
+/// place in the list fails it.
+pub(super) const REMOVAL_PHASES: &[RemovalStep] = &[
+    RemovalStep {
+        name: "module_release",
+        run: Simulation::removal_module_release,
+    },
+    RemovalStep {
+        name: "build_limit_recheck",
+        run: Simulation::removal_build_limit_recheck,
+    },
+    RemovalStep {
+        name: "aircraft_passengers",
+        run: Simulation::removal_aircraft_passengers,
+    },
+    RemovalStep {
+        name: "leave_team",
+        run: Simulation::removal_leave_team,
+    },
+    RemovalStep {
+        name: "slave_node",
+        run: Simulation::removal_slave_node,
+    },
+    RemovalStep {
+        name: "object_family_expiry",
+        run: Simulation::removal_object_family_expiry,
+    },
+    RemovalStep {
+        name: "structure_destructor",
+        run: Simulation::removal_structure_destructor,
+    },
+    RemovalStep {
+        name: "tracking_unregister",
+        run: Simulation::removal_tracking_unregister,
+    },
+    RemovalStep {
+        name: "foot_limbo",
+        run: Simulation::removal_foot_limbo,
+    },
+    RemovalStep {
+        name: "structure_factory",
+        run: Simulation::removal_structure_factory,
+    },
+    RemovalStep {
+        name: "unit_cargo_drain",
+        run: Simulation::removal_unit_cargo_drain,
+    },
+    RemovalStep {
+        name: "unit_limbo",
+        run: Simulation::removal_unit_limbo,
+    },
+    RemovalStep {
+        name: "foot_expiry_and_alive",
+        run: Simulation::removal_foot_expiry_and_alive,
+    },
+    RemovalStep {
+        name: "defuse_and_house_tails",
+        run: Simulation::removal_defuse_and_house_tails,
+    },
+    RemovalStep {
+        name: "foot_sound_release",
+        run: Simulation::removal_foot_sound_release,
+    },
+    RemovalStep {
+        name: "parasite_grapple",
+        run: Simulation::removal_parasite_grapple,
+    },
+    RemovalStep {
+        name: "building_working_sound",
+        run: Simulation::removal_building_working_sound,
+    },
+    RemovalStep {
+        name: "ares_attach_effects",
+        run: Simulation::removal_ares_attach_effects,
+    },
+    RemovalStep {
+        name: "planner_and_slaves",
+        run: Simulation::removal_planner_and_slaves,
+    },
+    RemovalStep {
+        name: "voice_destroyed",
+        run: Simulation::removal_voice_destroyed,
+    },
+    RemovalStep {
+        name: "behind_and_deploy_anims",
+        run: Simulation::removal_behind_and_deploy_anims,
+    },
+    RemovalStep {
+        name: "object_field_tails",
+        run: Simulation::removal_object_field_tails,
+    },
+    RemovalStep {
+        name: "unregister",
+        run: Simulation::removal_unregister,
+    },
+    RemovalStep {
+        name: "store_removal",
+        run: Simulation::removal_store_removal,
+    },
 ];

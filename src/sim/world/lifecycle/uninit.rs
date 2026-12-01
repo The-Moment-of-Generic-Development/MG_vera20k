@@ -371,8 +371,14 @@ impl Simulation {
             .map(|entity| entity.category());
         let mut removal =
             super::removal_phases::RemovalCtx::new(category, stable_id, kind, game_state, context);
-        for phase in super::removal_phases::REMOVAL_PHASES {
-            phase(self, &mut removal);
+        for step in super::removal_phases::REMOVAL_PHASES {
+            // The order-golden tap (`record_removal_phases_for_test`); the
+            // ordinary trace stays byte-exact for the goldens that hold it.
+            #[cfg(any(test, feature = "test-support"))]
+            if let Some(trace) = self.removal_phase_trace.as_mut() {
+                trace.push((stable_id, step.name));
+            }
+            (step.run)(self, &mut removal);
         }
         #[cfg(any(test, feature = "test-support"))]
         self.trace_lifecycle_for_test(LifecycleTestEvent::FinalizedCommon { stable_id });

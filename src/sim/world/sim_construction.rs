@@ -222,6 +222,8 @@ impl Simulation {
             terminal_score_snapshot: Default::default(),
             #[cfg(any(test, feature = "test-support"))]
             lifecycle_test_events: Vec::new(),
+            #[cfg(any(test, feature = "test-support"))]
+            removal_phase_trace: None,
             #[cfg(test)]
             receiver_fixture: None,
             trigger_effects: Vec::new(),

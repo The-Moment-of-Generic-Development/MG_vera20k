@@ -35,6 +35,16 @@ impl Simulation {
         self.lifecycle_test_events.clear();
     }
 
+    /// Start recording the death table's (object, phase) pairs in run order
+    /// (`lifecycle::removal_phases::REMOVAL_PHASES`), and answer what ran so
+    /// far. The ordinary lifecycle trace is not touched.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn record_removal_phases_for_test(&mut self) -> Vec<(u64, &'static str)> {
+        let ran = self.removal_phase_trace.take().unwrap_or_default();
+        self.removal_phase_trace = Some(Vec::new());
+        ran
+    }
+
     /// Let client fixtures consume actual Begin/Abandon facts without running
     /// unrelated Logic. The ordinary frame collects this same channel.
     #[cfg(any(test, feature = "test-support"))]

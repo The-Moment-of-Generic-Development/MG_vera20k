@@ -49,6 +49,7 @@ mod display_and_layers_tests;
 mod pointer_expiry_tests;
 mod projectile_logic_tests;
 mod raw_occupation_tests;
+mod removal_order_tests;
 mod reveal_placement_tests;
 mod score_stats_tests;
 mod teardown_tests;
