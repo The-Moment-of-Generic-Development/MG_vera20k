@@ -820,7 +820,7 @@ class_desc[class] → core: { base, stride, blocks }
 |--|--|--|--|
 | E46 | 槽位池化硬化：`entities` 换成分块 slab（每块固定 N 个 cell），`Seldom` 暂时仍 Box；槽位代数字段 + `EntityHandle { slot, generation }`；删除即回收进 `free`；`new_batch(n)` 连续预留 | 全量 core lib 与 `app::` 不变；`state_hash` 前后一致；20k 的插入/删除/遍历不慢于今天 | 3–4 天 |
 | E47 | 原型分类 + 每原型 slab：`EntityLayoutClass` 由 `ObjectType` 的分类与固定模块集派生（construction 一次算定），每类一张变长段表（每段一个 base，段内定长块）；`GameEntity` 主状态成为 cell 的 core 段，六个仍内联的模块（locomotor / infantry / building / building_art / animation / ammo）随 cell 留在簇内；`Seldom` 是否内联在此决定 | 模块行走改为按原型 slab 步进；`sim::` 与 `app::` 全绿；20k 帧时间不高于 E46 | 4–6 天（主工程） |
-| E48（可选） | 条件模块升进类尾巴（或按批预留连续槽位）：把该模块已装的行按类一次 scatter 进目标类的段；追加新段与类内增长都不拷贝旧段。做不做由 E47 的 profile 决定 | 做：条件模块主序 walk 的 LLC miss 下降；不做：把数字记进本节 | 1–2 天 |
+| E48（**搁置**，2026-12-01 用户定） | 条件模块升进类尾巴（或按批预留连续槽位）：把该模块已装的行按类一次 scatter 进目标类的段；追加新段与类内增长都不拷贝旧段。做不做由 E47 的 profile 决定 | 做：条件模块主序 walk 的 LLC miss 下降；不做：把数字记进本节 | 1–2 天 |
 | E49 | 行走收口：`ids_with_module` 返回 `EntityHandle`（或 `(原型, 槽位)`），模块 update 不再每次查 `slot_of`；`UpdateCtx::own_entity_ids` 同 | 行走少一次哈希查找；测试不变 | 1 天 |
 
 合计约 **9–13 个工作日**。
@@ -837,6 +837,8 @@ class_desc[class] → core: { base, stride, blocks }
 **度量**：每阶段结束跑一次 20k / 30 房 `sim-bench`，记帧时间与最终 `state_hash`（模拟改动必须 hash 相同）；不按步计时。E46 前后各一次，E47 后一次。
 
 **不做**：`ParentIndex` 与从属实体（§2.5.2 四条门槛今天没有对象，留档不排期）；不改模块编号、位图与更新链序；不为布局改存档格式。
+
+**搁置（2026-12-01，用户定）**：E48 类尾巴段。`TAIL_ROW_STRIDES` 保持为空，生产段表继续为空，六个常驻模块留在 core 字段；重启条件是 cache-miss 计数器能拿到数（本机 `xperf` / `wpr` 需要管理员终端）并且 profile 显示条件模块 walk 的 LLC miss 值得这层复杂度。在那之前不再为布局局部性加基建。
 
 ## 3. 建议工作切片（实施顺序，可改）
 
