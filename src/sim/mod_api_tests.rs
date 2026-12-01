@@ -8,14 +8,15 @@
 //! answers \`UnknownName\`, and the miner pilot answers end to end.
 
 use crate::sim::entity_layout::ModuleIndex;
+use crate::sim::entity_layout_class::EntityHandle;
 use crate::sim::miner::{
     Miner, MinerConfig, MinerKind, MinerState, MinerStatusView, STATUS_CAPABILITY,
 };
 use crate::sim::mod_api::reflection::ReflectError;
 use crate::sim::mod_api::{
     CallArgs, CallEntry, CallResult, Callee, LifecycleCaps, ModuleClaims, ModuleRegistrar,
-    QueryCtx, ReflectValue, Reflected, RegisterError, ReleaseCtx, UpdateCtx, merge_claims,
-    merge_claims_in_order, api_tables, tables_for_catalog_ordered,
+    QueryCtx, ReflectValue, Reflected, RegisterError, ReleaseCtx, UpdateCtx, api_tables,
+    merge_claims, merge_claims_in_order, tables_for_catalog_ordered,
 };
 use crate::sim::world::{InstallCtx, ObjectSubstrate};
 
@@ -367,6 +368,81 @@ fn an_update_hook_walks_exactly_the_entities_that_declare_it() {
         vec![(4, vec![11, 13]), (5, vec![12, 13])],
         "each step sees its own declaring objects, ascending"
     );
+}
+
+static SEEN_ROWS: std::sync::Mutex<Vec<(u8, Vec<u64>, Vec<EntityHandle>)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Record the step's rows: the ids its module store keys and the handles its
+/// row reads go through (§2.5.7).
+fn record_own_rows(ctx: &mut UpdateCtx<'_>) {
+    let module = ctx.module().expect("a chain step knows its module");
+    let rows = ctx.own_rows().expect("a chain step knows its rows");
+    SEEN_ROWS.lock().expect("rows lock").push((
+        module.get(),
+        rows.iter().map(|(_, id)| *id).collect(),
+        rows.iter().map(|(handle, _)| *handle).collect(),
+    ));
+}
+
+/// One walk answers both halves of a step's question: the id its store keys and
+/// the handle whose slot reads the row, so the step never looks an id up to find
+/// its own object (§2.5.7).
+#[test]
+fn an_update_step_reads_its_rows_by_handle() {
+    SEEN_ROWS.lock().expect("rows lock").clear();
+    let mut only = claim(4, "rows.op");
+    only.lifecycle = LifecycleCaps::update(record_own_rows);
+    let tables = merge_claims([only]).expect("distinct names");
+
+    let mut substrate = ObjectSubstrate::new();
+    for (id, category) in [
+        (11u64, crate::map::entities::EntityCategory::Unit),
+        (12, crate::map::entities::EntityCategory::Structure),
+    ] {
+        substrate.entities.insert(
+            crate::sim::game_entity::GameEntity::test_default_of_category(
+                id,
+                "MTNK",
+                "Americans",
+                1,
+                1,
+                category,
+            ),
+        );
+        substrate.note_module_index(id, module(4), true);
+    }
+    let expected = substrate.module_rows_in_storage_order(module(4));
+    assert_eq!(expected.len(), 2, "both rows declare the module");
+
+    let mut ctx = UpdateCtx::new(&mut substrate, 1);
+    assert_eq!(tables.run_update(&mut ctx), 1, "the claimed step ran");
+    drop(ctx);
+
+    let seen = SEEN_ROWS.lock().expect("rows lock").clone();
+    assert_eq!(seen.len(), 1, "one step recorded once");
+    let (ran, ids, handles) = &seen[0];
+    assert_eq!(*ran, 4);
+    assert_eq!(
+        ids,
+        &expected.iter().map(|(_, id)| *id).collect::<Vec<_>>(),
+        "the step sees its own ids in storage order"
+    );
+    assert_eq!(
+        handles,
+        &expected
+            .iter()
+            .map(|(handle, _)| *handle)
+            .collect::<Vec<_>>(),
+        "and the handles that read those rows, from the same walk"
+    );
+    for &(handle, id) in &expected {
+        let row = substrate
+            .entities
+            .row(handle.slot)
+            .expect("the handle reads its row");
+        assert_eq!(row.stable_id(), id, "a handle is one row, not a search");
+    }
 }
 
 /// A claimed release hook runs for the id being released, and the frozen

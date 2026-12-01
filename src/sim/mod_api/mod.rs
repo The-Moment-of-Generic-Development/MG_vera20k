@@ -587,6 +587,20 @@ impl<'a> UpdateCtx<'a> {
             .map(|module| self.substrate.ids_with_module(module))
     }
 
+    /// The rows of the entities that declare **this step's** module, as
+    /// `(handle, id)` in storage order `(class, slot)` (§2.5.7), or `None`
+    /// outside a batch step.
+    ///
+    /// One walk answers both questions a step asks of its objects: the handle
+    /// is the row to read (`substrate.entities.row(handle.slot)`), the id is
+    /// the key its module store keeps. A step that needs both calls this once
+    /// rather than walking twice through [`Self::own_handles`] and
+    /// [`Self::own_entity_ids`].
+    pub fn own_rows(&self) -> Option<Vec<(crate::sim::entity_layout_class::EntityHandle, u64)>> {
+        self.module
+            .map(|module| self.substrate.module_rows_in_storage_order(module))
+    }
+
     /// The handles of the entities that declare **this step's** module, in
     /// storage order `(class, slot)` (§2.5.7), or `None` outside a batch step.
     ///
@@ -609,7 +623,6 @@ impl<'a> UpdateCtx<'a> {
     pub(crate) fn leave_module(&mut self) {
         self.module = None;
     }
-
 }
 
 /// The context a release hook receives (proposal §3.3).

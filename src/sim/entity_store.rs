@@ -1105,17 +1105,23 @@ impl EntityStore {
         self.slots[self.slot(stable_id)? as usize]
     }
 
+    /// The handle of the row `slot` names, read from its class's generation
+    /// table (§2.5.7). A walk that already holds the slot reads the handle here
+    /// instead of looking the id up again.
+    pub(crate) fn handle_at(&self, slot: SlotRef) -> EntityHandle {
+        EntityHandle {
+            slot,
+            generation: self.classes[slot.class.index()].generation(slot.slot),
+        }
+    }
+
     /// A handle for `stable_id` that a reused slot invalidates (§2.5.7): the
     /// generation is its slot's now, and it steps when the slot is reused, so a
     /// handle taken before [`Self::remove`] names a generation no row of that
     /// class has any more.
     #[allow(dead_code)] // E47's storage and access layer read through these
     pub(crate) fn handle_of(&self, stable_id: u64) -> Option<EntityHandle> {
-        let slot = self.slot_ref_of(stable_id)?;
-        Some(EntityHandle {
-            slot,
-            generation: self.classes[slot.class.index()].generation(slot.slot),
-        })
+        Some(self.handle_at(self.slot_ref_of(stable_id)?))
     }
 
     /// The row a [SlotRef] names. A reference from another class answers

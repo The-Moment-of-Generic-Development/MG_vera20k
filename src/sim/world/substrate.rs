@@ -840,9 +840,26 @@ impl ObjectSubstrate {
     /// The generation is the store's, so a handle names the row the walk will
     /// read at that slot.
     pub(crate) fn handles_with_module(&self, module: ModuleIndex) -> Vec<EntityHandle> {
+        self.module_rows_in_storage_order(module)
+            .into_iter()
+            .map(|(handle, _)| handle)
+            .collect()
+    }
+
+    /// The rows that carry `module`, as `(handle, id)` in storage order
+    /// `(class, slot)` (§2.5.7).
+    ///
+    /// The handle is built from the slot the member table already names
+    /// (`EntityStore::handle_at`), so the walk does not look the id up to take
+    /// one: a step reads `row(handle.slot)` and needs no `slot_of` call of its
+    /// own, and its module store still keys the same id.
+    pub(crate) fn module_rows_in_storage_order(
+        &self,
+        module: ModuleIndex,
+    ) -> Vec<(EntityHandle, u64)> {
         self.module_members_in_storage_order(module)
             .into_iter()
-            .filter_map(|(_, id)| self.entities.handle_of(id))
+            .map(|(slot, id)| (self.entities.handle_at(slot), id))
             .collect()
     }
 
@@ -987,5 +1004,42 @@ mod tests {
         substrate
             .check_module_members()
             .expect("the member table agrees with the store");
+    }
+
+    /// The walk hands out the handle its row reads through, built from the slot
+    /// the member table names: no id lookup stands between the walk and the row
+    /// (§2.5.7).
+    #[test]
+    fn a_module_walk_hands_out_the_handles_its_rows_read_through() {
+        let mut substrate = ObjectSubstrate::new();
+        for (id, category) in [(7u64, EntityCategory::Unit), (4, EntityCategory::Structure)] {
+            let entity =
+                GameEntity::test_default_of_category(id, "MTNK", "Americans", 10, 10, category);
+            substrate.entities.insert(entity);
+            substrate.note_module_index(id, BuiltinModule::Miner.index(), true);
+        }
+        let miner = BuiltinModule::Miner.index();
+        let rows = substrate.module_rows_in_storage_order(miner);
+        assert_eq!(rows.len(), 2, "both rows carry the module");
+        for &(handle, id) in &rows {
+            let row = substrate
+                .entities
+                .row(handle.slot)
+                .expect("the handle reads its row");
+            assert_eq!(row.stable_id(), id, "the handle and the id name one row");
+            assert_eq!(
+                handle,
+                substrate
+                    .entities
+                    .handle_of(id)
+                    .expect("the store knows the id"),
+                "the generation is the slot's, as a lookup would report it"
+            );
+        }
+        assert_eq!(
+            substrate.handles_with_module(miner),
+            rows.iter().map(|(handle, _)| *handle).collect::<Vec<_>>(),
+            "one walk, one set of handles"
+        );
     }
 }
