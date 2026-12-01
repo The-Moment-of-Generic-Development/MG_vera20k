@@ -156,8 +156,12 @@ gamemd 不同之处——存储序、批量更新、sim-scale 简化——代码
 | E45 | `ModuleMembers`：按模块的稠密 id 表（§2.5.1），每次写位时同步维护，行走不再过滤整张实体表。 |
 | E46 | 实体行池化：`Vec<Option<GameEntity>>`，不再每实体一个 `Box`。 |
 | E47 | 实体存储簇化：按类分块 slab、带代数的 `SlotRef`/`EntityHandle`，成员表按 `(class, slot)` 索引。 |
-| E48 | 类尾巴段布局：带类尾巴行的模块把存储放进核心态旁边（接缝已在，表仍为空）。 |
+| E48 | 类尾巴段布局：带类尾巴行的模块把存储放进核心态旁边。**搁置**（2026-12-01）：接缝已在、表仍为空，等 cache-miss 计数器可取且 profile 证明值得再启。 |
 | E49 | 模块行走直接交出要读的行句柄（`UpdateCtx::own_rows`），行走不再按 id 二次查找。 |
+| E50 | 死亡 phase 表：`uninit_with_context` 的析构体拆成 `removal_phases.rs` 的 24 条 `RemovalPhase`，按原语句序；驱动只剩 classify → spotlight → 建 ctx → 跑表。 |
+| E51 | 表序 golden（`RemovalStep { name, run }` + 可选顺序水龙头）与 `Presence` 四态读模型（由两个原生字节派生，不加存储）。 |
+| E52 | 合并死亡入口：**判定不做**——三条入口是三个原生调用点，GameState 各异；重复 Limbo 已有 AlreadyLimbo 早返回。 |
+| E53 | 热模块接链：**判定不做**——`unit_ai` 由约 20 个逐对象 step 组成，无一状态在模块池；VoxelRecoil 受 `quiet` 门控且搬动改同 visit 序。 |
 
 ## 不变式
 
