@@ -38,8 +38,8 @@ mod limbo;
 mod logic_objects;
 mod placement;
 mod pointer_expiry;
-mod reveal;
 mod removal_phases;
+mod reveal;
 mod uninit;
 
 /// A building's `HasSpotlight=` fact and its owned `BuildingLightClass`.
@@ -230,6 +230,36 @@ impl TechnoDiscoveryHistory {
     }
 }
 
+/// Where an object is in its life, as the two ObjectClass bytes say. This
+/// is a read model, not new storage: every state below is one legal pair
+/// of `IsAlive` (+0x90) and `InLimbo` (+0x81), and the pair stays the
+/// authority because active gamemd keeps them independent.
+///
+/// - `Limbo`: constructed, in a factory or cargo, or back from Limbo. Alive
+///   and hidden; the pending-delete drain can still reach it.
+/// - `Placed`: on the map through Unlimbo/Mark; the AI and cell lists run.
+/// - `Dying`: past UnInit's Alive clear, or on the VERA-only SHP death
+///   sequence; still resolvable until the drain takes the row.
+/// - `DeadLimbo`: cleared Alive but still Limbo, the state the dead-hull
+///   paths keep until the pending-delete drain (`0x00725C70`).
+/// - `Released`: the store slot is `Releasing`/`Released` and the row is
+///   going or gone; the table's last phase owns this, nothing reads past it.
+///
+/// Two pairs are undefined — Alive cleared while placed, and the slot
+/// released while Alive — and the debug build refuses them, so the four
+/// legal states are a closed set a reader can name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Presence {
+    /// Alive and in Limbo: constructed, in a factory or cargo.
+    Limbo,
+    /// Alive and placed: on the map through Unlimbo/Mark.
+    Placed,
+    /// Alive cleared, still placed: past UnInit or the SHP death sequence.
+    Dying,
+    /// Alive cleared and in Limbo: a dead hull the drain still owns.
+    DeadLimbo,
+}
+
 /// Independent ObjectClass lifecycle facts.
 ///
 /// These bytes deliberately do not derive from health, store presence, cell
@@ -312,6 +342,26 @@ impl ObjectLifecycle {
     /// `ObjectClass+0x81`, InLimbo.
     pub const fn in_limbo(self) -> bool {
         self.in_limbo
+    }
+
+    /// The life state the two bytes name (see [`Presence`]).
+    pub const fn presence(self) -> Presence {
+        match (self.object_alive, self.in_limbo) {
+            (true, true) => Presence::Limbo,
+            (true, false) => Presence::Placed,
+            (false, false) => Presence::Dying,
+            (false, true) => Presence::DeadLimbo,
+        }
+    }
+
+    /// The UnInit transition (`ObjectClass::UnInit @ 0x005F65F0`): Limbo
+    /// (`0x005F4D30`) then Alive cleared (`0x005F6625`), so every death
+    /// leaves through `DeadLimbo`. A placed object that clears Alive
+    /// without Limbo first would be the undefined pair the debug build
+    /// refuses in [`Self::presence`]'s readers.
+    pub(crate) fn enter_dead_limbo(&mut self) {
+        self.in_limbo = true;
+        self.object_alive = false;
     }
 
     /// The constructor's facts for a newly built object: alive and in limbo

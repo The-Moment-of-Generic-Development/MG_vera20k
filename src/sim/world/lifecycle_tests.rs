@@ -47,6 +47,7 @@ mod base_reservation_tests;
 mod detach_and_ownership_tests;
 mod display_and_layers_tests;
 mod pointer_expiry_tests;
+mod presence_tests;
 mod projectile_logic_tests;
 mod raw_occupation_tests;
 mod removal_order_tests;
