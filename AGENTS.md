@@ -1,7 +1,7 @@
 # VERA20k — Project contract
 
 **Outside contributors and their agents:** follow the README's
-[Contributing](README.md#contributing) section and your issue, and skip the rest of this file.
+[贡献](README.md#贡献) section and your issue, and skip the rest of this file.
 Keep each PR small: one fix, one to three regression tests that fail without it, the
 native function address cited next to the code, no native-execution corpora, and a PR
 description of about 15 lines. Leave code marked as a sim-scale deviation as it is: it

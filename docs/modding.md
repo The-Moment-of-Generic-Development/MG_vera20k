@@ -356,7 +356,7 @@ They're packed in the game's `.mix` files: `rulesmd.ini` is usually in `expandmd
 and `artmd.ini` is in `localmd.mix`, inside `ra2md.mix`. For other files:
 
 - **On Windows,** XCC Mixer can open these and copy files out.
-- **On macOS or Linux,** [build VERA20k](../README.md#build-and-run), then run
+- **On macOS or Linux,** [构建 VERA20k](../README.md#构建与运行), then run
   `cargo run --release --bin extract-ini -- "<game folder>"` in its source folder. The
   files land in a new `ini` folder.
 
