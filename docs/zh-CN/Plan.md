@@ -469,7 +469,10 @@ World::destroy(id)
 `RemovalCtx` 只持有调用方上下文（id、kind、GameState 字节、`UninitContext`、两个由 category 派生的布尔），不借 `Simulation`，所以 phase 仍能以 `&mut self` 走原世界。
 
 **落地（2026-12-01，E51 释放主语）：** ① 表序 golden——`REMOVAL_PHASES` 改为 `RemovalStep { name, run }`，`record_removal_phases_for_test` 是一个可选的顺序水龙头（单独一条 `removal_phase_trace`，不碰既有逐字节 trace），`removal_order_tests` 用 Unit 与 Infantry 各跑一遍全表并比对原语句序（对调 `tracking_unregister` / `foot_limbo` → 两条 golden 失败）。② `Presence` 四态读模型（`lifecycle::Presence`：`Limbo` / `Placed` / `Dying` / `DeadLimbo`）——由 `ObjectLifecycle` 的两个原生字节派生，**不加存储**；`every_uninit_exits_through_dead_limbo` 钉住「每条死亡路径都经 UnInit 的 Limbo → 清 Alive 落到 `DeadLimbo`」，`Dying`（清了 Alive 却仍在图上）是原生 UnInit 序不产生的组合，只有测试旁路能造出。
-仍未收口：`entity_layout` 里没有 `destroy_contract`/`CapabilityBits`；死亡入口仍是三条（drain、四处直接 scalar、cargo 循环），只是现在都汇到同一张表；Limbo 总闸（L3）与逻辑 UAF 窗口（L4）仍待后续；`scalar_delete_building_cargo`、`detach_all*`、`process_pending_delete_with` 仍是各自入口。释放不允许失败、状态机、消费式句柄与级联顺序见 §2.5.3。
+
+**E53（热模块接链）判定不做：** `unit_ai` 桶 16.6 ms 由 Techno AI 约 20 个逐对象 `*_step` 组成（`techno_ai/common_body.rs`：`veterancy_promotion_step` … `flash_step`），没有一个的状态已住在模块池；VoxelRecoil 是唯一纯行状态的候选，但它的更新（Techno 6FA4D1，`ChargeTurret` 之前同一 visit）受 `quiet` 门控，20k 静止军根本不跑，搬到帧末批还会改同 visit 序（sim-scale deviation）。接链必须先把一个 step 的状态搬进模块池——那是 E48 之后的「step → 池」工作，不是接线；pathfinding 25.6 ms 已由 `movement::path_batch` 批处理持有。
+
+仍未收口：`entity_layout` 里没有 `destroy_contract`/`CapabilityBits`；死亡入口仍是三条（drain、四处直接 scalar、cargo 循环），只是现在都汇到同一张表；**E52（合并死亡入口）判定不做**——三条对应三个原生调用点（`ProcessPendingDelete` drain、cargo 循环里的 TemporalClass 析构、scalar 析构），各自的 GameState 与调用语义不同，合并会抹掉原生证据，且析构里重复的 Limbo 调用在 `techno_limbo_with_context`（Limbo 0x006F6AC0）已有 AlreadyLimbo 早返回，不是重复工作；Limbo 总闸（L3）与逻辑 UAF 窗口（L4）仍待后续；`scalar_delete_building_cargo`、`detach_all*`、`process_pending_delete_with` 仍是各自入口。释放不允许失败、状态机、消费式句柄与级联顺序见 §2.5.3。
 
 ##### E. 审计检查清单
 

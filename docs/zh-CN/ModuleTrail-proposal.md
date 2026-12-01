@@ -392,6 +392,7 @@ M1 已落地：catalog 的 pack 集合只剩 `register_packs` 一处，三个 pa
 | 2026-11-28 | **M2 落地**：`sdk/` 目录（`mod`/只读 `reflection`/`store_set`）；`Callee::Query(QueryFn)` 单变体 + `QueryCtx{stores,args}` + `CallResult{Ok\|Value\|UnknownName\|Declined}`；注册错误走 `Result`；试点 `miner.status` 直达 `Simulation::miner_status` |
 | 2026-11-28 | **v5 定案（§3.4）**：编号 = 位图位号 = 表下标；builtin `#[repr(u8)]` 判别值；external = `BUILTIN_COUNT + 规范序`（与更新顺序解耦）；位宽 `u64` 上限 64；存档只存 entry 清单 + 哈希，禁止按位补 0；位 1 行 0 合法、位 0 行 1 禁止 |
 | 2026-11-29 | **v9 落地（§3.4，E6）**：更新链规划器 `plan_update_order`（锚点 + priority，未知锚点/成环拒绝）、`tables_for_catalog_ordered` 重排行、构造期收本局表；4 条测试 |
+| 2026-12-01 | **v53 判定（§2.5.2 D / §2.5.7，E52 / E53）**：E52 合并死亡入口不做——三条入口对应三个原生调用点，GameState 各异，重复 Limbo 已有 AlreadyLimbo 早返回；E53 热模块接链不做——`unit_ai` 由约 20 个逐对象 step 组成，无一状态在模块池，VoxelRecoil 受 `quiet` 门控且搬动改同 visit 序。两者都记为「读过代码即定」，不开跑。 |
 | 2026-12-01 | **v52 落地（§2.5.2 D，E51 释放主语）**：`RemovalStep { name, run }` + 可选顺序水龙头，`removal_order_tests` 钉住 24 条 phase 的原语句序；`Presence` 四态读模型由两个原生字节派生（不加存储），`presence_tests` 钉住 UnInit 一律经 `DeadLimbo` 退出；引擎 9488 passed。 |
 | 2026-12-01 | **v51 落地（§2.5.2 D，E50 死亡 phase 表）**：`uninit_with_context` 的析构体拆成 `removal_phases.rs` 的 24 条 `RemovalPhase`，`REMOVAL_PHASES` 按原语句序；驱动只剩 classify → spotlight → 建 ctx → 跑表；行为不变（9483 passed、`check -p vera20k` Finished）。 |
 | 2026-12-01 | **v50 落地（§2.5.7，E49 行走收口）**：`module_rows_in_storage_order` 由成员表槽位直接产出 `(EntityHandle, u64)`，`EntityStore::handle_at(slot)` 取代行走里的 id 查找；`UpdateCtx::own_rows()` 一次给出行句柄与 store 键；20k 1800 帧 checksum 与末帧 hash 不变。 |
